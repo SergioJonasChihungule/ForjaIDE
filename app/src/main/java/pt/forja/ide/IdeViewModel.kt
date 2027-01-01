@@ -358,7 +358,7 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
         val at = v.selection.start
         val line = Editing.lineOf(v.text, at)
         val fixes = f.problems.filter { it.line == line && it.end <= v.text.length }.sortedWith(compareBy({ it.severity }, { at !in it.start..it.end }, { it.start })).flatMap { p ->
-            fixesOf(p).map { x -> BulbItem(x.title, if (p.severity == Severity.ERROR) BulbKind.ERROR else BulbKind.WARNING) { applyFix(f, x) } }
+            fixesOf(p).map { x -> BulbItem(x.title.replace(Regex("^Importar (.*)\\.(\\w+)$"), "Importar $2 ($1)"), if (p.severity == Severity.ERROR) BulbKind.ERROR else BulbKind.WARNING) { applyFix(f, x) } }
         }.distinctBy { it.title }
         val missing = f.problems.mapNotNull { p -> p.importFix ?: p.fixes.firstOrNull { it.title.startsWith("Importar ") }?.title }.distinct().size
         val all = if (missing > 1 && fixes.any { it.title.startsWith("Importar ") }) listOf(BulbItem("Importar tudo o que falta ($missing)", BulbKind.ERROR) { fixImports(f) }) else emptyList()
@@ -367,7 +367,7 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
         if (f.value.text != v.text || f.value.selection != v.selection) return
         fun item(x: Intention): BulbItem = BulbItem(x.title, BulbKind.INTENTION, x.children.map { item(it) }) { applyIntention(f, x) }
         val seen = fixes.map { it.title }.toSet()
-        f.bulb.set(fixes + all + more.filter { it.title !in seen }.map { item(it) }, f)
+        f.bulb.set(fixes.take(1) + all + fixes.drop(1) + more.filter { it.title !in seen }.map { item(it) }, f)
     }
     private fun applyIntention(f: OpenFile, x: Intention) {
         val at = f.value.selection.min

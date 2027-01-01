@@ -76,6 +76,7 @@ class Bulb {
     }
 }
 
+private val ROW = 42.dp
 private val YELLOW = Color(0xFFF2B33D)
 
 /** A lâmpada na margem, na linha do cursor, e o menu que ela abre. Não tira o foco ao editor: o teclado fica onde está. */
@@ -112,12 +113,14 @@ fun BoxScope.BulbLayer(vm: IdeViewModel, f: OpenFile, layout: () -> TextLayoutRe
         }
     }
     if (b.open) {
-        val under = f.window.height - bottom
-        val down = under >= top || under > with(d) { 240.dp.toPx() }
-        val want = with(d) { (44.dp * (b.shown.size + if (b.group != null) 1 else 0) + 2.dp).toPx() }.toInt()
-        val height = want.coerceAtMost((if (down) under else top) - 8).coerceAtLeast(with(d) { 46.dp.toPx() }.toInt())
-        val width = with(d) { 320.dp.toPx() }.toInt().coerceAtMost(f.window.width - 16)
-        Menu(b, Modifier.offset { IntOffset(8, if (down) bottom + 4 else top - height - 4) }.size(with(d) { width.toDp() }, with(d) { height.toDp() }))
+        val gap = with(d) { 4.dp.toPx() }.toInt()
+        val want = with(d) { (ROW * (b.shown.size + if (b.group != null) 1 else 0) + 2.dp).toPx() }.toInt()
+        val height = want.coerceIn(1, maxOf(1, f.window.height - 2 * gap))
+        // por baixo da linha, por cima, ou onde couber: com o teclado aberto pode ter de a tapar
+        val y = when { bottom + gap + height <= f.window.height -> bottom + gap; top - gap - height >= 0 -> top - gap - height; else -> f.window.height - height - gap }
+        val x = gutter + gap
+        val width = with(d) { 320.dp.toPx() }.toInt().coerceAtMost(f.window.width - x - gap)
+        Menu(b, Modifier.offset { IntOffset(x, y) }.size(with(d) { width.toDp() }, with(d) { height.toDp() }))
     }
 }
 
@@ -131,7 +134,7 @@ private fun Menu(b: Bulb, modifier: Modifier) {
         LazyColumn(state = state) {
             b.group?.let { g ->
                 item {
-                    Row(Modifier.fillMaxWidth().clickable { b.back() }.height(44.dp).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(Modifier.fillMaxWidth().clickable { b.back() }.height(ROW).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Voltar", Modifier.size(20.dp), tint = cs.onSurfaceVariant)
                         Text(g.title, style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
                     }
@@ -139,7 +142,7 @@ private fun Menu(b: Bulb, modifier: Modifier) {
             }
             itemsIndexed(b.shown) { i, x ->
                 Row(
-                    Modifier.fillMaxWidth().background(if (i == b.chosen) cs.secondaryContainer else Color.Transparent).clickable { b.pick(x) }.height(44.dp).padding(horizontal = 10.dp),
+                    Modifier.fillMaxWidth().background(if (i == b.chosen) cs.secondaryContainer else Color.Transparent).clickable { b.pick(x) }.height(ROW).padding(horizontal = 10.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     val icon = if (x.kind == BulbKind.INTENTION) Icons.Default.AutoFixHigh else Icons.Default.Lightbulb
