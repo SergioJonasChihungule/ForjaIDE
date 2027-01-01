@@ -5,6 +5,8 @@ mkdir -p shots
 if [ -f forja-x86_64/anterior.apk ]; then adb install forja-x86_64/anterior.apk && adb shell run-as pt.forja.ide mkdir -p files/projetos/Antigo || exit 1; fi
 adb install -r -t forja-x86_64/debug/*.apk && adb install -t forja-x86_64/androidTest/debug/*.apk || exit 1
 adb shell run-as pt.forja.ide ls files/projetos
+# uma janela "não responde" do próprio emulador tapava a app
+adb shell settings put global hide_error_dialogs 1
 adb logcat -c
 adb shell am instrument -w pt.forja.ide.test/androidx.test.runner.AndroidJUnitRunner | tee test.txt
 adb logcat -d | grep -E "FORJA|AndroidRuntime" | tail -80
