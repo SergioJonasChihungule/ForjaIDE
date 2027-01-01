@@ -1,0 +1,314 @@
+package pt.forja.core
+
+enum class Severity { ERROR, WARNING }
+class Problem(val file: String, val start: Int, val end: Int, val line: Int, val message: String, val severity: Severity, val importFix: String? = null)
+class Symbol(val name: String, val kind: String, val file: String, val pos: Int, val detail: String, val pkg: String, val depth: Int = 0)
+class Completion(val label: String, val detail: String, val insert: String, val import: String? = null)
+class Hit(val file: String, val start: Int, val end: Int, val line: Int, val preview: String)
+
+/** Índice do projeto: símbolos, diagnósticos, pesquisa e autocompletar. */
+class ProjectIndex {
+    private class Entry(val text: String, val file: KtFile)
+    private val cache = java.util.concurrent.ConcurrentHashMap<String, Entry>()
+
+    fun update(files: Map<String, String>) {
+        val kt = files.filterKeys { it.endsWith(".kt") }
+        cache.keys.retainAll(kt.keys)
+        kt.forEach { (p, t) -> if (cache[p]?.text != t) cache[p] = Entry(t, Parser(t, p).parseFile()) }
+    }
+    fun files(): List<KtFile> = cache.values.map { it.file }
+    fun symbols(): List<Symbol> = cache.values.flatMap { outline(it.file) }
+
+    fun outline(f: KtFile): List<Symbol> {
+        val out = ArrayList<Symbol>()
+        fun add(d: Decl, depth: Int) {
+            when (d) {
+                is FunDecl -> out.add(Symbol(d.name, if (d.has("Preview")) "preview" else if (d.has("Composable")) "composable" else "fun", f.path, d.pos, d.params.joinToString(", ", "(", ")") { it.name + ": " + it.type }, f.pkg, depth))
+                is PropDecl -> out.add(Symbol(d.name, "val", f.path, d.pos, d.type ?: "", f.pkg, depth))
+                is ClassDecl -> { out.add(Symbol(d.name, d.kind, f.path, d.pos, d.ctor.joinToString(", ", "(", ")") { it.name + ": " + it.type }, f.pkg, depth)); d.members.forEach { add(it, depth + 1) } }
+            }
+        }
+        f.decls.forEach { add(it, 0) }
+        return out
+    }
+    fun outline(path: String): List<Symbol> = cache[path]?.let { outline(it.file) } ?: emptyList()
+
+    fun problems(path: String, text: String): List<Problem> {
+        if (path.endsWith(".xml")) return xmlProblems(path, text)
+        if (!path.endsWith(".kt") && !path.endsWith(".kts")) return emptyList()
+        val out = ArrayList<Problem>()
+        fun add(a: Int, b: Int, m: String, s: Severity, fix: String? = null) = out.add(Problem(path, a, maxOf(b, minOf(a + 1, text.length)), Editing.lineOf(text, a), m, s, fix))
+        val toks = Lexer.lex(text)
+        val stack = ArrayList<Token>()
+        for (t in toks) {
+            if (t.bad) add(t.start, t.end, if (t.type == T.STRING) "String por fechar" else "Literal ou comentário por fechar", Severity.ERROR)
+            if (t.type != T.OP) continue
+            when (t.text) {
+                "(", "[", "{" -> stack.add(t)
+                ")", "]", "}" -> {
+                    val o = stack.lastOrNull()
+                    if (o == null) add(t.start, t.end, "'${t.text}' a mais", Severity.ERROR)
+                    else if (MATCH[o.text] != t.text) { add(t.start, t.end, "Esperava '${MATCH[o.text]}' para fechar a linha ${Editing.lineOf(text, o.start)}", Severity.ERROR); stack.removeAt(stack.size - 1) }
+                    else stack.removeAt(stack.size - 1)
+                }
+            }
+        }
+        stack.forEach { add(it.start, it.end, "'${it.text}' por fechar", Severity.ERROR) }
+        if (path.endsWith(".kts")) return out
+        val f = Parser(text, path).parseFile()
+        if (out.isEmpty()) f.errors.forEach { add(it.pos.coerceIn(0, text.length), it.pos + 1, it.message ?: "Erro de sintaxe", Severity.ERROR) }
+        imports(f, toks, text, ::add)
+        return out.sortedBy { it.start }
+    }
+
+    private fun imports(f: KtFile, toks: List<Token>, text: String, add: (Int, Int, String, Severity, String?) -> Boolean) {
+        val names = f.imports.map { it.substringAfterLast(" as ").substringAfterLast('.') }.toSet()
+        val stars = f.imports.filter { it.endsWith(".*") }.map { it.removeSuffix(".*") }
+        val all = symbols()
+        val here = all.filter { it.pkg == f.pkg || it.file == f.path }.map { it.name }.toSet()
+        val locals = HashSet<String>()
+        toks.forEachIndexed { i, t -> if (t.type == T.IDENT && toks.getOrNull(i + 1)?.text == ":" || toks.getOrNull(i - 1)?.text in setOf("val", "var", "fun")) locals.add(t.text) }
+        val seen = HashSet<String>()
+        val used = HashSet<String>()
+        toks.forEachIndexed { i, t ->
+            if (t.type == T.STRING) templateNames(t.text, used)
+            val n = if (t.type == T.ANNOTATION) t.text.drop(1).substringAfter(':') else if (t.type == T.IDENT) t.text else return@forEachIndexed
+            val prev = toks.getOrNull(i - 1)?.text
+            val lineHead = text.substring(Editing.lineStart(text, t.start), t.start)
+            if (lineHead.startsWith("import ") || lineHead.startsWith("package ")) return@forEachIndexed
+            used.add(n)
+            if (n in names || n in here || n in locals || !seen.add(n + (prev == "."))) return@forEachIndexed
+            val next = toks.getOrNull(i + 1)?.text
+            if (next == "=" || prev == "::") return@forEachIndexed
+            val dotted = prev == "." || prev == "?."
+            val own = all.firstOrNull { it.name == n && it.depth == 0 && it.pkg != f.pkg }
+            val fq = own?.takeIf { !dotted && (n[0].isUpperCase() || next == "(") }?.let { it.pkg + "." + n } ?: Library.importOf(n) ?: return@forEachIndexed
+            if (stars.any { it == fq.substringBeforeLast('.') }) return@forEachIndexed
+            // só aponta nomes claramente usados como API: tipos, chamadas e unidades
+            val ok = when {
+                n in UNITS -> dotted && toks.getOrNull(i - 2)?.let { it.type == T.NUMBER || it.text == ")" } == true
+                n == "items" && countArg(toks, i + 2) -> false
+                dotted && all.any { it.name == n } -> false
+                dotted -> next == "(" && n in EXT || next == "{" && n in EXT
+                n[0].isUpperCase() -> true
+                else -> next == "(" || next == "{"
+            }
+            if (ok) add(t.start, t.end, "Falta importar $n", Severity.ERROR, fq)
+        }
+        if (used.contains("by") && Regex("\\bby\\s+(remember|mutable|animate|\\w+\\.collectAs)").containsMatchIn(text) && stars.none { it == "androidx.compose.runtime" }) {
+            val at = Regex("\\bby\\b").find(text)!!.range.first
+            for (n in if (Regex("\\bvar\\s+\\w+[^\\n]*\\bby\\b").containsMatchIn(text)) listOf("getValue", "setValue") else listOf("getValue"))
+                if (n !in names) add(at, at + 2, "Falta importar $n", Severity.ERROR, "androidx.compose.runtime.$n")
+        }
+        for (im in f.imports) {
+            val n = im.substringAfterLast(" as ").substringAfterLast('.')
+            if (n != "*" && n !in used && n != "getValue" && n != "setValue") {
+                val a = text.indexOf("import $im")
+                if (a >= 0) add(a, a + im.length + 7, "Import não utilizado", Severity.WARNING, null)
+            }
+        }
+    }
+
+    /** Nomes usados dentro de `$nome` e `${...}`, incluindo strings aninhadas. */
+    private fun templateNames(s: String, out: MutableSet<String>) {
+        var i = 0
+        while (i < s.length) {
+            if (s.startsWith("\${", i)) {
+                val e = Lexer.templateEnd(s, i).let { if (it < 0) s.length else it }
+                for (t in Lexer.lex(s.substring(i + 2, maxOf(i + 2, e - 1)))) if (t.type == T.IDENT) out.add(t.text) else if (t.type == T.STRING) templateNames(t.text, out)
+                i = e
+            } else {
+                if (s[i] == '$') out.add(s.substring(i + 1).takeWhile { it.isLetterOrDigit() || it == '_' })
+                i++
+            }
+        }
+    }
+
+    /** `items(10)` e `items(lista.size)` são membros do scope e não precisam de import. */
+    private fun countArg(toks: List<Token>, from: Int): Boolean {
+        var i = from
+        while (i < toks.size && toks[i].text !in setOf(",", ")", "(")) i++
+        val l = toks.getOrNull(i - 1) ?: return false
+        return l.type == T.NUMBER || l.text == "size" || l.text == "count"
+    }
+
+    private fun xmlProblems(path: String, s: String): List<Problem> {
+        val out = ArrayList<Problem>()
+        val st = ArrayList<Pair<String, Int>>()
+        val clean = Regex("<!--.*?-->|<!\\[CDATA\\[.*?\\]\\]>", RegexOption.DOT_MATCHES_ALL).replace(s) { " ".repeat(it.value.length) }
+        fun add(a: Int, m: String) { out.add(Problem(path, a, minOf(a + 1, s.length), Editing.lineOf(s, a), m, Severity.ERROR)) }
+        for (m in Regex("<(/?)([\\w:.\\-]+)((?:[^<>\"]|\"[^\"]*\")*?)(/?)>").findAll(clean)) {
+            val n = m.groupValues[2]
+            if (m.groupValues[1] == "/") { if (st.lastOrNull()?.first == n) st.removeAt(st.size - 1) else { add(m.range.first, "</$n> não corresponde a ${st.lastOrNull()?.let { "<${it.first}>" } ?: "nenhum elemento aberto"}"); return out } }
+            else if (m.groupValues[4] != "/") st.add(n to m.range.first)
+        }
+        st.forEach { add(it.second, "<${it.first}> por fechar") }
+        return out
+    }
+
+    // ---- navegação e pesquisa ----
+
+    fun wordAt(s: String, i: Int): Pair<Int, Int>? {
+        var a = i.coerceIn(0, s.length); var b = a
+        while (a > 0 && (s[a - 1].isLetterOrDigit() || s[a - 1] == '_')) a--
+        while (b < s.length && (s[b].isLetterOrDigit() || s[b] == '_')) b++
+        return if (a < b) a to b else null
+    }
+    fun definitions(name: String): List<Symbol> = symbols().filter { it.name == name }
+
+    fun usages(files: Map<String, String>, name: String): List<Hit> = files.filterKeys { it.endsWith(".kt") || it.endsWith(".kts") }.flatMap { (p, s) ->
+        occurrences(s, name).map { Hit(p, it, it + name.length, Editing.lineOf(s, it), s.substring(Editing.lineStart(s, it), Editing.lineEnd(s, it)).trim()) }
+    }
+    /** Ocorrências como identificador, incluindo as que estão em templates de strings, mas não em texto ou comentários. */
+    private fun occurrences(s: String, name: String): List<Int> {
+        val out = ArrayList<Int>()
+        for (t in Lexer.lex(s)) when (t.type) {
+            T.IDENT -> if (t.text == name) out.add(t.start)
+            T.ANNOTATION -> if (t.text.drop(1) == name) out.add(t.start + 1)
+            T.STRING -> {
+                var i = t.start
+                while (i < t.end - 1) {
+                    if (s[i] == '\\') { i += 2; continue }
+                    if (s.startsWith("\${", i)) {
+                        val e = Lexer.templateEnd(s, i); if (e < 0) break
+                        occurrences(s.substring(i + 2, e - 1), name).forEach { out.add(i + 2 + it) }; i = e
+                    } else { if (s.startsWith("$$name", i) && s.getOrNull(i + 1 + name.length)?.let { it.isLetterOrDigit() || it == '_' } != true) out.add(i + 1); i++ }
+                }
+            }
+            else -> {}
+        }
+        return out
+    }
+    fun rename(files: Map<String, String>, old: String, new: String): Map<String, String> {
+        require(Regex("[A-Za-z_]\\w*").matches(new) && new !in Lexer.KEYWORDS) { "Nome inválido" }
+        val r = HashMap<String, String>()
+        usages(files, old).groupBy { it.file }.forEach { (f, hs) ->
+            val sb = StringBuilder(files[f]!!)
+            hs.sortedByDescending { it.start }.forEach { sb.replace(it.start, it.end, new) }
+            r[f] = sb.toString()
+        }
+        return r
+    }
+    fun search(files: Map<String, String>, q: String, regex: Boolean, case: Boolean, limit: Int = 500): List<Hit> {
+        if (q.isEmpty()) return emptyList()
+        val r = try { Regex(if (regex) q else Regex.escape(q), if (case) emptySet() else setOf(RegexOption.IGNORE_CASE)) } catch (_: Exception) { return emptyList() }
+        return files.asSequence().flatMap { (p, s) ->
+            r.findAll(s).filter { it.value.isNotEmpty() }.map { m -> Hit(p, m.range.first, m.range.last + 1, Editing.lineOf(s, m.range.first), s.substring(Editing.lineStart(s, m.range.first), Editing.lineEnd(s, m.range.first)).trim()) }
+        }.take(limit).toList()
+    }
+
+    // ---- autocompletar ----
+
+    fun complete(path: String, s: String, at: Int): List<Completion> {
+        if (!path.endsWith(".kt") && !path.endsWith(".kts")) return emptyList()
+        val tok = Lexer.lex(s.substring(0, at), true).dropLast(1).lastOrNull()
+        if (tok != null && tok.end == at && (tok.type == T.COMMENT || tok.type == T.STRING || tok.type == T.NUMBER)) return emptyList()
+        var a = at
+        while (a > 0 && (s[a - 1].isLetterOrDigit() || s[a - 1] == '_')) a--
+        val pre = s.substring(a, at)
+        val dot = a > 0 && s[a - 1] == '.'
+        if (!dot && pre.isEmpty()) return emptyList()
+        val out = ArrayList<Completion>()
+        fun lib(label: String): Completion {
+            val n = label.substringBefore('(').substringBefore(' ').replace("|", "")
+            return Completion(n, "", if ('|' in label) label else "$label|", Library.importOf(n))
+        }
+        val syms = symbols()
+        if (dot) {
+            val recv = receiver(s, a - 1)
+            val last = recv.substringAfterLast('.')
+            when {
+                recv == "Modifier" || Regex("Modifier\\b").containsMatchIn(chain(s, a - 1)) || last == "modifier" -> Library.MODIFIERS.forEach { out.add(lib(it)) }
+                last.toIntOrNull() != null || last.endsWith("f") && last.dropLast(1).toFloatOrNull() != null -> listOf("dp", "sp", "em").forEach { out.add(Completion(it, "unidade", "$it|", Library.importOf(it))) }
+                recv.startsWith("Icons.AutoMirrored.") -> Library.AUTO_MIRRORED.forEach { out.add(Completion(it, "ícone", "$it|", "androidx.compose.material.icons.${recv.removePrefix("Icons.").lowercase()}.$it")) }
+                recv == "Icons.AutoMirrored" -> listOf("Filled", "Outlined").forEach { out.add(Completion(it, "", "$it.|")) }
+                recv.startsWith("Icons.") -> Library.ICONS.forEach { out.add(Completion(it, "ícone", "$it|", "androidx.compose.material.icons.${recv.removePrefix("Icons.").replace("Default", "Filled").lowercase()}.$it")) }
+                Library.MEMBERS.containsKey(last) -> Library.MEMBERS[last]!!.forEach { val c = lib(it); out.add(Completion(c.label, last, c.insert)) }
+                else -> {
+                    val cls = classOf(last, s, syms)
+                    if (cls != null) members(cls).forEach { out.add(it) } else COMMON.forEach { out.add(Completion(it.substringBefore('(').substringBefore(' '), "", it)) }
+                }
+            }
+        } else {
+            Library.LIVE.forEach { (k, v) -> if (k.startsWith(pre)) out.add(Completion(k, v.first, v.second)) }
+            Lexer.lex(s).filter { it.type == T.IDENT && it.text.length > 2 && it.end != at }.map { it.text }.distinct().filter { n -> n !in Library.importable && syms.none { it.name == n } }.forEach { out.add(Completion(it, "", "$it|")) }
+            val pkg = cache[path]?.file?.pkg
+            syms.filter { it.depth == 0 }.forEach {
+                val callable = it.kind in setOf("fun", "composable", "class") && it.detail.isNotEmpty()
+                out.add(Completion(it.name, it.kind + " " + it.detail, it.name + if (!callable) "|" else if (it.detail == "()") "()|" else "(|)", if (it.pkg != pkg && it.pkg.isNotEmpty()) it.pkg + "." + it.name else null))
+            }
+            Library.importable.forEach { n ->
+                if (n in EXT || n in UNITS) return@forEach
+                val fq = Library.importOf(n)!!
+                val sn = Library.SNIPPETS[n]
+                out.add(Completion(n, fq.substringBeforeLast('.'), sn ?: if (n in Library.COMPOSABLES || n[0].isLowerCase() || n in Library.VALUES) "$n(|)" else "$n|", fq))
+            }
+            (Lexer.KEYWORDS + setOf("private", "data", "override", "suspend", "import", "by", "enum", "sealed")).forEach { out.add(Completion(it, "palavra-chave", "$it |")) }
+        }
+        val ind = s.substring(Editing.lineStart(s, a), a).takeWhile { it == ' ' }
+        return out.mapNotNull { c -> score(c.label, pre)?.let { it to c } }.sortedWith(compareBy({ it.first }, { it.second.label.length }, { it.second.label })).map { it.second }
+            .distinctBy { it.label to it.import }.filter { it.label != pre || it.insert.trimEnd('|') != pre || it.import != null }.take(30)
+            .map { Completion(it.label, it.detail, it.insert.replace("\n", "\n$ind"), it.import) }
+    }
+
+    fun apply(s: String, at: Int, c: Completion): Edit {
+        var a = at
+        while (a > 0 && (s[a - 1].isLetterOrDigit() || s[a - 1] == '_')) a--
+        val cur = c.insert.indexOf('|').let { if (it < 0) c.insert.length else it }
+        var ins = c.insert.replaceFirst("|", "")
+        var end = at
+        if (ins.contains('(') && s.getOrNull(at) == '(') { ins = ins.substringBefore('('); }
+        val t = s.substring(0, a) + ins + s.substring(end)
+        val pos = a + minOf(cur, ins.length)
+        if (c.import == null) return Edit(t, pos)
+        val r = Editing.addImport(t, c.import)
+        return Edit(r, pos + (r.length - t.length))
+    }
+
+    private fun score(l: String, p: String): Int? {
+        if (l.startsWith(p)) return 0
+        if (l.startsWith(p, true)) return 1
+        val caps = l.filterIndexed { i, c -> i == 0 || c.isUpperCase() }
+        if (p.length > 1 && caps.startsWith(p, true)) return 2
+        return if (p.length > 2 && l.contains(p, true)) 3 else null
+    }
+    private fun receiver(s: String, dot: Int): String {
+        var i = dot
+        while (i > 0 && (s[i - 1].isLetterOrDigit() || s[i - 1] == '_' || s[i - 1] == '.' && i < dot)) i--
+        return s.substring(i, dot).removeSuffix("?")
+    }
+    /** Texto da cadeia de chamadas antes do ponto, ignorando parênteses equilibrados. */
+    private fun chain(s: String, dot: Int): String {
+        var i = dot; var d = 0
+        while (i > 0) {
+            val c = s[i - 1]
+            if (c in ")}]") d++ else if (c in "({[") { if (d == 0) break; d-- }
+            else if (d == 0 && !(c.isLetterOrDigit() || c in "_." || c.isWhitespace())) break
+            i--
+        }
+        return s.substring(i, dot)
+    }
+    private fun classOf(v: String, s: String, syms: List<Symbol>): ClassDecl? {
+        val t = Regex("\\b${Regex.escape(v)}\\s*(?::\\s*(\\w+)|=\\s*([A-Z]\\w*)\\()").find(s)?.let { m -> m.groupValues[1].ifEmpty { m.groupValues[2] } } ?: v
+        if (syms.none { it.name == t }) return null
+        return cache.values.flatMap { it.file.decls }.filterIsInstance<ClassDecl>().firstOrNull { it.name == t }
+    }
+    private fun members(c: ClassDecl): List<Completion> = c.ctor.filter { it.prop }.map { Completion(it.name, it.type, it.name + "|") } +
+        c.entries.map { Completion(it.first, c.name, it.first + "|") } +
+        c.members.map { m -> when (m) { is FunDecl -> Completion(m.name, "fun", m.name + if (m.params.isEmpty()) "()|" else "(|)"); else -> Completion(m.name, "", m.name + "|") } }
+
+    companion object {
+        private val MATCH = mapOf("(" to ")", "[" to "]", "{" to "}")
+        private val UNITS = setOf("dp", "sp", "em")
+        private val EXT = setOf(
+            "padding", "fillMaxSize", "fillMaxWidth", "fillMaxHeight", "size", "width", "height", "widthIn", "heightIn", "sizeIn", "wrapContentSize", "wrapContentHeight",
+            "wrapContentWidth", "aspectRatio", "offset", "systemBarsPadding", "statusBarsPadding", "navigationBarsPadding", "imePadding", "safeDrawingPadding", "defaultMinSize",
+            "background", "border", "clickable", "combinedClickable", "horizontalScroll", "verticalScroll", "clip", "alpha", "shadow", "rotate", "scale", "drawBehind", "blur",
+            "graphicsLayer", "testTag", "semantics", "animateContentSize", "collectAsState", "collectAsStateWithLifecycle", "launch", "asStateFlow", "update", "currentBackStackEntryAsState"
+        )
+        private val COMMON = listOf(
+            "let { | }", "also { | }", "apply { | }", "run { | }", "map { | }", "filter { | }", "forEach { | }", "size|", "isEmpty()|", "isNotEmpty()|", "first()|", "last()|",
+            "firstOrNull()|", "find { | }", "any { | }", "sortedBy { | }", "joinToString()|", "toString()|", "value|", "copy(|)", "length|", "uppercase()|", "lowercase()|", "trim()|", "add(|)", "remove(|)", "collectAsState()|"
+        )
+    }
+}

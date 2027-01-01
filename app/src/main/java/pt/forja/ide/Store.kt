@@ -1,0 +1,57 @@
+package pt.forja.ide
+
+import android.content.Context
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+
+enum class ThemeMode(val label: String) { SYSTEM("Sistema"), LIGHT("Claro"), DARK("Escuro") }
+
+/** Preferências. O token do GitHub é cifrado com uma chave que não sai do Android Keystore. */
+class Store(context: Context) {
+    private val p = context.getSharedPreferences("forja", Context.MODE_PRIVATE)
+
+    var theme: ThemeMode
+        get() = ThemeMode.entries.firstOrNull { it.name == p.getString("theme", null) } ?: ThemeMode.DARK
+        set(v) { p.edit().putString("theme", v.name).apply() }
+    var fontSize: Int
+        get() = p.getInt("font", 13)
+        set(v) { p.edit().putInt("font", v).apply() }
+    var login: String
+        get() = p.getString("login", "") ?: ""
+        set(v) { p.edit().putString("login", v).apply() }
+
+    var token: String?
+        get() = try {
+            p.getString("token", null)?.let { s ->
+                val b = Base64.decode(s, Base64.NO_WRAP)
+                val c = Cipher.getInstance(ALGO)
+                c.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, b, 0, 12))
+                String(c.doFinal(b, 12, b.size - 12), Charsets.UTF_8)
+            }
+        } catch (_: Exception) { null }
+        set(v) {
+            if (v == null) { p.edit().remove("token").apply(); return }
+            val c = Cipher.getInstance(ALGO)
+            c.init(Cipher.ENCRYPT_MODE, key())
+            p.edit().putString("token", Base64.encodeToString(c.iv + c.doFinal(v.toByteArray()), Base64.NO_WRAP)).apply()
+        }
+
+    private fun key(): SecretKey {
+        val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        (ks.getKey(ALIAS, null) as? SecretKey)?.let { return it }
+        val g = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+        g.init(
+            KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build()
+        )
+        return g.generateKey()
+    }
+
+    private companion object { const val ALGO = "AES/GCM/NoPadding"; const val ALIAS = "forja-token" }
+}

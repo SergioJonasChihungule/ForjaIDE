@@ -1,0 +1,107 @@
+package pt.forja.core
+
+import com.sun.net.httpserver.HttpServer
+import org.junit.Assert.*
+import org.junit.Test
+import java.io.ByteArrayOutputStream
+import java.net.InetSocketAddress
+import java.nio.file.Files
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+
+class ToolsTest {
+    private fun type(s: String, c: String): String { val i = s.indexOf('|'); val t = s.replace("|", ""); val r = Editing.onType(Edit(t, i), Edit(t.substring(0, i) + c + t.substring(i), i + c.length)); return r.text.substring(0, r.start) + "|" + r.text.substring(r.start) }
+
+    @Test fun escrita() {
+        assertEquals("f(|)", type("f|", "(")); assertEquals("f()|", type("f(|)", ")")); assertEquals("a {\n    |\n}", type("a {|}", "\n"))
+        assertEquals("    x\n    |", type("    x|", "\n")); assertEquals("a\"|", type("a|", "\"")); assertEquals("a(b|", type("a(|", "b"))
+        assertEquals(Edit("f", 1), Editing.onType(Edit("f()", 2), Edit("f)", 1)))
+    }
+    @Test fun linhas() {
+        assertEquals("// a\n// b", Editing.toggleComment(Edit("a\nb", 0, 3)).text); assertEquals("a\nb", Editing.toggleComment(Edit("// a\n// b", 0, 9)).text)
+        assertEquals("b\na", Editing.moveLine(Edit("a\nb", 2), true).text); assertEquals("b\na", Editing.moveLine(Edit("a\nb", 0), false).text)
+        assertEquals("a\na\nb", Editing.duplicateLine(Edit("a\nb", 0)).text); assertEquals("b", Editing.deleteLine(Edit("a\nb", 0)).text); assertEquals("a", Editing.deleteLine(Edit("a\nb", 2)).text)
+    }
+    @Test fun formatar() {
+        val s = "fun a() {\nif (x) {\nb(\nc\n)\n}\nval s = \"\"\"\n  fica\n\"\"\"\nModifier\n.size(1)\n}\n"
+        val r = "fun a() {\n    if (x) {\n        b(\n            c\n        )\n    }\n    val s = \"\"\"\n  fica\n\"\"\"\n    Modifier\n        .size(1)\n}\n"
+        assertEquals(r, Editing.format(s)); assertEquals(r, Editing.format(r))
+        val d = Files.createTempDirectory("f").toFile()
+        Templates.ALL.forEach { t -> Templates.create(d, t.id, "a.b", t.id).texts().filterKeys { it.endsWith(".kt") }.forEach { (k, x) -> assertEquals(k, x, Editing.format(x)) } }
+        d.deleteRecursively()
+    }
+    @Test fun diagnosticos() {
+        val ix = ProjectIndex()
+        fun p(s: String): List<Problem> { ix.update(mapOf("a/A.kt" to s)); return ix.problems("a/A.kt", s) }
+        assertTrue(p("fun a() { b(").any { it.message.contains("por fechar") })
+        assertTrue(p("val s = \"abc\n").any { it.message.contains("String") })
+        val q = p("package a\n\n@Composable\nfun A() {\n    var x by remember { mutableStateOf(0) }\n    Text(\"\", Modifier.padding(8.dp))\n}\n")
+        assertEquals(setOf("Composable", "remember", "mutableStateOf", "Text", "Modifier", "padding", "dp", "getValue", "setValue"), q.mapNotNull { it.importFix?.substringAfterLast('.') }.toSet())
+        assertEquals(0, p("import b.C\nval x = \"${'$'}{if (y is C) \"${'$'}y\" else 0}\"\n").size)
+        assertEquals(0, p("fun f() { @Suppress(\"x\") g(1) }\nclass A { var a = 1; private set\n var b = 2 }\nfun g(i: Int) = i\n").size)
+        assertEquals(1, p("fun f(c: Boolean) { val a = if (c) { x -> x } else null }").size)
+        var s = "package a\n\nfun f() {}\n"; s = Editing.addImport(s, "b.C"); s = Editing.addImport(s, "a.B"); assertTrue(s, s.startsWith("package a\n\nimport a.B\nimport b.C\n"))
+        assertEquals(1, ix.problems("x.xml", "<a>\n<b></a>").size); assertEquals(0, ix.problems("x.xml", "<?xml version=\"1.0\"?><a><b x=\"1>2\"/></a>").size)
+    }
+    @Test fun completar() {
+        val ix = ProjectIndex()
+        fun c(s: String): List<String> { val i = s.indexOf('|'); val t = s.replace("|", ""); ix.update(mapOf("A.kt" to t)); return ix.complete("A.kt", t, i).map { it.label } }
+        assertEquals("LazyColumn", c("fun a() { LazyC| }")[0]); assertTrue("padding" in c("val m = Modifier.fillMaxSize().pad|")); assertTrue("CenterStart" in c("val a = Alignment.C|"))
+        assertTrue("name" in c("data class U(val name: String)\nfun f(u: U) { u.| }")); assertTrue(c("val a = \"Te|\"").isEmpty()); assertTrue(c("// Te|").isEmpty()); assertTrue("dp" in c("val a = 8.|"))
+        val t = "package a\n\nfun f() { Tex }\n"; ix.update(mapOf("A.kt" to t)); val at = t.indexOf("Tex") + 3
+        val r = ix.apply(t, at, ix.complete("A.kt", t, at).first { it.label == "Text" })
+        assertTrue(r.text, r.text.contains("import androidx.compose.material3.Text")); assertEquals("\")", r.text.substring(r.start, r.start + 2))
+    }
+    @Test fun renomearEPesquisar() {
+        val ix = ProjectIndex(); val fs = mapOf("A.kt" to "val foo = 1 // foo\nval s = \"foo \$foo \${foo + 1}\"\nval food = foo")
+        assertEquals("val bar = 1 // foo\nval s = \"foo \$bar \${bar + 1}\"\nval food = bar", ix.rename(fs, "foo", "bar")["A.kt"])
+        assertEquals(7, ix.search(fs, "FOO", false, false).size); assertEquals(0, ix.search(fs, "[", true, true).size)
+    }
+    @Test fun ficheiros() {
+        val d = Files.createTempDirectory("p").toFile(); val p = Templates.create(d, "X", "a.b", "vazio")
+        try { p.write("../fora.txt", "x"); fail() } catch (_: IllegalArgumentException) { }
+        val m = "app/src/main/java/a/b/MainActivity.kt"; val old = p.read(m); p.write(m, "novo"); assertEquals(old, p.history(m).single().file.readText()); assertEquals("a.b", p.packageOf(m))
+        val z = ByteArrayOutputStream(); p.exportZip(z); val q = Project.importZip(z.toByteArray().inputStream(), d, "Y"); assertEquals(p.texts(), q.texts())
+        val bad = ByteArrayOutputStream(); ZipOutputStream(bad).use { it.putNextEntry(ZipEntry("../../mau.txt")); it.write(1) }
+        try { Project.importZip(bad.toByteArray().inputStream(), d, "Z"); fail() } catch (_: IllegalArgumentException) { }
+        d.deleteRecursively()
+    }
+    @Test fun json() { val v = mapOf("a" to listOf(1L, 2.5, null, true, "ç\n\"\\"), "b" to emptyMap<String, Any>()); assertEquals(v, Json.parse(Json.write(v))) }
+
+    @Test fun compilacaoRemota() {
+        GitHub.POLL = 20
+        val seen = ArrayList<String>(); var fail = false; var auth: String? = "x"; var created = false
+        val zip = ByteArrayOutputStream().also { ZipOutputStream(it).use { z -> z.putNextEntry(ZipEntry("app-debug.apk")); z.write("APK".toByteArray()) } }.toByteArray()
+        val s = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0); val base = "http://127.0.0.1:${s.address.port}"; var polls = 0
+        s.createContext("/") { x ->
+            val p = x.requestURI.toString(); val body = x.requestBody.readBytes().toString(Charsets.UTF_8); seen.add("${x.requestHeaders.getFirst("X-HTTP-Method-Override") ?: x.requestMethod} $p")
+            var code = 200
+            val r: ByteArray = when {
+                p == "/repos/u/r" -> if (created) "{\"default_branch\":\"main\"}".toByteArray() else { code = 404; "{\"message\":\"Not Found\"}".toByteArray() }
+                p == "/user/repos" -> { created = true; "{\"default_branch\":\"main\"}".toByteArray() }
+                p.endsWith("/git/ref/heads/main") -> "{\"object\":{\"sha\":\"H\"}}".toByteArray()
+                p.endsWith("/git/trees") -> { assertTrue(body.contains("\"content\":\"olá\"") && body.contains("\"sha\":\"B\"")); "{\"sha\":\"T\"}".toByteArray() }
+                p.endsWith("/git/blobs") -> "{\"sha\":\"B\"}".toByteArray(); p.endsWith("/git/commits") -> "{\"sha\":\"C\"}".toByteArray()
+                p.contains("runs?head_sha=C") -> (if (++polls < 2) "{\"workflow_runs\":[]}" else "{\"workflow_runs\":[{\"id\":5,\"path\":\".github/workflows/forja.yml\",\"html_url\":\"u\"}]}").toByteArray()
+                p.endsWith("/runs/5") -> "{\"status\":\"completed\",\"conclusion\":\"${if (fail) "failure" else "success"}\"}".toByteArray()
+                p.endsWith("/runs/5/jobs") -> "{\"jobs\":[{\"id\":7,\"conclusion\":\"${if (fail) "failure" else "success"}\",\"steps\":[{\"name\":\"Compilar APK\",\"status\":\"completed\",\"conclusion\":null}]}]}".toByteArray()
+                p.endsWith("/artifacts") -> "{\"artifacts\":[{\"id\":9}]}".toByteArray()
+                p.endsWith("/9/zip") || p.endsWith("/7/logs") -> { code = 302; x.responseHeaders.add("Location", base + if (p.endsWith("zip")) "/blob" else "/log"); ByteArray(0) }
+                p == "/blob" -> { auth = x.requestHeaders.getFirst("Authorization"); zip }
+                p == "/log" -> "2026-01-01T00:00:00.123Z e: file:///home/runner/work/r/r/app/src/main/java/a/A.kt:12:5 Unresolved reference 'x'.\n".toByteArray()
+                else -> "{}".toByteArray()
+            }
+            x.sendResponseHeaders(code, if (r.isEmpty()) -1 else r.size.toLong()); x.responseBody.use { it.write(r) }
+        }
+        s.start()
+        try {
+            val g = GitHub("tok", base); val fs = mapOf("a.txt" to "olá".toByteArray(), "b.jar" to byteArrayOf(0, 1)); val d = Files.createTempDirectory("apk").toFile()
+            val (c, _) = g.push("u", "r", fs, "m", null, false) {}
+            assertEquals("C", c); assertTrue(seen.any { it == "PATCH /repos/u/r/git/refs/heads/main" })
+            val r = g.await("u", "r", c, d) {}; assertEquals("APK", r.apk!!.readText()); assertNull("o token não pode seguir no redirecionamento", auth)
+            try { g.push("u", "r", fs, "m", "outro", false) {}; fail() } catch (_: RemoteChanged) { }
+            g.push("u", "r", fs, "m", "H", false) {}
+            fail = true; val e = g.await("u", "r", c, d) {}.problems.single(); assertEquals("app/src/main/java/a/A.kt", e.file); assertEquals(12, e.line)
+        } finally { s.stop(0) }
+    }
+}
