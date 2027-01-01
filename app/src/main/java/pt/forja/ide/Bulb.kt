@@ -29,6 +29,8 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
 import kotlinx.coroutines.delay
 
 enum class BulbKind { ERROR, WARNING, INTENTION }
@@ -120,35 +122,39 @@ fun BoxScope.BulbLayer(vm: IdeViewModel, f: OpenFile, layout: () -> TextLayoutRe
         val y = when { bottom + gap + height <= f.window.height -> bottom + gap; top - gap - height >= 0 -> top - gap - height; else -> f.window.height - height - gap }
         val x = gutter + gap
         val width = with(d) { 320.dp.toPx() }.toInt().coerceAtMost(f.window.width - x - gap)
-        Menu(b, Modifier.offset { IntOffset(x, y) }.size(with(d) { width.toDp() }, with(d) { height.toDp() }))
+        // janela própria para ficar acima da "gota" do cursor, que também é uma; sem foco, para o teclado não fechar
+        Popup(offset = IntOffset(x, y), properties = PopupProperties(focusable = false, dismissOnClickOutside = false)) { Menu(b, Modifier.size(with(d) { width.toDp() }, with(d) { height.toDp() })) }
     }
 }
 
 @Composable
 private fun Menu(b: Bulb, modifier: Modifier) {
     val cs = MaterialTheme.colorScheme
-    val state = rememberLazyListState()
     val head = if (b.group != null) 1 else 0
-    LaunchedEffect(b.chosen, b.group) { state.scrollToItem(maxOf(0, b.chosen + head - 2)) }
     Surface(modifier = modifier.shadow(6.dp, RoundedCornerShape(8.dp)).border(1.dp, cs.outlineVariant, RoundedCornerShape(8.dp)), shape = RoundedCornerShape(8.dp), color = cs.surfaceContainerHigh) {
-        LazyColumn(state = state) {
-            b.group?.let { g ->
-                item {
-                    Row(Modifier.fillMaxWidth().clickable { b.back() }.height(ROW).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Voltar", Modifier.size(20.dp), tint = cs.onSurfaceVariant)
-                        Text(g.title, style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
+        // cada nível é uma lista nova: sem linhas reaproveitadas nem o deslocamento do anterior
+        key(b.group) {
+            val state = rememberLazyListState()
+            LaunchedEffect(b.chosen) { state.scrollToItem(maxOf(0, b.chosen + head - 2)) }
+            LazyColumn(state = state) {
+                b.group?.let { g ->
+                    item {
+                        Row(Modifier.fillMaxWidth().clickable { b.back() }.height(ROW).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Voltar", Modifier.size(20.dp), tint = cs.onSurfaceVariant)
+                            Text(g.title, style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
+                        }
                     }
                 }
-            }
-            itemsIndexed(b.shown) { i, x ->
-                Row(
-                    Modifier.fillMaxWidth().background(if (i == b.chosen) cs.secondaryContainer else Color.Transparent).clickable { b.pick(x) }.height(ROW).padding(horizontal = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    val icon = if (x.kind == BulbKind.INTENTION) Icons.Default.AutoFixHigh else Icons.Default.Lightbulb
-                    Icon(icon, null, Modifier.size(18.dp), tint = when (x.kind) { BulbKind.ERROR -> cs.error; BulbKind.WARNING -> YELLOW; BulbKind.INTENTION -> cs.onSurfaceVariant })
-                    Text(x.title, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    if (x.children.isNotEmpty()) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(20.dp), tint = cs.onSurfaceVariant)
+                itemsIndexed(b.shown) { i, x ->
+                    Row(
+                        Modifier.fillMaxWidth().background(if (i == b.chosen) cs.secondaryContainer else Color.Transparent).clickable { b.pick(x) }.height(ROW).padding(horizontal = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        val icon = if (x.kind == BulbKind.INTENTION) Icons.Default.AutoFixHigh else Icons.Default.Lightbulb
+                        Icon(icon, null, Modifier.size(18.dp), tint = when (x.kind) { BulbKind.ERROR -> cs.error; BulbKind.WARNING -> YELLOW; BulbKind.INTENTION -> cs.onSurfaceVariant })
+                        Text(x.title, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        if (x.children.isNotEmpty()) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(20.dp), tint = cs.onSurfaceVariant)
+                    }
                 }
             }
         }
