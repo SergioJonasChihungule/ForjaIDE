@@ -35,6 +35,7 @@ public final class Registo extends ContentProvider implements Runnable {
         Bundle start = call(getContext(), "arranque", new Bundle());
         if (start != null) {
             Depurador.points(start.getString("pontos"));
+            if (start.getString("pontos", "").length() > 0) Depurador.watch(getContext());
             int n = start.getInt("remendo");
             if (n > 0) try { patch(n); } catch (Throwable e) { send("linhas", "E Forja: o código novo não pôde ser aplicado: " + e); }
         }
@@ -140,11 +141,18 @@ public final class Registo extends ContentProvider implements Runnable {
     val DEBUG = """
 package pt.forja.registo;
 
+import android.app.Activity;
+import android.app.Application;
 import android.content.Context;
 import android.content.Intent;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.HandlerThread;
+import android.os.Looper;
+import android.os.Message;
+import android.os.MessageQueue;
+import android.view.MotionEvent;
+import android.view.Window;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -194,7 +202,7 @@ public final class Depurador {
                 Bundle b = new Bundle();
                 b.putString("ficheiro", file); b.putInt("linha", line); b.putString("variaveis", vars.toString()); b.putString("pilha", stack.toString()); b.putString("fio", t.getName());
                 if (step == 0) try { context.startActivity(context.getPackageManager().getLaunchIntentForPackage("pt.forja.ide").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); } catch (Throwable ignored) { }
-                Bundle r = Registo.call(context, "parou", b);
+                Bundle r = Looper.myLooper() == Looper.getMainLooper() ? waitAlive(b) : Registo.call(context, "parou", b);
                 String o = r == null ? "" : r.getString("ordem", "");
                 step = o.equals("entrar") ? 1 : o.equals("seguinte") ? 2 : o.equals("sair") ? 3 : 0;
                 thread = t; depth = st.length;
@@ -202,6 +210,62 @@ public final class Depurador {
             } finally { busy = null; }
         }
     }
+    /**
+     * Parar o fio principal mais de 5 segundos faz o Android fechar a app. Enquanto espera, continua a receber do sistema o que
+     * chega à fila, para este saber que a app está viva, mas guarda tudo para tratar depois, pela mesma ordem.
+     */
+    private static Bundle waitAlive(final Bundle b) {
+        final Bundle[] out = new Bundle[1];
+        final Handler h = new Handler(Looper.getMainLooper());
+        java.util.ArrayList<Message> kept = new java.util.ArrayList<Message>();
+        java.lang.reflect.Method next;
+        try { next = MessageQueue.class.getDeclaredMethod("next"); next.setAccessible(true); } catch (Throwable e) { return Registo.call(context, "parou", b); }
+        final Object done = new Object();
+        Thread t = new Thread(new Runnable() { @Override public void run() {
+            out[0] = Registo.call(context, "parou", b);
+            Message m = Message.obtain(h); m.obj = done; m.setAsynchronous(true); h.sendMessageAtFrontOfQueue(m);
+        } }, "forja-paragem");
+        t.start();
+        try {
+            while (true) {
+                Message m = (Message) next.invoke(Looper.myQueue());
+                if (m == null || m.obj == done) break;
+                Message c = Message.obtain(m); c.setAsynchronous(m.isAsynchronous()); kept.add(c);
+            }
+        } catch (Throwable e) { }
+        try { t.join(); } catch (InterruptedException e) { }
+        for (int i = kept.size() - 1; i >= 0; i--) { Message m = kept.get(i); Handler g = m.getTarget(); if (g != null) g.sendMessageAtFrontOfQueue(m); }
+        return out[0];
+    }
+
+    /** Um toque só conta como tratado quando a app acaba de o tratar; a depurar, fica tratado logo e é processado a seguir. */
+    static void watch(Context c) {
+        if (!(c.getApplicationContext() instanceof Application)) return;
+        ((Application) c.getApplicationContext()).registerActivityLifecycleCallbacks(new Application.ActivityLifecycleCallbacks() {
+            @Override public void onActivityStarted(Activity a) {
+                final Window.Callback own = a.getWindow().getCallback();
+                if (own == null || java.lang.reflect.Proxy.isProxyClass(own.getClass())) return;
+                final Handler h = new Handler(Looper.getMainLooper());
+                a.getWindow().setCallback((Window.Callback) java.lang.reflect.Proxy.newProxyInstance(Window.Callback.class.getClassLoader(), new Class[]{Window.Callback.class}, new java.lang.reflect.InvocationHandler() {
+                    @Override public Object invoke(Object p, java.lang.reflect.Method m, Object[] v) throws Throwable {
+                        if (on && m.getName().equals("dispatchTouchEvent")) {
+                            final MotionEvent e = MotionEvent.obtain((MotionEvent) v[0]);
+                            h.post(new Runnable() { @Override public void run() { own.dispatchTouchEvent(e); e.recycle(); } });
+                            return true;
+                        }
+                        try { return m.invoke(own, v); } catch (java.lang.reflect.InvocationTargetException e) { throw e.getCause(); }
+                    }
+                }));
+            }
+            @Override public void onActivityCreated(Activity a, Bundle b) { }
+            @Override public void onActivityResumed(Activity a) { }
+            @Override public void onActivityPaused(Activity a) { }
+            @Override public void onActivityStopped(Activity a) { }
+            @Override public void onActivitySaveInstanceState(Activity a, Bundle b) { }
+            @Override public void onActivityDestroyed(Activity a) { }
+        });
+    }
+
     private static String type(Object v) { if (v == null) return ""; String n = v.getClass().getName(); return n.substring(n.lastIndexOf('.') + 1); }
     private static String text(Object v) {
         String s;

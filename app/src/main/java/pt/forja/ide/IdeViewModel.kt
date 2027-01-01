@@ -555,7 +555,10 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
     private suspend fun compile() {
         if (analyzer.state != AnalysisState.READY) return
         val t = texts
-        val found = one.withLock { analyzer.check(sources()) } ?: return
+        var found = one.withLock { analyzer.check(sources()) }
+        // num telemóvel ocupado a primeira análise pode passar do tempo: sem outra tentativa, os erros só apareciam à próxima tecla
+        if (found == null) { delay(2000); if (analyzer.state == AnalysisState.READY) found = one.withLock { analyzer.check(sources()) } }
+        if (found == null) return
         val by = found.groupBy { it.file }
         for (f in tabs) if (f.path.endsWith(".kt") && f.value.text == t[f.path]) f.fromCompiler(by[f.path] ?: emptyList())
         val open = tabs.map { it.path }.toSet()

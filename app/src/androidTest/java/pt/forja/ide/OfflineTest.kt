@@ -207,6 +207,8 @@ class OfflineTest {
             val s = ide { DebugLink.stop!! }
             assertEquals(line, s.line); assertEquals(ide { it.vm.current!!.path }, s.file)
             see(By.text("Linha seguinte"), 20_000); shot("7e-parado")
+            // acima de 5 s sem responder, o Android fechava a app
+            if (i == 1) { Thread.sleep(15_000); assertTrue("A app foi fechada enquanto estava parada", ide { DebugLink.stop === s }) }
             ide { it.vm.debug("seguinte") }; await("avançar uma linha", 20_000) { DebugLink.stop != null && DebugLink.stop !== s }
             val n = ide { DebugLink.stop!! }; assertEquals(line + 1, n.line); assertEquals("" + n.variables.map { it.name + "=" + it.value }, "${(i - 1) * 10}", n.variables.first { it.name == "antes" }.value)
             ide { it.vm.debug("continuar") }; see(By.pkg("com.exemplo.minhaapp").text("Tocaste $i vezes"), 20_000)
@@ -432,7 +434,7 @@ class OfflineTest {
         val end = System.currentTimeMillis() + ms
         while (System.currentTimeMillis() < end) { if (ide { f(it.vm) }) return; Thread.sleep(200) }
         shot("falhou")
-        throw AssertionError("$what: " + ide { a -> a.vm.analyzer.state.name + " | " + a.vm.current!!.problems.joinToString { it.message } + " | " + a.vm.current!!.completions.take(8).joinToString { it.label } } + " | " + File(ctx.cacheDir, "analise.log").takeIf { it.exists() }?.readText()?.takeLast(1500))
+        throw AssertionError("$what: " + ide { a -> a.vm.analyzer.state.name + " | " + a.vm.current!!.problems.joinToString { it.message } + " | " + a.vm.current!!.completions.take(8).joinToString { it.label } + " | " + a.vm.current!!.value.text.takeLast(160) } + " | " + File(ctx.cacheDir, "analise.log").takeIf { it.exists() }?.readText()?.takeLast(1500))
     }
 
     /** Erros de tipos, sugestões do compilador e correções, tal como se usam no editor. */
