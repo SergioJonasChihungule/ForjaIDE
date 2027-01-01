@@ -78,7 +78,6 @@ fun Root(vm: IdeViewModel) {
     LaunchedEffect(vm.message) { vm.message?.let { vm.message = null; launch { snack.currentSnackbarData?.dismiss(); snack.showSnackbar(it) } } }
     Box(Modifier.fillMaxSize().safeDrawingPadding()) {
         if (vm.setup) SetupScreen(vm) else if (vm.project == null) ProjectsScreen(vm) else IdeScreen(vm)
-        BuildWave(vm, Modifier.align(Alignment.TopCenter))
         SnackbarHost(snack, Modifier.align(Alignment.BottomCenter).padding(bottom = if (vm.project != null) 72.dp else 0.dp))
     }
     vm.crash?.let { t ->
@@ -251,7 +250,11 @@ private fun Work(vm: IdeViewModel, wide: Boolean, modifier: Modifier, openTree: 
     val view = LocalView.current
     DisposableEffect(vm.phase) { view.keepScreenOn = vm.phase == BuildPhase.RUNNING; onDispose { view.keepScreenOn = false } }
     Column(modifier) {
-        Bar(vm, wide, openTree, { renaming = vm.word() }, { surrounding = true }, { line = true })
+        Box {
+            Bar(vm, wide, openTree, { renaming = vm.word() }, { surrounding = true }, { line = true })
+            // no espaço livre por baixo dos ícones: aparece e some sem mexer no editor
+            BuildWave(vm, Modifier.align(Alignment.BottomCenter))
+        }
         Tabs(vm)
         val f = vm.current
         val isKt = f?.path?.endsWith(".kt") == true

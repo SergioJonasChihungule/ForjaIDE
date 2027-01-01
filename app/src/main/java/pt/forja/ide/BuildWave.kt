@@ -39,7 +39,7 @@ private const val PASS = 1900
 private val HEAD = CubicBezierEasing(0.2f, 0f, 0.8f, 1f)
 private val TAIL = CubicBezierEasing(0.4f, 0f, 1f, 1f)
 
-/** Onda no topo da Forja enquanto se compila ou instala. Flutua: não empurra nada do que está por baixo. */
+/** Onda por baixo da barra de ações enquanto se compila ou instala. Flutua: não empurra nada do que está por baixo. */
 @Composable
 fun BuildWave(vm: IdeViewModel, modifier: Modifier = Modifier) {
     AnimatedVisibility(
