@@ -49,7 +49,8 @@ class OfflineTest {
         fun tap(s: androidx.test.uiautomator.BySelector) { val o = d.wait(Until.findObject(s), 30_000); if (o == null) shot("falhou"); assertNotNull("$s", o); o.click() }
         tap(By.text("Novo projeto")); tap(By.text("Criar"))
         d.wait(Until.hasObject(By.textContains("MainActivity.kt")), 30_000)
-        tap(By.text("Dividir")); Thread.sleep(4000); shot("1-dividir")
+        tap(By.text("Dividir")); assertTrue("A pré-visualização não apareceu", d.wait(Until.hasObject(By.text("Tocaste 0 vezes")), 20_000)); shot("1-dividir")
+        tap(By.text("Tocar")); assertTrue("O botão da pré-visualização não respondeu", d.wait(Until.hasObject(By.text("Tocaste 1 vezes")), 10_000))
         tap(By.desc("Compilar e instalar")); Thread.sleep(6000); shot("2-compilar")
         // o instalador do sistema abre por cima quando o APK fica pronto
         val ok = d.wait(Until.hasObject(By.pkg(java.util.regex.Pattern.compile(".*packageinstaller.*"))), 300_000)

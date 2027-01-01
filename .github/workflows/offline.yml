@@ -22,6 +22,10 @@ jobs:
         with: { name: arm, path: arm.tar, compression-level: 0 }
       - run: python3 toolchain/make.py zip x86_64
       - run: gradle :app:assembleDebug :app:assembleDebugAndroidTest --console=plain
+      - name: Versão anterior, para provar a atualização
+        run: |
+          git fetch --depth 1 origin b6e94de880079db18ff9faab0c23913fa541035b && git worktree add /tmp/ant FETCH_HEAD
+          gradle -p /tmp/ant :app:assembleDebug --console=plain -q && cp /tmp/ant/app/build/outputs/apk/debug/*.apk app/build/outputs/apk/anterior.apk
       - uses: actions/upload-artifact@v4
         with: { name: forja-x86_64, path: app/build/outputs/apk, compression-level: 0 }
 

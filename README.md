@@ -6,7 +6,7 @@ Aplicação em Kotlin e Jetpack Compose para criar, editar, pré-visualizar e co
 
 **Sem computador:** cria um repositório no GitHub, envia o conteúdo desta pasta (incluindo `.github`) e abre o separador *Actions*. O fluxo *APK da Forja* corre os testes e deixa o APK em *Artifacts*.
 
-**Com Android Studio:** abre a pasta, espera pela sincronização e carrega em *Run*. Precisa do SDK 35 e do JDK 17.
+**Com Android Studio:** abre a pasta, espera pela sincronização e carrega em *Run*. Precisa do SDK 35 e do JDK 17. Assim a app fica sem o compilador offline; para o incluir, corre antes em Linux `toolchain/libs.sh` e `python3 toolchain/make.py zip aarch64`.
 
 ## O que faz
 
@@ -17,14 +17,16 @@ Aplicação em Kotlin e Jetpack Compose para criar, editar, pré-visualizar e co
 | Navegação | Ir para a definição, procurar utilizações, mudar nomes no projeto, estrutura, pesquisa com regex |
 | Pré-visualização | Interativa e com estado, vários `@Preview`, tema escuro, rotação, quatro tamanhos de ecrã, escala de texto, inspeção de elementos com salto para o código |
 | Projeto | Três modelos, importar e exportar ZIP, histórico local de cada ficheiro |
-| Compilação | GitHub Actions com erros clicáveis, instalação do APK |
+| Compilação | No próprio telemóvel, sem Internet, com erros clicáveis e instalação do APK. GitHub Actions como alternativa |
 | Logcat | Registos com filtro |
 
 ## Limites
 
 - A pré-visualização **interpreta** o código em vez de o compilar. Cobre os componentes habituais do Material 3, classes, ViewModel, StateFlow e NavHost com rotas em texto. Não executa `LaunchedEffect`, bibliotecas externas, animações nem imagens (`painterResource` aparece como um retângulo). O que não é suportado é assinalado.
 - A análise de erros não verifica tipos. Esses erros só aparecem ao compilar.
-- A compilação precisa de Internet e de uma conta GitHub. Em repositórios privados gasta minutos de Actions.
+- O compilador offline só existe para ARM de 64 bits. Ocupa cerca de 320 MB depois de extraído, além do APK de cerca de 235 MB.
+- Offline só há as bibliotecas dos modelos (Compose, Material 3, ícones, Activity, Lifecycle, Navigation, corrotinas) e ficheiros `.jar` em `app/libs`. As versões são as que vêm com a Forja. Para outras, usa *Compilar no GitHub*, que precisa de conta e, em repositórios privados, gasta minutos de Actions.
+- O compilador offline lê valores simples de `app/build.gradle.kts`, mas não executa Gradle: não há kapt, KSP, vários módulos nem variantes.
 - Não há emulador, depurador com breakpoints, profiler nem editor de layouts XML.
 - O Android só deixa uma aplicação ler os próprios registos. Para o Logcat mostrar os das tuas apps, corre uma vez num computador:
   `adb shell pm grant pt.forja.ide android.permission.READ_LOGS`
@@ -34,9 +36,15 @@ Aplicação em Kotlin e Jetpack Compose para criar, editar, pré-visualizar e co
 - O token do GitHub é cifrado com o Android Keystore e só é enviado para `api.github.com`.
 - `debug.keystore` é uma chave pública de testes, igual em todos os projetos criados. Serve para instalar atualizações por cima. **Não a uses para publicar na Play Store.**
 
+## Software incluído no APK
+
+OpenJDK 17 e aapt2 (binários do [Termux](https://github.com/termux/termux-packages)), compilador de Kotlin, R8, apksig, AndroidX e `android.jar` do Android SDK. Cada um mantém a sua licença; confirma-as antes de distribuíres o APK a outras pessoas.
+
 ## Estrutura
 
 - `core`: Kotlin puro, com testes. Parser, interpretador, análise, formatação, projetos e cliente do GitHub.
+- `builder`: compila um projeto sem Gradle. Corre no Java incluído na app.
+- `toolchain`: junta as ferramentas e bibliotecas ao APK, e prova-as num emulador.
 - `app`: interface Compose. `Renderer.kt` liga a árvore interpretada aos componentes reais.
 
 Para suportar mais um componente na pré-visualização, junta os parâmetros em `Library.kt` e o desenho em `Renderer.kt`.
