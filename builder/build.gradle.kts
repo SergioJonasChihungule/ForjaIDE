@@ -68,6 +68,19 @@ val sqlClasses = tasks.register<JavaExec>("sqlClasses") {
     mainClass.set("pt.forja.builder.SqlGenerator")
     args(out.get().asFile.path)
 }
+/** Posto com --patch-module no Java do telemóvel. Ver [pt.forja.builder.DesktopGenerator]. */
+val desktopClasses = tasks.register<JavaExec>("desktopClasses") {
+    val out = layout.buildDirectory.dir("desktop")
+    outputs.dir(out)
+    classpath = sourceSets.main.get().runtimeClasspath + tools
+    mainClass.set("pt.forja.builder.DesktopGenerator")
+    args(out.get().asFile.path)
+}
+tasks.register<Jar>("desktopJar") {
+    from(desktopClasses)
+    archiveFileName.set("java-desktop.jar")
+    destinationDirectory.set(layout.buildDirectory.dir("arranque"))
+}
 tasks.register<Jar>("sqlJar") {
     from(sqlClasses)
     archiveFileName.set("java-sql.jar")

@@ -83,7 +83,7 @@ abstract class CopyEngine : DefaultTask() {
 }
 
 val copyEngine = tasks.register<CopyEngine>("copyEngine") {
-    jars.from(project(":core").tasks.named("jar"), project(":builder").tasks.named("jar"), project(":builder").tasks.named("sqlJar"))
+    jars.from(project(":core").tasks.named("jar"), project(":builder").tasks.named("jar"), project(":builder").tasks.named("sqlJar"), project(":builder").tasks.named("desktopJar"))
     catalog.from(project(":core").tasks.named("xmlCatalog"))
 }
 
