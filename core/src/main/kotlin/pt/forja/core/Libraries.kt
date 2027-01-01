@@ -12,7 +12,7 @@ class Prepared(val role: String, val at: String, val jars: List<File>, val dir: 
  */
 object Libraries {
     const val LIB = "lib"; const val KSP = "ksp"; const val KSP_TOOL = "ferramenta-ksp"; const val PLUGIN = "plugin"; const val TEST = "teste"
-    private const val FORMAT = "4"
+    private const val FORMAT = "5"
 
     /** Extensões do compilador que alguns plugins do Gradle ligam. */
     private val PLUGINS = mapOf(
@@ -21,6 +21,8 @@ object Libraries {
         "kotlin-parcelize" to listOf(PLUGIN to "kotlin-parcelize-compiler", LIB to "kotlin-parcelize-runtime")
     )
     private val STDLIB = Regex("org\\.jetbrains\\.kotlin:kotlin-stdlib(-common|-jdk7|-jdk8)?")
+    /** O Room verifica as consultas com esta biblioteca, e só as versões novas trazem a parte nativa para Android. */
+    private val NEWER = mapOf("org.xerial:sqlite-jdbc" to "3.46.1.3")
     /** Ferramentas só para desenhar no Android Studio: nunca entram na app. */
     private val IGNORED = setOf("androidx.compose.ui:ui-tooling")
 
@@ -78,7 +80,7 @@ object Libraries {
         if (processors.isNotEmpty()) {
             if (processors.any { it.config == "kapt" }) warnings += "kapt é tratado como KSP: " + processors.filter { it.config == "kapt" }.joinToString { it.name }
             val host = { k: String -> STDLIB.matches(k) || k == "com.google.devtools.ksp:symbol-processing-api" }
-            put(KSP, maven.resolve(roots(processors), managed, host))
+            put(KSP, maven.resolve(roots(processors), managed + NEWER, host))
             val tool = listOf("symbol-processing", "symbol-processing-api", "symbol-processing-common-deps")
             put(KSP_TOOL, maven.resolve(tool.map { Coordinate("com.google.devtools.ksp", it, Gradle.KSP) }, provided = { k -> k.startsWith("org.jetbrains.kotlin:") || "kotlinx-coroutines" in k }))
         }

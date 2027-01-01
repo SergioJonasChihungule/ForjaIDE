@@ -22,12 +22,17 @@ Um assistente pede o acesso a todos os ficheiros (opcional) e descarrega as ferr
 | Painéis | Uma barra com o estado da compilação abre a saída, os registos, os problemas e o terminal: arrasta-se para cima e para baixo e fica onde a largares. Com o teclado aberto dá lugar aos símbolos |
 | Refactoring | Mudar nomes no projeto, extrair variável, envolver com, organizar imports, alargar a seleção |
 | Navegação | Ir para a definição, procurar utilizações, tipo e assinatura, estrutura, pesquisa com regex |
-| Pré-visualização | Interativa e com estado, vários `@Preview`, tema escuro, rotação, quatro tamanhos de ecrã, escala de texto, inspeção de elementos com salto para o código |
+| Pré-visualização | Interativa e com estado, vários `@Preview`, tema escuro, rotação, quatro tamanhos de ecrã, escala de texto, inspeção de elementos com salto para o código. Muda texto, letra, cor, margens e tamanho com toques, e move, duplica ou apaga elementos: o código acompanha |
 | Projeto | Galeria com 15 ecrãs, 9 em Compose e 6 em Kotlin puro (sem Compose nem bibliotecas), que se experimentam antes de criar, importar e exportar ZIP, histórico local de cada ficheiro com comparação |
-| Compilação | No próprio telemóvel, sem Internet, com saída em direto, tarefas reaproveitadas quando nada mudou, erros clicáveis, instalação e abertura automática. GitHub Actions como alternativa |
+| Bibliotecas | Room, Hilt, Retrofit, Ktor, Coil e outras com um toque, ou qualquer uma do Maven Central, da Google ou do JitPack. Descarregadas uma vez, servem para todos os projetos e funcionam sem Internet. KSP, serialização e parcelize incluídos |
+| Depurar | Pontos de paragem no número da linha, variáveis, avanço linha a linha, entrar e sair de funções, contagem de recomposições |
+| Testes | Testes unitários JUnit 4 no telemóvel, um a um ou todos, com salto para a linha que falhou |
+| Git | Commits, diferenças, histórico, ramos, clonar, enviar e receber, sem o programa `git` |
+| Assistente | Perguntas a um modelo Claude sobre o projeto, com a tua chave da API, e aplicação das alterações propostas |
+| Compilação | No próprio telemóvel, com vários módulos, saída em direto, tarefas reaproveitadas quando nada mudou, código novo aplicado sem reinstalar (Android 8.1 ou superior), erros clicáveis, instalação e abertura automática. GitHub Actions como alternativa |
 | Ferramentas | Procurar em todo o lado, substituir no projeto, inspeção de código, TODO, marcadores, recursos, ícones vetoriais e ícone da app, seletor de cor com contraste, extrair texto para recurso, estrutura do projeto e permissões, analisador de APK |
 | Criar | "+" em cada pasta: propõe os ficheiros e pastas que fazem sentido ali, com nome e estrutura prontos. 23 modelos Kotlin, recursos Android, JSON para data classes com leitura, tema Material 3 claro e escuro a partir de uma cor |
-| Publicar | Traduções com o que falta, análise de stack traces com explicação e salto para o código, chave própria e APK de publicação assinado |
+| Publicar | Traduções com o que falta, análise de stack traces com explicação e salto para o código, chave própria, APK e `.aab` para o Google Play, com R8 |
 | Terminal | Shell do Android com `java`, `kotlinc`, `aapt2`, `d8` e os comandos `forja instalar` e `forja compilar` |
 | Registos | Os da app em desenvolvimento, enviados por ela, com níveis, filtro, avisos de falha e salto para o código |
 
@@ -36,18 +41,22 @@ Um assistente pede o acesso a todos os ficheiros (opcional) e descarrega as ferr
 - A pré-visualização **interpreta** o código em vez de o compilar. Cobre os componentes habituais do Material 3, classes, ViewModel, StateFlow e NavHost com rotas em texto. Não executa `LaunchedEffect`, bibliotecas externas, animações nem imagens (`painterResource` aparece como um retângulo). O que não é suportado é assinalado.
 - O terminal não é um pseudo-terminal: programas de ecrã inteiro, como `vi` ou `top`, não funcionam. Não há `apt` nem `git`.
 - A análise completa precisa das ferramentas instaladas e usa até 640 MB de memória; para durante a compilação e quando sais da app. Sem ela, há uma análise rápida só de texto.
-- Não há dobragem de código nem depuração com breakpoints.
+- Não há dobragem de código.
 - O compilador offline só existe para ARM de 64 bits. Ocupa cerca de 320 MB depois de instalado.
-- Offline só há as bibliotecas dos modelos (Compose, Material 3, ícones, Activity, Lifecycle, Navigation, corrotinas) e ficheiros `.jar` em `app/libs`. As versões são as que vêm com a Forja. Para outras, usa *Compilar no GitHub*, que precisa de conta e, em repositórios privados, gasta minutos de Actions.
-- O compilador offline lê valores simples de `app/build.gradle.kts`, mas não executa Gradle: não há kapt, KSP, vários módulos nem variantes.
-- O APK de publicação não passa pelo R8 e não há `.aab`, que o Google Play exige para apps novas.
-- Não há emulador, depurador com breakpoints, profiler nem editor de layouts XML.
-- As apps compiladas para testar no telemóvel incluem uma classe pequena, `pt.forja.registo.Registo`, que envia os registos ao IDE. Não vai nas compilações do GitHub nem no APK de *Assinar APK*. Para ver todo o logcat do sistema, corre uma vez num computador:
+- As bibliotecas que vêm com a Forja (Compose, Material 3, Activity, Lifecycle, Navigation, corrotinas) usam sempre a versão dela, mesmo que peças outra; a compilação avisa. As outras precisam de Internet na primeira vez.
+- O compilador é o Kotlin 2.0.21 e o SDK 35: bibliotecas feitas para versões mais novas podem não compilar.
+- `app/build.gradle.kts` é lido, não executado: funcionam as formas habituais (dependências, catálogo de versões, módulos, `buildConfigField`, KSP), não há lógica própria nem variantes. `kapt` é tratado como KSP. Os módulos são compilados em conjunto.
+- O R8 só corre com `isMinifyEnabled = true` e precisa de bastante memória.
+- O depurador muda o código compilado para poder parar: serve para o código do projeto, não para o das bibliotecas. Não há profiler nem editor de layouts XML.
+- Os testes unitários correm em Java: o que usar classes do Android só funciona com substitutos. Não há testes instrumentados.
+- As apps compiladas para testar no telemóvel incluem duas classes pequenas, em `pt.forja.registo`, que enviam os registos ao IDE, aplicam código novo e param nos pontos de paragem. Não vai nas compilações do GitHub nem no APK de *Assinar APK*. Para ver todo o logcat do sistema, corre uma vez num computador:
   `adb shell pm grant pt.forja.ide android.permission.READ_LOGS`
 
 ## Segurança
 
-- O token do GitHub é cifrado com o Android Keystore e só é enviado para `api.github.com`.
+- Com o assistente, o código do projeto, os erros e o fim da última compilação falhada são enviados para `api.anthropic.com`, só quando perguntas. A chave é cifrada com o Android Keystore.
+- As bibliotecas são descarregadas por HTTPS e comparadas com a soma SHA-1 que o repositório publica.
+- O token do GitHub é cifrado com o Android Keystore e só é enviado para `api.github.com` e, no Git, para `github.com`.
 - `debug.keystore` é uma chave pública de testes, igual em todos os projetos criados. Serve para instalar atualizações por cima. **Não a uses para publicar.** Para isso usa *Assinar APK*.
 - A chave criada em *Assinar APK* fica na pasta privada da Forja, cifrada com a palavra-passe, que nunca é guardada. Não entra no ZIP exportado nem no GitHub. Sem uma cópia, perde-se ao desinstalar.
 
