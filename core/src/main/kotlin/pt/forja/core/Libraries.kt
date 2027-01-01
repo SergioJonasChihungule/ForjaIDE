@@ -12,7 +12,7 @@ class Prepared(val role: String, val at: String, val jars: List<File>, val dir: 
  */
 object Libraries {
     const val LIB = "lib"; const val KSP = "ksp"; const val KSP_TOOL = "ferramenta-ksp"; const val PLUGIN = "plugin"; const val TEST = "teste"
-    private const val FORMAT = "3"
+    private const val FORMAT = "4"
 
     /** Extensões do compilador que alguns plugins do Gradle ligam. */
     private val PLUGINS = mapOf(
@@ -80,7 +80,7 @@ object Libraries {
             val host = { k: String -> STDLIB.matches(k) || k == "com.google.devtools.ksp:symbol-processing-api" }
             put(KSP, maven.resolve(roots(processors), managed, host))
             val tool = listOf("symbol-processing", "symbol-processing-api", "symbol-processing-common-deps")
-            put(KSP_TOOL, maven.resolve(tool.map { Coordinate("com.google.devtools.ksp", it, Gradle.KSP) }, provided = { k -> k.startsWith("org.jetbrains.kotlin") || k.startsWith("org.jetbrains.kotlinx") }))
+            put(KSP_TOOL, maven.resolve(tool.map { Coordinate("com.google.devtools.ksp", it, Gradle.KSP) }, provided = { k -> k.startsWith("org.jetbrains.kotlin:") || "kotlinx-coroutines" in k }))
         }
         val tests = deps.filter { it.config.startsWith("test") && !it.platform && !bundled(it.key) }
         if (tests.isNotEmpty()) {
