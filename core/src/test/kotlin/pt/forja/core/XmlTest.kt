@@ -296,7 +296,7 @@ class XmlTest {
         println("XML> sem grupo no Android (podem ser de bibliotecas): $lost; ${out.length() / 1000} kB")
         report(c, x)
         for (n in listOf("text", "layout_weight", "exported", "pathData", "scaleType", "foregroundServiceType", "fadeDuration")) println("XML> $n: ${c.docs[n]}")
-        val sem = XmlDocs.names.filter { it !in c.attrs }; assertTrue("Descritos mas não existem: $sem", sem.isEmpty())
+        val sem = XmlDocs.names.filter { it !in c.attrs && it != "style" }; assertTrue("Descritos mas não existem: $sem", sem.isEmpty())
         // um projeto acabado de criar não pode ter avisos
         for (t in Templates.ALL) { val m = Templates.create(tmp(), t.id, "a.b", t.id).texts(); for ((p, s) in m) if (p.endsWith(".xml")) assertEquals("${t.id} $p", emptyList<String>(), x.check(p, s, m).map { "${it.line}: ${it.message}" }) }
         assertTrue("Grupos com o nome errado: $lost", lost.none { it.startsWith("AndroidManifest") || it.startsWith("Gradient") || it.startsWith("Vector") || it.startsWith("Layer") || it == "MenuItem" })

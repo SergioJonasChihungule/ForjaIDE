@@ -38,4 +38,4 @@ tasks.register<JavaExec>("xmlCatalog") {
 }
 
 // o que os testes mostram fica nos registos do GitHub
-tasks.test { testLogging { showStandardStreams = true } }
+tasks.test { testLogging { showStandardStreams = true; exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL } }
