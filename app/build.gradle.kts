@@ -11,9 +11,11 @@ android {
     defaultConfig {
         applicationId = "pt.forja.ide"
         minSdk = 26
-        targetSdk = 35
-        versionCode = 1
-        versionName = "0.1"
+        // Até à API 28 o Android deixa executar o compilador extraído para a pasta da aplicação
+        targetSdk = 28
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        versionCode = 2
+        versionName = "0.2"
     }
     signingConfigs {
         getByName("debug") {
@@ -45,6 +47,9 @@ android {
     lint {
         checkReleaseBuilds = false
     }
+    androidResources {
+        noCompress += "zip"
+    }
 }
 
 dependencies {
@@ -55,4 +60,7 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.9.3")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    androidTestImplementation("androidx.test.uiautomator:uiautomator:2.3.0")
 }

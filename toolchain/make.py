@@ -152,7 +152,7 @@ def needed(f):
 
 
 def pack(arch):
-    usr = termux(arch, ["openjdk-17", "aapt2"])
+    usr = termux(arch, ["openjdk-17", "openjdk-17-x", "aapt2"])
     jdk = next(d for d in glob.glob(f"{usr}/lib/jvm/*") + glob.glob(f"{usr}/opt/openjdk*") if os.path.exists(f"{d}/lib/modules") or os.path.exists(f"{d}/jmods"))
     print("JDK", jdk, os.listdir(jdk), flush=True)
     jre = f"{KIT}/jre"
@@ -164,6 +164,10 @@ def pack(arch):
         shutil.copy(f"{jdk}/bin/java", f"{jre}/bin/java")
         shutil.copytree(f"{jdk}/lib", f"{jre}/lib", ignore=shutil.ignore_patterns("src.zip", "ct.sym"))
         shutil.copytree(f"{jdk}/conf", f"{jre}/conf")
+    # o compilador refere classes de java.desktop, mas nunca desenha nada
+    for f in glob.glob(f"{jre}/lib/*.so"):
+        if re.match(r"lib(awt|jawt|font|freetype|javajpeg|jsound|lcms|mlib|splash)", os.path.basename(f)):
+            os.remove(f)
     shutil.copy(f"{usr}/bin/aapt2", f"{KIT}/bin/aapt2")
     nat = f"{KIT}/native"
     shutil.rmtree(nat, ignore_errors=True)

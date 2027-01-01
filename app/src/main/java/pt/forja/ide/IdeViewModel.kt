@@ -145,7 +145,7 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
         }
     }
     fun close() {
-        saveAll(); buildJob?.cancel(); github?.cancelled = true
+        saveAll(); offline?.cancel(); offline = null; buildJob?.cancel(); github?.cancelled = true
         project = null; tabs.clear(); current = null; preview.clear(); refreshProjects()
     }
 
@@ -328,7 +328,35 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
     }
     fun disconnect() { store.token = null; store.login = ""; message = "Token apagado deste telemóvel" }
 
-    fun build(force: Boolean = false) {
+    private var offline: OfflineBuilder? = null
+
+    /** Compila neste telemóvel, sem rede. */
+    fun build() {
+        if (phase == BuildPhase.RUNNING) return
+        val p = project ?: return
+        panel = Panel.BUILD
+        phase = BuildPhase.RUNNING; result = null; steps = emptyList(); buildStatus = "A arrancar o compilador"
+        val b = OfflineBuilder(app).also { offline = it }
+        val t0 = System.currentTimeMillis()
+        buildJob = viewModelScope.launch {
+            try {
+                saveNow()
+                val out = File(app.cacheDir, "apk/${p.name}/app-debug.apk")
+                val r = withContext(Dispatchers.IO) { b.build(p.root, out) { s -> viewModelScope.launch { if (offline === b && phase == BuildPhase.RUNNING) localStep(s) } } }
+                val secs = (System.currentTimeMillis() - t0) / 1000
+                result = r; phase = if (r.success) BuildPhase.OK else BuildPhase.FAILED
+                steps = steps.map { BuildStep(it.name, "completed", if (r.success || it !== steps.last()) "success" else "failure") }
+                buildStatus = if (r.success) "APK pronto em $secs s" else "A compilação falhou"
+                if (r.success) install()
+            } catch (e: CancellationException) { throw e } catch (e: Exception) { if (offline === b) failed(e) }
+        }
+    }
+    private fun localStep(s: String) {
+        buildStatus = s
+        if (s in LOCAL_STEPS) steps = steps.map { BuildStep(it.name, "completed", "success") } + BuildStep(s, "in_progress", null)
+    }
+
+    fun buildOnline(force: Boolean = false) {
         if (phase == BuildPhase.RUNNING) return
         val p = project ?: return
         val token = store.token
@@ -337,6 +365,7 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
         val errors = tabs.flatMap { it.problems }.count { it.severity == Severity.ERROR }
         phase = BuildPhase.RUNNING; result = null; steps = emptyList()
         buildStatus = if (errors > 0) "A enviar, apesar de $errors erros no editor" else "A preparar o envio"
+        offline = null
         val g = GitHub(token).also { github = it }
         buildJob = viewModelScope.launch {
             try {
@@ -368,10 +397,17 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
     }
     private fun failed(e: Exception) { phase = BuildPhase.FAILED; buildStatus = e.message ?: "Erro desconhecido" }
     fun cancelBuild() {
+        offline?.let { b ->
+            offline = null; b.cancel(); buildJob?.cancel()
+            phase = BuildPhase.IDLE; steps = emptyList(); buildStatus = "Compilação parada"
+            return
+        }
         github?.cancelled = true; buildJob?.cancel()
         link()?.let { saveLink(Link(it.repo, it.sha, null)) }
         phase = BuildPhase.IDLE; buildStatus = "Deixaste de seguir a compilação. No GitHub pode continuar até ao fim."
     }
+    private companion object { val LOCAL_STEPS = setOf("Recursos", "Kotlin", "Java", "DEX", "APK", "Assinatura") }
+
     fun install() {
         val f = result?.apk ?: return
         try {

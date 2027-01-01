@@ -31,6 +31,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -68,7 +69,7 @@ fun Root(vm: IdeViewModel) {
         AlertDialog(
             onDismissRequest = { vm.askOverwrite = null }, title = { Text("O repositório tem outro conteúdo") },
             text = { Text("$r tem alterações que não foram feitas aqui. Continuar substitui os ficheiros pelos deste projeto num commit novo. O conteúdo atual fica no histórico do Git.") },
-            confirmButton = { TextButton(onClick = { vm.askOverwrite = null; vm.build(force = true) }) { Text("Substituir") } }, dismissButton = { TextButton(onClick = { vm.askOverwrite = null }) { Text("Cancelar") } }
+            confirmButton = { TextButton(onClick = { vm.askOverwrite = null; vm.buildOnline(force = true) }) { Text("Substituir") } }, dismissButton = { TextButton(onClick = { vm.askOverwrite = null }) { Text("Cancelar") } }
         )
     }
 }
@@ -146,7 +147,7 @@ private fun SettingsDialog(vm: IdeViewModel, onClose: () -> Unit) {
                 Text("Letra do editor: ${vm.fontSize}", style = MaterialTheme.typography.titleSmall)
                 Slider(value = vm.fontSize.toFloat(), onValueChange = { vm.chooseFont(it.toInt()) }, valueRange = 9f..24f)
                 Text("GitHub", style = MaterialTheme.typography.titleSmall)
-                Text(if (vm.store.login.isEmpty()) "Sem ligação. É preciso para gerar APKs." else "Ligado como ${vm.store.login}")
+                Text(if (vm.store.login.isEmpty()) "Sem ligação. Só é preciso para compilar no GitHub." else "Ligado como ${vm.store.login}")
                 Row { TextButton(onClick = { onClose(); vm.askToken = true }) { Text(if (vm.store.login.isEmpty()) "Ligar" else "Mudar token") }; if (vm.store.login.isNotEmpty()) TextButton(onClick = { vm.disconnect(); onClose() }) { Text("Desligar") } }
             }
         },
@@ -162,7 +163,7 @@ private fun TokenDialog(vm: IdeViewModel) {
         onDismissRequest = { vm.askToken = false }, title = { Text("Ligar ao GitHub") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("O APK é compilado pelo GitHub Actions, num repositório privado teu. Precisas de um token clássico com as permissões repo e workflow.")
+                Text("Isto é opcional: o botão de compilar já funciona sem GitHub. Aqui o APK é compilado pelo GitHub Actions, num repositório privado teu. Precisas de um token clássico com as permissões repo e workflow.")
                 TextButton(onClick = { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/settings/tokens/new?scopes=repo,workflow&description=Forja"))) }) { Text("Criar token no GitHub") }
                 OutlinedTextField(value = t, onValueChange = { t = it }, label = { Text("Token") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
                 Text("Fica cifrado neste telemóvel e só é enviado para o GitHub. Compilar em repositórios privados gasta os minutos de Actions da tua conta.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -246,6 +247,7 @@ private fun Bar(vm: IdeViewModel, wide: Boolean, openTree: () -> Unit, onRename:
                     It("Mover linha para baixo") { vm.apply(f) { Editing.moveLine(it, false) } }
                     HorizontalDivider()
                 }
+                It("Compilar no GitHub", vm.phase != BuildPhase.RUNNING) { vm.buildOnline() }
                 It("Exportar ZIP") { export.launch(p.name + ".zip") }
                 It("Fechar projeto") { vm.close() }
             }
@@ -399,10 +401,13 @@ private fun SearchPanel(vm: IdeViewModel) {
 
 @Composable
 private fun BuildPanel(vm: IdeViewModel) {
+    // com o ecrã desligado o Android pode parar o compilador a meio
+    val view = LocalView.current
+    DisposableEffect(vm.phase) { view.keepScreenOn = vm.phase == BuildPhase.RUNNING; onDispose { view.keepScreenOn = false } }
     val ctx = LocalContext.current
     Column(Modifier.padding(horizontal = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(vm.buildStatus.ifEmpty { "O botão de compilar envia o projeto para o GitHub Actions e instala o APK." }, Modifier.weight(1f), color = if (vm.phase == BuildPhase.FAILED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
+            Text(vm.buildStatus.ifEmpty { "O botão de compilar gera o APK neste telemóvel, sem Internet, e abre o instalador." }, Modifier.weight(1f), color = if (vm.phase == BuildPhase.FAILED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
             when (vm.phase) { BuildPhase.RUNNING -> TextButton(onClick = { vm.cancelBuild() }) { Text("Parar") }; BuildPhase.OK -> TextButton(onClick = { vm.install() }) { Text("Instalar") }; else -> TextButton(onClick = { vm.build() }) { Text("Compilar") } }
         }
         val r = vm.result

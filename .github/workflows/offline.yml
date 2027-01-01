@@ -6,7 +6,7 @@ on:
 permissions:
   contents: read
 jobs:
-  pc:
+  apks:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -17,3 +17,51 @@ jobs:
         with: { gradle-version: "8.9" }
       - run: toolchain/libs.sh
       - run: python3 toolchain/make.py zip aarch64
+      - run: cp -r toolchain/out/samples/lista app/src/main/assets/ && tar cf arm.tar -C app/src/main/assets . && rm -r app/src/main/assets/lista
+      - uses: actions/upload-artifact@v4
+        with: { name: arm, path: arm.tar, compression-level: 0 }
+      - run: python3 toolchain/make.py zip x86_64
+      - run: gradle :app:assembleDebug :app:assembleDebugAndroidTest --console=plain
+      - uses: actions/upload-artifact@v4
+        with: { name: forja-x86_64, path: app/build/outputs/apk, compression-level: 0 }
+
+  emulador:
+    needs: apks
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: forja-x86_64, path: forja-x86_64 }
+      - run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          ram-size: 4096M
+          disk-size: 8G
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: toolchain/emulator.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: imagens, path: shots }
+
+  arm:
+    needs: apks
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: arm }
+      - name: Correr os binários ARM num ambiente Android
+        run: |
+          mkdir kit && tar xf arm.tar && unzip -q toolchain.zip -d kit && mkdir w && chmod -R a+rwX,a+x kit lista w
+          docker run --rm -v "$PWD:/data/prova" --entrypoint /system/bin/sh termux/termux-docker:aarch64 -c '
+            cd /data/prova; K=$PWD/kit
+            export LD_LIBRARY_PATH=$K/jre/lib:$K/jre/lib/server:$K/native TMPDIR=$PWD/w HOME=$PWD/w
+            CP=$(echo $K/tools/*.jar | tr " " ":")
+            $K/jre/bin/java -Xmx1200m -Xss4m -XX:+UseSerialGC -XX:-UsePerfData -XX:TieredStopAtLevel=1 -Djava.io.tmpdir=$TMPDIR -Duser.home=$TMPDIR -Djdk.lang.Process.launchMechanism=VFORK -Dfile.encoding=UTF-8 -cp $CP pt.forja.builder.MainKt $PWD/lista $K $PWD/w/b $PWD/w/lista.apk'
+          ls -l w/lista.apk
