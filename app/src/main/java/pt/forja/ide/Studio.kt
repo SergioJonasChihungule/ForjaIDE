@@ -16,6 +16,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import pt.forja.core.Apk
 import pt.forja.core.AppConfig
@@ -84,7 +85,7 @@ class Studio(private val vm: IdeViewModel, private val app: Application, private
     fun visited(path: String) { recent.remove(path); recent.add(0, path); if (recent.size > 20) recent.removeAt(20) }
 
     private fun go(block: suspend () -> Unit) = scope.launch {
-        try { block() } catch (e: CancellationException) { throw e } catch (e: Exception) { vm.message = e.message ?: e.javaClass.simpleName } finally { busy = false }
+        try { vm.editing.withLock { block() } } catch (e: CancellationException) { throw e } catch (e: Exception) { vm.message = e.message ?: e.javaClass.simpleName } finally { busy = false }
     }
 
     // ---- inspeção ----

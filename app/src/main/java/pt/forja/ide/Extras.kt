@@ -13,6 +13,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import pt.forja.core.AppConfig
 import pt.forja.core.Palette
@@ -38,9 +39,10 @@ class Extras(private val vm: IdeViewModel, private val app: Application, private
     /** Erro a mostrar quando se abre o analisador. */
     var crash by mutableStateOf("")
 
-    private fun go(block: suspend () -> Unit) = scope.launch {
+    /** [alone] para o que altera ficheiros do projeto. */
+    private fun go(alone: Boolean = true, block: suspend () -> Unit) = scope.launch {
         busy = true
-        try { block() } catch (e: CancellationException) { throw e } catch (e: Exception) { vm.message = e.message ?: e.javaClass.simpleName } finally { busy = false }
+        try { if (alone) vm.editing.withLock { block() } else block() } catch (e: CancellationException) { throw e } catch (e: Exception) { vm.message = e.message ?: e.javaClass.simpleName } finally { busy = false }
     }
     fun opened() { target = null; crash = ""; signed = null; hasKey = false; importing = null }
 
@@ -88,13 +90,13 @@ class Extras(private val vm: IdeViewModel, private val app: Application, private
         if (t?.id != target?.id || t?.version != target?.version) signed = null
         target = t; if (t != null) refreshKey(t.id)
     }
-    fun createKey(name: String, organization: String, password: String) = go {
+    fun createKey(name: String, organization: String, password: String) = go(false) {
         val id = target?.id ?: return@go
         withContext(Dispatchers.Default) { Signing.save(Signing.create(name, organization), keyFile(id), password); copiedFlag(id).delete() }
         refreshKey(id); vm.message = "Chave criada. Guarda já uma cópia."
     }
-    fun pickKey(u: Uri) = go { importing = withContext(Dispatchers.IO) { app.contentResolver.openInputStream(u)?.use { it.readBytes() } } ?: error("Não foi possível abrir o ficheiro") }
-    fun importKey(password: String) = go {
+    fun pickKey(u: Uri) = go(false) { importing = withContext(Dispatchers.IO) { app.contentResolver.openInputStream(u)?.use { it.readBytes() } } ?: error("Não foi possível abrir o ficheiro") }
+    fun importKey(password: String) = go(false) {
         val id = target?.id ?: return@go; val b = importing ?: return@go
         withContext(Dispatchers.Default) {
             Signing.load(b, password)
@@ -102,16 +104,16 @@ class Extras(private val vm: IdeViewModel, private val app: Application, private
         }
         importing = null; refreshKey(id); vm.message = "Chave importada"
     }
-    fun exportKey(u: Uri) = go {
+    fun exportKey(u: Uri) = go(false) {
         val id = target?.id ?: return@go
         copy(keyFile(id), u); withContext(Dispatchers.IO) { copiedFlag(id).writeText("") }
         refreshKey(id); vm.message = "Cópia guardada. Junta-lhe a palavra-passe num sítio seguro."
     }
-    fun exportSigned(u: Uri) = go { copy(signed?.file ?: return@go, u); vm.message = "APK guardado" }
+    fun exportSigned(u: Uri) = go(false) { copy(signed?.file ?: return@go, u); vm.message = "APK guardado" }
     private suspend fun copy(f: File, u: Uri) = withContext(Dispatchers.IO) { app.contentResolver.openOutputStream(u, "wt")?.use { o -> f.inputStream().use { it.copyTo(o) } } ?: error("Não foi possível escrever o ficheiro") }
 
     /** Compila uma versão de publicação do código atual e assina-a com a chave da app. */
-    fun sign(password: String) = go {
+    fun sign(password: String) = go(false) {
         val a = target ?: return@go; val title = vm.project?.name ?: return@go
         signed = null
         // antes de compilar, para uma palavra-passe errada se saber logo

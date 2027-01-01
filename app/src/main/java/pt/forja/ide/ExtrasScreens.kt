@@ -288,6 +288,7 @@ private fun SignPage(vm: IdeViewModel) {
             x.signed?.let { s ->
                 Text("${s.name} está assinado e verificado.", style = MaterialTheme.typography.titleSmall)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Button(onClick = { saveApk.launch(s.name) }) { Text("Guardar APK") }; OutlinedButton(onClick = { x.share() }) { Text("Partilhar") } }
+                Small("Neste telemóvel, desinstala primeiro a versão de testes: o Android não deixa trocar de assinatura por cima.")
                 SelectionContainer { Small("SHA-256 do certificado: ${s.fingerprint}") }
             }
             Row { if (x.keyCopied) TextButton(onClick = { saveKey.launch("${a.id}.p12") }) { Text("Outra cópia da chave") }; TextButton(onClick = { changing = true }) { Text("Mudar de chave") } }

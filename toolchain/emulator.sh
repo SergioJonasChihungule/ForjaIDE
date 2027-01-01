@@ -17,6 +17,8 @@ for par in "vazio=Olá, Android!" "lista=Tarefas" "navegacao=Bem-vindo"; do
   adb shell uiautomator dump /sdcard/ui.xml >/dev/null; adb exec-out cat /sdcard/ui.xml | grep -q "${par#*=}" && echo "NO ECRÃ: ${par#*=}" || { echo "Não apareceu: ${par#*=}"; exit 1; }
   adb shell pidof com.exemplo.$t || { adb logcat -d | grep -A30 "FATAL" | tail -60; exit 1; }
 done
+# a versão de testes tem outra assinatura
+adb uninstall com.exemplo.minhaapp
 adb install shots/files/publicado.apk || exit 1
 adb shell am start -W -n com.exemplo.minhaapp/.MainActivity; sleep 6; adb exec-out screencap -p > shots/app-publicado.png
 adb shell pidof com.exemplo.minhaapp || { adb logcat -d | grep -A30 "FATAL" | tail -60; exit 1; }

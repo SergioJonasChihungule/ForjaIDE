@@ -255,7 +255,8 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
     private suspend fun loadTexts() {
         val p = project ?: return
         val (t, all) = withContext(Dispatchers.IO) { p.texts() to p.all().map { p.rel(it) } }
-        texts = t; tree = all
+        // entretanto pode ter-se editado: o que está aberto e por guardar vale mais do que o que estava no disco
+        texts = t + tabs.filter { it.dirty && it.path in t }.associate { it.path to it.value.text }; tree = all
     }
 
     // ---- ficheiros ----
@@ -541,6 +542,8 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
 
     fun search(q: String, regex: Boolean, case: Boolean) = io { val t = texts; hits = withContext(Dispatchers.Default) { index.search(t, q, regex, case) } }
     fun word(): String? = current?.let { f -> index.wordAt(f.value.text, f.value.selection.start)?.let { (a, b) -> f.value.text.substring(a, b) } }
+    /** Uma ferramenta de cada vez: todas partem do texto atual e a segunda apagaria o que a primeira escreveu. */
+    val editing = Mutex()
     /** Altera ficheiros de uma só vez. Nos abertos dá para anular; nos outros, a versão anterior fica no histórico. */
     suspend fun rewrite(files: Map<String, String>) {
         val p = project ?: return
