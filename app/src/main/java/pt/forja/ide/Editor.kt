@@ -272,7 +272,12 @@ private fun shortcut(vm: IdeViewModel, f: OpenFile, k: androidx.compose.ui.input
     if (f.completions.isNotEmpty() && !k.isCtrlPressed) when (k.key) {
         Key.DirectionDown -> { f.chosen = (f.chosen + 1) % f.completions.size; return true }
         Key.DirectionUp -> { f.chosen = (f.chosen + f.completions.size - 1) % f.completions.size; return true }
-        Key.Enter -> { vm.accept(f, f.completions[f.chosen.coerceIn(f.completions.indices)]); return true }
+        Key.Enter -> {
+            val c = f.completions[f.chosen.coerceIn(f.completions.indices)]
+            // com a palavra já completa, Enter é só uma mudança de linha
+            if (vm.changes(f, c)) { vm.accept(f, c); return true }
+            f.completions = emptyList(); return false
+        }
         Key.Escape -> { f.completions = emptyList(); return true }
     }
     if (k.key == Key.F2) { vm.nextProblem(f); return true }

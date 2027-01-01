@@ -326,6 +326,7 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
         // `Nome.` aberto pela sugestão pede logo a seguinte
         if (f.value.text.getOrNull(f.value.selection.start - 1) == '.') suggest(f)
     }
+    fun changes(f: OpenFile, c: Completion) = index.apply(f.value.text, f.value.selection.start, c).text != f.value.text
     fun applyFix(f: OpenFile, x: QuickFix) {
         val s = f.value.text
         val at = f.value.selection.start

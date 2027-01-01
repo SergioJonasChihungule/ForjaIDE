@@ -16,25 +16,27 @@ Um assistente pede o acesso a todos os ficheiros (opcional) e descarrega as ferr
 
 | Área | Funções |
 |---|---|
-| Editor | Realce de Kotlin, XML, JSON, YAML e TOML, separadores, fecho automático, indentação, anular e refazer, formatação, atalhos de teclado físico |
-| Assistência | Autocompletar com imports automáticos, modelos rápidos (`comp`, `prev`, `state`, `vm`), erros de sintaxe, imports em falta ou a mais |
-| Navegação | Ir para a definição, procurar utilizações, mudar nomes no projeto, estrutura, pesquisa com regex |
+| Editor | Realce de Kotlin, XML, JSON, YAML e TOML, separadores, fecho automático, indentação, anular e refazer, formatação, procurar e substituir, ocorrências e parênteses realçados, amostras de cor, atalhos de teclado físico |
+| Assistência | O compilador de Kotlin corre em segundo plano: erros de tipos e de sintaxe, regras do Compose, sugestões com membros, extensões, argumentos com nome e variáveis em strings, parâmetros da chamada, correções com um toque (importar, converter, criar função, implementar membros, completar `when`, `@OptIn`…) |
+| Refactoring | Mudar nomes no projeto, extrair variável, envolver com, organizar imports, alargar a seleção |
+| Navegação | Ir para a definição, procurar utilizações, tipo e assinatura, estrutura, pesquisa com regex |
 | Pré-visualização | Interativa e com estado, vários `@Preview`, tema escuro, rotação, quatro tamanhos de ecrã, escala de texto, inspeção de elementos com salto para o código |
 | Projeto | Três modelos, importar e exportar ZIP, histórico local de cada ficheiro |
-| Compilação | No próprio telemóvel, sem Internet, com erros clicáveis e instalação do APK. GitHub Actions como alternativa |
+| Compilação | No próprio telemóvel, sem Internet, com saída em direto, tarefas reaproveitadas quando nada mudou, erros clicáveis, instalação e abertura automática. GitHub Actions como alternativa |
 | Terminal | Shell do Android com `java`, `kotlinc`, `aapt2`, `d8` e os comandos `forja instalar` e `forja compilar` |
-| Logcat | Registos com filtro |
+| Registos | Os da app em desenvolvimento, enviados por ela, com níveis, filtro, avisos de falha e salto para o código |
 
 ## Limites
 
 - A pré-visualização **interpreta** o código em vez de o compilar. Cobre os componentes habituais do Material 3, classes, ViewModel, StateFlow e NavHost com rotas em texto. Não executa `LaunchedEffect`, bibliotecas externas, animações nem imagens (`painterResource` aparece como um retângulo). O que não é suportado é assinalado.
 - O terminal não é um pseudo-terminal: programas de ecrã inteiro, como `vi` ou `top`, não funcionam. Não há `apt` nem `git`.
-- A análise de erros não verifica tipos. Esses erros só aparecem ao compilar.
+- A análise completa precisa das ferramentas instaladas e usa até 640 MB de memória; para durante a compilação e quando sais da app. Sem ela, há uma análise rápida só de texto.
+- Não há dobragem de código nem depuração com breakpoints.
 - O compilador offline só existe para ARM de 64 bits. Ocupa cerca de 320 MB depois de instalado.
 - Offline só há as bibliotecas dos modelos (Compose, Material 3, ícones, Activity, Lifecycle, Navigation, corrotinas) e ficheiros `.jar` em `app/libs`. As versões são as que vêm com a Forja. Para outras, usa *Compilar no GitHub*, que precisa de conta e, em repositórios privados, gasta minutos de Actions.
 - O compilador offline lê valores simples de `app/build.gradle.kts`, mas não executa Gradle: não há kapt, KSP, vários módulos nem variantes.
 - Não há emulador, depurador com breakpoints, profiler nem editor de layouts XML.
-- O Android só deixa uma aplicação ler os próprios registos. Para o Logcat mostrar os das tuas apps, corre uma vez num computador:
+- As apps compiladas no telemóvel incluem uma classe pequena, `pt.forja.registo.Registo`, que envia os registos ao IDE. Não vai nas compilações do GitHub. Para ver todo o logcat do sistema, corre uma vez num computador:
   `adb shell pm grant pt.forja.ide android.permission.READ_LOGS`
 
 ## Segurança
