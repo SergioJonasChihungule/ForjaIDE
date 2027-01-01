@@ -128,7 +128,7 @@ class Tools(private val context: Context) {
                 Thread.sleep(2000L * failures)
             }
         }
-        print("\n")
+        print(bar(d.size, d.size, "${d.size / 1_000_000} MB") + "\n")
     }
     private class HttpFailure(m: String) : Exception(m)
 

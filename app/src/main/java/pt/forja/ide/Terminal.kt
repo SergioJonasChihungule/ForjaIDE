@@ -105,10 +105,13 @@ fun TerminalView(t: Terminal, size: Int, modifier: Modifier = Modifier, readOnly
     val palette = (0..7).map { ansi(it) }
     LaunchedEffect(t.lines) { if (t.lines.isNotEmpty()) state.scrollToItem(t.lines.size - 1) }
     Column(modifier.background(MaterialTheme.colorScheme.surfaceContainerLowest)) {
-        SelectionContainer(Modifier.weight(1f).fillMaxWidth()) {
-            LazyColumn(Modifier.fillMaxSize().padding(horizontal = 12.dp), state = state) {
-                items(t.lines) { l ->
-                    Text(buildAnnotatedString { l.forEach { r -> val a = length; append(r.text); addStyle(SpanStyle(color = palette.getOrElse(r.color) { Color.Unspecified }, fontWeight = if (r.bold) FontWeight.Bold else null), a, length) } }, style = style)
+        // o SelectionContainer não passa o weight à coluna; tem de ser a Box a recebê-lo
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            SelectionContainer(Modifier.fillMaxSize()) {
+                LazyColumn(Modifier.fillMaxSize().padding(horizontal = 12.dp), state = state) {
+                    items(t.lines) { l ->
+                        Text(buildAnnotatedString { l.forEach { r -> val a = length; append(r.text); addStyle(SpanStyle(color = palette.getOrElse(r.color) { Color.Unspecified }, fontWeight = if (r.bold) FontWeight.Bold else null), a, length) } }, style = style)
+                    }
                 }
             }
         }

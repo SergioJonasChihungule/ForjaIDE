@@ -72,7 +72,7 @@ class OfflineTest {
             d.findObject(By.clazz("android.widget.EditText")).apply { click(); text = c }; d.pressEnter()
         }
         type("java -version 2>&1 | head -1; echo soma $((20 + 22))"); see(By.textContains("openjdk version")); see(By.text("soma 42"))
-        type("cd /system; pwd"); see(By.text("/system")); shot("5-terminal")
+        type("cd /system; pwd"); see(By.text("/system")); see(By.text("CTRL+C")); shot("5-terminal")
     }
 
     /** Percorre a interface: criar projeto, pré-visualizar, compilar e chegar ao instalador. */
