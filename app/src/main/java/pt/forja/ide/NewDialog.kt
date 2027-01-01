@@ -22,6 +22,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import pt.forja.core.NewFile
 import pt.forja.core.Scaffold as Generator
 
@@ -46,6 +47,8 @@ fun NewDialog(vm: IdeViewModel, folder: String, onFolder: (String) -> Unit, onFi
     val where = folder.substringAfterLast('/').ifEmpty { vm.project?.name ?: "" }
     AlertDialog(
         onDismissRequest = onClose,
+        // por omissão a janela não encolhe com o teclado, e em ecrãs pequenos ele tapava o botão Criar
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false), modifier = Modifier.safeDrawingPadding().padding(horizontal = 24.dp, vertical = 8.dp),
         title = {
             Column {
                 Text(when (step) { Step.ASK, Step.TYPES -> "Criar em $where"; Step.NAME -> o?.title ?: ""; Step.FOLDER -> "Nova pasta em $where" }, style = MaterialTheme.typography.titleLarge)
@@ -82,8 +85,9 @@ fun NewDialog(vm: IdeViewModel, folder: String, onFolder: (String) -> Unit, onFi
                     }
                 }
                 Step.FOLDER -> Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Name(name, { name = it }, "Nome", path?.exceptionOrNull()?.message)
                     val l = remember(files, vm.folders) { NewFile.folders(files, vm.folders, folder) }
+                    // com sugestões basta um toque: o teclado só abre se se quiser outro nome
+                    Name(name, { name = it }, "Nome", path?.exceptionOrNull()?.message, l.isEmpty())
                     l.forEach { x ->
                         Row(Modifier.fillMaxWidth().clickable { name = TextFieldValue(x.name, TextRange(x.name.length)) }.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             Text(x.name, color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false)); Text(x.about, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -123,9 +127,9 @@ private fun Type(o: NewFile.Option, go: () -> Unit) {
 }
 
 @Composable
-private fun Name(v: TextFieldValue, set: (TextFieldValue) -> Unit, label: String, error: String?) {
+private fun Name(v: TextFieldValue, set: (TextFieldValue) -> Unit, label: String, error: String?, write: Boolean = true) {
     val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { focus.requestFocus() }
+    LaunchedEffect(Unit) { if (write) focus.requestFocus() }
     val bad = error != null && v.text.isNotBlank()
     OutlinedTextField(value = v, onValueChange = set, modifier = Modifier.fillMaxWidth().focusRequester(focus), singleLine = true, label = { Text(label) }, isError = bad, supportingText = if (bad) { { Text(error!!) } } else null)
 }

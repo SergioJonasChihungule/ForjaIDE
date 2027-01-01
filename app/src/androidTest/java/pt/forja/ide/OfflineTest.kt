@@ -321,7 +321,8 @@ class OfflineTest {
         tap(By.text("data")); Thread.sleep(500); shot("11-pasta"); tap(By.text("Criar"))
         until("criar a pasta vazia") { "$src/data" in it.folders }
         tap(By.desc("Criar em data")); tap(By.text("Ficheiro")); see(By.text("Para esta pasta")); Thread.sleep(500); shot("11-tipos"); tap(By.text("Classe de dados"))
-        see(By.text("Cria Produto.kt")); Thread.sleep(800); shot("11-nome"); tap(By.text("Criar"))
+        // aqui o teclado abre sozinho: o botão tem de continuar à vista por cima dele
+        see(By.text("Cria Produto.kt")); Thread.sleep(1500); shot("11-nome"); tap(By.text("Criar"))
         until("abrir o ficheiro criado") { it.current?.path == "$src/data/Produto.kt" && "data class Produto(" in it.current!!.value.text }
         // os recursos só se provam com o aapt2
         for (f in listOf("values", "values-night", "values-en", "drawable", "layout", "menu", "anim", "animator", "color", "xml", "raw")) for (o in ide { a -> pt.forja.core.NewFile.place(a.vm.allTexts, a.vm.tree, "$res/$f").best }) {
