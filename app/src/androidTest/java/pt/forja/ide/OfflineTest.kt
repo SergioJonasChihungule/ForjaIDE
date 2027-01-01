@@ -98,9 +98,10 @@ class OfflineTest {
     }
 
     private fun <T> ide(f: (MainActivity) -> T): T {
-        var r: T? = null
-        inst.runOnMainSync { r = f(ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED).filterIsInstance<MainActivity>().first()) }
-        return r!!
+        // escrito no fio principal e lido neste: tem de ser atómico
+        val r = java.util.concurrent.atomic.AtomicReference<T>()
+        inst.runOnMainSync { r.set(f(ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED).filterIsInstance<MainActivity>().first())) }
+        return r.get()
     }
     /** Um import a mais: o painel propõe a correção e um toque resolve. */
     @Test fun da_corrigeComUmToque() {
@@ -159,6 +160,11 @@ class OfflineTest {
     }
 
     private fun until(what: String, f: (IdeViewModel) -> Boolean) { for (i in 1..100) { if (ide { f(it.vm) }) return; Thread.sleep(100) }; shot("falhou"); throw AssertionError("Não aconteceu: $what. Mensagem: ${ide { it.vm.message }}") }
+    /** Escreve no primeiro campo do ecrã; repete se ele for redesenhado a meio. */
+    private fun write(text: String) {
+        for (i in 1..10) { Thread.sleep(600); try { val e = d.findObject(By.clazz("android.widget.EditText")); e.text = text; Thread.sleep(300); if (!d.findObject(By.clazz("android.widget.EditText")).text.isNullOrEmpty()) return } catch (_: androidx.test.uiautomator.StaleObjectException) { } }
+        fail("o texto escrito")
+    }
     private fun tool(t: Tool, expect: BySelector, n: String) { ide { it.vm.studio.show(t) }; see(expect); Thread.sleep(700); shot("9-$n"); ide { it.vm.studio.hide() } }
 
     /** Usa as ferramentas num projeto novo e confirma que o que elas escrevem compila. */
@@ -223,8 +229,8 @@ class OfflineTest {
         tool(Tool.TRANSLATE, By.textContains("por traduzir"), "traducoes")
         ide { it.vm.studio.extras.translate("en", "app_name", "My app's \"best\"") }; until("traduzir") { "My app" in it.allTexts["app/src/main/res/values-en/strings.xml"]!! }
         tool(Tool.THEME, By.text("Principal"), "tema"); tool(Tool.JSON, By.text("Exemplo de JSON"), "json")
-        ide { it.vm.studio.show(Tool.CRASH) }; see(By.clazz("android.widget.EditText")); Thread.sleep(800)
-        d.findObject(By.clazz("android.widget.EditText")).text = "java.lang.NumberFormatException: For input string: \"a\"\n\tat com.exemplo.minhaapp.MainActivity.onCreate(MainActivity.kt:12)"
+        ide { it.vm.studio.show(Tool.CRASH) }; see(By.clazz("android.widget.EditText"))
+        write("java.lang.NumberFormatException: For input string: \"a\"\n\tat com.exemplo.minhaapp.MainActivity.onCreate(MainActivity.kt:12)")
         see(By.textContains("toIntOrNull")); shot("9-erro"); ide { it.vm.studio.hide() }
 
         val p = ide { it.vm.saveAll(); it.vm.project!! }
