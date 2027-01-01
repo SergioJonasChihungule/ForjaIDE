@@ -109,7 +109,7 @@ object Scaffold {
     private val NEEDS_COMPOSE = setOf(Kind.SCREEN, Kind.SCREEN_VM, Kind.LIST, Kind.FORM, Kind.COMPONENT, Kind.DIALOG, Kind.VIEWMODEL, Kind.RESULT, Kind.REPOSITORY, Kind.NAVIGATION, Kind.COLORS, Kind.TYPOGRAPHY, Kind.SHAPES)
     fun usesCompose(files: Map<String, String>) = files[AppConfig.GRADLE]?.let { Regex("(?m)^(?!\\s*//).*(plugin\\.compose|androidx\\.compose|compose\\s*=\\s*true)").containsMatchIn(it) } != false
     /** Os tipos que se podem criar neste projeto e ficam a compilar. */
-    fun able(files: Map<String, String>): List<Kind> { val c = usesCompose(files); return Kind.entries.filter { (c || it !in NEEDS_COMPOSE) && (it != Kind.NAVIGATION || hasNavigation(files)) } }
+    fun able(files: Map<String, String>): List<Kind> { val c = usesCompose(files); val android = !Console.isConsole(files); return Kind.entries.filter { (android || it != Kind.ACTIVITY && it != Kind.SERVICE && it != Kind.RECEIVER) && (c || it !in NEEDS_COMPOSE) && (it != Kind.NAVIGATION || hasNavigation(files)) } }
 
     fun hasNavigation(files: Map<String, String>) = files[AppConfig.GRADLE]?.contains("navigation-compose") == true
 

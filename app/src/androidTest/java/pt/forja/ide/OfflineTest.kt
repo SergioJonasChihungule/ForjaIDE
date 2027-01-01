@@ -33,7 +33,7 @@ class OfflineTest {
         for (t in Templates.ALL) {
             val p = Templates.create(dir, t.id, "com.exemplo." + t.id, t.id)
             val t0 = System.currentTimeMillis()
-            val r = OfflineBuilder(ctx).build(p.root, File(shots, t.id + ".apk"), { s, run -> println("FORJA ${t.id} $s $run") })
+            val r = OfflineBuilder(ctx).build(p.root, File(shots, t.id + if (t.console) ".args" else ".apk"), { s, run -> println("FORJA ${t.id} $s $run") }, mode = if (t.console) "consola" else "testar")
             println("FORJA ${t.id} ${System.currentTimeMillis() - t0} ms")
             assertTrue(r.log, r.success)
         }
@@ -379,8 +379,9 @@ class OfflineTest {
         start()
         tap(By.text("Novo projeto")); see(By.text("Lista de tarefas")); Thread.sleep(2500); shot("12-compose")
         tap(By.text("Atividade Compose vazia")); see(By.text("Tocaste 0 vezes")); tap(By.text("Tocar")); see(By.text("Tocaste 1 vezes")); shot("12-experimentar")
-        d.pressBack(); see(By.text("Lista de tarefas")); tap(By.text("Kotlin puro")); see(By.text("Atividade Kotlin vazia")); Thread.sleep(2500); shot("12-kotlin")
+        d.pressBack(); see(By.text("Lista de tarefas")); tap(By.text("Kotlin puro")); see(By.text("Programa de consola")); Thread.sleep(2500); shot("12-kotlin")
         assertTrue("O Compose não pode aparecer aqui", !d.hasObject(By.text("Lista de tarefas")))
+        d.swipe(d.displayWidth / 2, d.displayHeight * 3 / 4, d.displayWidth / 2, d.displayHeight / 3, 40); Thread.sleep(800)
         tap(By.text("Ecrã com XML")); see(By.text("Criar projeto")); Thread.sleep(1000); shot("12-xml"); tap(By.text("Criar projeto")); see(By.textContains("MainActivity.kt"))
         until("abrir o projeto") { vm -> vm.tree.any { it.endsWith("layout/activity_main.xml") } }
         ide { it.vm.mode = Mode.DESIGN }; see(By.textContains("Kotlin puro, sem Compose")); ide { it.vm.mode = Mode.CODE }
@@ -390,6 +391,35 @@ class OfflineTest {
         ide { it.vm.studio.extras.scaffold(pt.forja.core.Scaffold.Kind.ACTIVITY, "Detalhe", "") }; until("criar a Activity") { vm -> vm.tree.any { it.endsWith("DetalheActivity.kt") } }
         val p = ide { it.vm.saveAll(); it.vm.project!! }
         val r = OfflineBuilder(ctx).build(p.root, File(ctx.cacheDir, "puro.apk"), { _, _ -> }); assertTrue(r.log, r.success)
+    }
+
+    /** Um programa sem Android: compila, corre no terminal, recebe o que se escreve e mostra os erros no código. */
+    @Test fun l_programaDeConsola() {
+        start()
+        tap(By.text("Novo projeto")); tap(By.text("Kotlin puro")); tap(By.text("Programa de consola")); see(By.textContains("sem Android nem APK")); shot("13-modelo"); tap(By.text("Criar projeto"))
+        see(By.desc("Compilar e correr")); until("abrir o main") { it.current?.name == "Main.kt" && it.console }
+        await("a análise não arrancou") { it.analyzer.state == AnalysisState.READY }; Thread.sleep(3000)
+        assertEquals(emptyList<String>(), ide { a -> a.vm.current!!.problems.map { "${it.line}: ${it.message}" } })
+        fun text() = ide { a -> a.vm.terminal.lines.joinToString("\n") { l -> l.joinToString("") { it.text } } }
+        tap(By.desc("Compilar e correr"))
+        await("o programa não perguntou", 120_000) { "O teu palpite: " in text() }; shot("13-correr")
+        assertTrue(text(), "Pensei num número de 1 a 100." in text())
+        ide { it.vm.terminal.submit("olá") }; await("não leu a resposta") { "Escreve um número inteiro." in text() }
+        // procura por metades até acertar
+        var lo = 1; var hi = 100
+        while ("Acertaste!" !in text() && lo <= hi) {
+            val n = (lo + hi) / 2; val before = text().length
+            ide { it.vm.terminal.submit("$n") }; await("não respondeu a $n") { Regex("É maior|É menor|Acertaste").containsMatchIn(text().drop(before)) }
+            if ("É maior" in text().drop(before)) lo = n + 1 else hi = n - 1
+        }
+        assertTrue(text(), "Acertaste!" in text()); shot("13-acertou")
+        ide { it.vm.terminal.submit("n") }; await("não terminou") { !it.terminal.busy && it.buildStatus == "O programa terminou" }; assertTrue(text(), "Até à próxima!" in text())
+        // correr outra vez com o programa anterior à espera tem de o parar
+        ide { it.vm.build() }; await("não voltou a correr") { Regex("Pensei num").findAll(text()).count() == 2 && it.terminal.busy }
+        ide { it.vm.build() }; await("não substituiu o programa") { Regex("Pensei num").findAll(text()).count() == 3 && it.terminal.busy }
+        ide { a -> val f = a.vm.current!!; a.vm.apply(f) { Edit(it.text + "\nval errado: Int = \"texto\"\n", 0) }; a.vm.build() }
+        await("devia falhar") { it.phase == BuildPhase.FAILED }; assertTrue(ide { it.vm.output.joinToString("\n") }, ide { a -> a.vm.output.any { "Main.kt" in it } })
+        ide { it.vm.terminal.interrupt() }
     }
 
     private fun type(text: String) { inst.sendStringSync(text); Thread.sleep(300) }

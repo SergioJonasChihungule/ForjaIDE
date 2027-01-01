@@ -155,10 +155,13 @@ class Project(val root: File) {
 object Templates {
     enum class Group(val title: String, val about: String) {
         COMPOSE("Compose", "Ecrãs declarados em Kotlin com Material 3. É a forma atual de fazer apps Android."),
-        KOTLIN("Kotlin puro", "Só Kotlin e as vistas do Android, sem bibliotecas. Os modelos mostram como tudo funciona por dentro.")
+        KOTLIN("Kotlin puro", "Sem Compose nem bibliotecas: programas de consola, que correm no terminal, e apps com as vistas do Android.")
     }
     /** [id] também é nome de pacote nas provas: só letras minúsculas. [learn] é o que o modelo mostra como se faz. */
-    class Template(val id: String, val title: String, val description: String, val learn: List<String>, val group: Group = Group.COMPOSE)
+    class Template(val id: String, val title: String, val description: String, val learn: List<String>, val group: Group = Group.COMPOSE) {
+        /** Sem Android: não dá um APK, corre no terminal. */
+        val console get() = id == "consola"
+    }
     val ALL = listOf(
         Template("vazio", "Atividade Compose vazia", "Um ecrã com um botão contador", listOf("Estado", "Botão")),
         Template("lista", "Lista de tarefas", "ViewModel, LazyColumn e campos de texto", listOf("ViewModel", "LazyColumn", "Campo de texto")),
@@ -169,6 +172,7 @@ object Templates {
         Template("conversa", "Conversa", "Balões de mensagens, envio e resposta automática", listOf("ViewModel", "Lista invertida", "Teclado")),
         Template("loja", "Loja com carrinho", "Grelha de produtos, categorias e total", listOf("Grelha", "Filtros", "Contador")),
         Template("perfil", "Perfil", "Fotografia, números, botão de seguir e separadores", listOf("Separadores", "Grelha")),
+        Template("consola", "Programa de consola", "Kotlin sem Android: lê do teclado e escreve no terminal", listOf("fun main", "readln", "Sem Android"), Group.KOTLIN),
         Template("simples", "Atividade Kotlin vazia", "Um contador com vistas criadas em código", listOf("Activity", "Vistas em código"), Group.KOTLIN),
         Template("xml", "Ecrã com XML", "Conta com gorjeta: desenho em XML e lógica em Kotlin", listOf("Layout XML", "findViewById", "Recursos"), Group.KOTLIN),
         Template("notas", "Bloco de notas", "Lista que fica guardada no telemóvel", listOf("ListView", "SharedPreferences", "Diálogo"), Group.KOTLIN),
@@ -190,6 +194,7 @@ object Templates {
 
     /** O código de cada modelo, com os caminhos a partir de `app/src/main`. */
     private fun code(t: Template, pkg: String): Map<String, String> {
+        if (t.console) return mapOf("kotlin/" + pkg.replace('.', '/') + "/Main.kt" to model(t.id, pkg))
         val src = "java/" + pkg.replace('.', '/')
         val out = LinkedHashMap<String, String>()
         if (t.group == Group.COMPOSE) out["$src/ui/theme/Theme.kt"] = THEME.trimStart('\n').replace("@PKG@", pkg)
@@ -212,8 +217,15 @@ object Templates {
         t("build.gradle.kts", if (compose) ROOT else plain(ROOT)); t("gradle.properties", PROPS)
         t("gradle/wrapper/gradle-wrapper.properties", WRAPPER)
         b("gradle/wrapper/gradle-wrapper.jar", "wrapper.bin"); b("gradlew", "gradlew"); b("gradlew.bat", "gradlew.bat")
-        b("app/debug.keystore", "debug.keystore")
         t(".gitignore", IGNORE)
+        if (kind.console) {
+            t("build.gradle.kts", CONSOLE_ROOT); t("gradle.properties", PROPS.lines().filterNot { "android" in it }.joinToString("\n"))
+            t(".github/workflows/forja.yml", WORKFLOW.replace("Compilar APK", "Compilar o programa").replace("assembleDebug", ":app:installDist").replace("name: apk\n", "name: programa\n").replace("app/build/outputs/apk/debug/*.apk", "app/build/install").replace("  apk:\n", "  programa:\n"))
+            t("app/build.gradle.kts", CONSOLE_APP.replace("@PKG@", pkg))
+            code(kind, pkg).forEach { (path, s) -> t("app/src/main/$path", s) }
+            return p
+        }
+        b("app/debug.keystore", "debug.keystore")
         t(".github/workflows/forja.yml", WORKFLOW)
         t("app/build.gradle.kts", (if (compose) APP else plain(APP)).replace("@PKG@", pkg)); t("app/proguard-rules.pro", "# Regras do R8 para a versão release\n")
         t("app/src/main/AndroidManifest.xml", if (compose) MANIFEST else MANIFEST.replace("            android:exported=\"true\">", KOTLIN_ACTIVITY))
@@ -244,6 +256,27 @@ object Templates {
         <item name="android:windowLightStatusBar">@LIGHT@</item>
     </style>
 </resources>
+"""
+
+    private const val CONSOLE_ROOT = """
+plugins {
+    id("org.jetbrains.kotlin.jvm") version "2.0.21" apply false
+}
+"""
+    private const val CONSOLE_APP = """
+plugins {
+    id("org.jetbrains.kotlin.jvm")
+    application
+}
+
+application {
+    mainClass = "@PKG@.MainKt"
+}
+
+// Sem isto, "gradle run" não deixa escrever no programa
+tasks.named<JavaExec>("run") {
+    standardInput = System.`in`
+}
 """
 
     private val JAVA_KW = setOf("int", "new", "public", "static", "void", "default", "switch", "case", "final", "native", "long", "float", "double", "short", "byte", "char", "boolean", "import", "enum")

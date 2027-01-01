@@ -26,6 +26,8 @@ jobs:
         run: |
           gradle :builder:sample --console=plain -q
           for t in loja xml jogo; do gradle -p toolchain/out/samples/$t :app:assembleDebug --console=plain -q || exit 1; done
+          gradle -p toolchain/out/samples/consola :app:installDist --console=plain -q
+          seq 1 100 | toolchain/out/samples/consola/app/build/install/app/bin/app | grep -q "Acertaste!"
       - uses: actions/upload-artifact@v4
         with:
           name: forja-ide-apk

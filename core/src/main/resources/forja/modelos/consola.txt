@@ -1,0 +1,48 @@
+package @PKG@
+
+import kotlin.random.Random
+
+/** O que se responde a cada palpite. */
+enum class Hint(val text: String) {
+    Higher("É maior."),
+    Lower("É menor."),
+    Right("Acertaste!")
+}
+
+/** As regras do jogo, sem consola: dá para testar à parte. */
+fun compare(guess: Int, secret: Int): Hint = when {
+    guess < secret -> Hint.Higher
+    guess > secret -> Hint.Lower
+    else -> Hint.Right
+}
+
+fun main() {
+    println("ADIVINHA O NÚMERO")
+    println("Pensei num número de 1 a 100.")
+    do {
+        play(Random.nextInt(1, 101))
+        print("Jogar outra vez? (s/n) ")
+    } while (readlnOrNull()?.trim()?.lowercase() == "s")
+    println("Até à próxima!")
+}
+
+fun play(secret: Int) {
+    var attempts = 0
+    while (true) {
+        print("O teu palpite: ")
+        // É null quando já não há mais nada para ler
+        val line = readlnOrNull() ?: return
+        val guess = line.trim().toIntOrNull()
+        if (guess == null) {
+            println("Escreve um número inteiro.")
+            continue
+        }
+        attempts++
+        val hint = compare(guess, secret)
+        println(hint.text)
+        if (hint == Hint.Right) {
+            println("Tentativas: $attempts")
+            return
+        }
+    }
+}

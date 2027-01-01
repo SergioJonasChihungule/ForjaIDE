@@ -49,7 +49,7 @@ fun NewProjectScreen(onClose: () -> Unit, onCreate: (String, String, String) -> 
     val t = chosen?.let { Templates.find(it) }
     if (t != null) { Details(t, gallery.engine(t), { chosen = null }) { n, k -> onCreate(n, k, t.id) }; return }
     Column(Modifier.fillMaxSize()) {
-        Header("Escolhe um ecrã", onClose)
+        Header("Escolhe um modelo", onClose)
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
             Templates.Group.entries.forEachIndexed { i, g -> SegmentedButton(selected = group == g, onClick = { group = g }, shape = SegmentedButtonDefaults.itemShape(i, Templates.Group.entries.size)) { Text(g.title) } }
         }
@@ -112,7 +112,7 @@ private fun Details(t: Templates.Template, e: PreviewEngine, onBack: () -> Unit,
             Phone(t, e, 400, if (compose) null else { {} })
             Row(Modifier.widthIn(max = 480.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    if (compose) "Está a funcionar: toca no ecrã para o experimentares." else "Imagem aproximada. O ecrã verdadeiro usa as vistas do Android e aparece depois de compilar.",
+                    if (compose) "Está a funcionar: toca no ecrã para o experimentares." else if (t.console) "Corre no terminal da Forja, sem Android nem APK. Escreves as respostas ali mesmo." else "Imagem aproximada. O ecrã verdadeiro usa as vistas do Android e aparece depois de compilar.",
                     Modifier.weight(1f, fill = false), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center
                 )
                 if (compose) IconButton(onClick = { e.toggleDark() }) { Icon(if (e.dark) Icons.Default.LightMode else Icons.Default.DarkMode, if (e.dark) "Tema claro" else "Tema escuro") }

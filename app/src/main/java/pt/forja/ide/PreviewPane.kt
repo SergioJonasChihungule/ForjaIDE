@@ -62,7 +62,7 @@ fun PreviewPane(vm: IdeViewModel, modifier: Modifier = Modifier) {
             }
         }
         if (e.warnings.isNotEmpty()) Text(e.warnings.first() + if (e.warnings.size > 1) " (e mais ${e.warnings.size - 1})" else "", Modifier.padding(horizontal = 12.dp, vertical = 4.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.secondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        if (e.selected == null && e.error == null) Box(Modifier.weight(1f).fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { Text(if (Generator.usesCompose(vm.allTexts)) "Cria uma função com @Preview para a veres aqui." else "Este projeto é Kotlin puro, sem Compose. Toca em compilar para veres o ecrã no telemóvel.") }
+        if (e.selected == null && e.error == null) Box(Modifier.weight(1f).fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { Text(if (Generator.usesCompose(vm.allTexts)) "Cria uma função com @Preview para a veres aqui." else if (vm.console) "Um programa de consola não tem ecrã. Toca em compilar para o correres no terminal." else "Este projeto é Kotlin puro, sem Compose. Toca em compilar para veres o ecrã no telemóvel.") }
         else BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(12.dp), contentAlignment = Alignment.Center) {
             val scale = minOf(maxWidth.value / e.width, maxHeight.value / e.height, 1f).coerceAtLeast(0.1f)
             DeviceScreen(e, scale)

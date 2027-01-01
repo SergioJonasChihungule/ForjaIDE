@@ -12,6 +12,7 @@ import org.jetbrains.kotlin.cli.common.messages.MessageRenderer
 import org.jetbrains.kotlin.cli.jvm.K2JVMCompiler
 import org.w3c.dom.Document
 import org.w3c.dom.Element
+import pt.forja.core.Console
 import pt.forja.core.Gradle
 import pt.forja.core.Libraries
 import pt.forja.core.Module
@@ -43,7 +44,7 @@ private const val FORMAT = "3"
 class Failure(message: String) : Exception(message)
 
 /** O que se quer: APK de testes, o mesmo com pontos de paragem, APK de publicação, pacote para a Play Store ou correr os testes unitários. */
-enum class Mode { TESTAR, DEPURAR, PUBLICAR, AAB, TESTES }
+enum class Mode { TESTAR, DEPURAR, PUBLICAR, AAB, TESTES, CONSOLA }
 
 /** Uso: projeto pacote-de-ferramentas pasta-de-trabalho saída modo [classe#teste, ou a marca do que está instalado]. Termina com 4 se faltar memória. */
 fun main(args: Array<String>) {
@@ -73,12 +74,16 @@ class Config(text: String) {
     val targetSdk = int("targetSdk") ?: 35
     val versionCode = int("versionCode") ?: 1
     val versionName = str("versionName") ?: "1.0"
-    val compilerArgs = Regex("\"(-(?:opt-in|X)[^\"]+)\"").findAll(t).map { it.groupValues[1] }.toList()
+    val compilerArgs = args(t)
     val placeholders = Regex("manifestPlaceholders\\s*\\[\\s*\"([^\"]+)\"\\s*]\\s*=\\s*\"([^\"]*)\"").findAll(t).associate { it.groupValues[1] to it.groupValues[2] }
     private val publish = Regex("\\brelease\\s*\\{").find(t)?.let { m -> t.substring(m.range.last).substringBefore('}') } ?: ""
     /** O R8 só corre se o projeto o pedir, como no Gradle. */
     val minify = Regex("(?:isMinifyEnabled\\s*=|minifyEnabled)\\s*true").containsMatchIn(publish)
     val rules = Regex("\"([\\w./-]+\\.(?:pro|txt))\"").findAll(publish).map { it.groupValues[1] }.filter { !it.startsWith("proguard-android") }.toList()
+
+    companion object {
+        fun args(t: String) = Regex("\"(-(?:opt-in|X)[^\"]+)\"").findAll(Gradle.clean(t)).map { it.groupValues[1] }.toList()
+    }
 }
 
 class Build(private val project: File, private val kit: File, private val work: File, private val out: File, private val mode: Mode = Mode.TESTAR, private val only: String = "") {
@@ -124,8 +129,33 @@ class Build(private val project: File, private val kit: File, private val work: 
     }
     private fun rel(s: String) = s.replace("file://" + project.path + "/", "").replace(project.path + "/", "")
 
+    /**
+     * Um programa sem Android: só Kotlin e Java. Em vez de um APK, [out] fica com os argumentos para o `java @ficheiro`.
+     * [only] é a classe com o `main`; vazio usa a do Gradle.
+     */
+    private fun console() {
+        val gradle = modules.last().gradle
+        if (mode != Mode.CONSOLA) wrong("Este projeto é um programa de consola: corre no terminal e não dá um APK")
+        // são as do android.jar, as mesmas que o editor conhece; o que é só do Android não existe ao correr
+        files("kt", sources).plus(files("java", sources)).forEach { f -> f.readLines().forEachIndexed { i, l -> if (Regex("^\\s*import\\s+(android|androidx|dalvik)\\.").containsMatchIn(l)) throw Failure("${rel(f.path)}:${i + 1}: error: Um programa de consola não pode usar classes do Android") } }
+        val own = libs.filter { Console.allows(it.name, gradle) } + addedJars + localJars
+        val classes = File(work, "consola")
+        val key = hash(FORMAT, kit.path, modules.map { it.gradle }, sources, own.map { it.path }, localJars, File(javaClass.protectionDomain.codeSource.location.toURI()).let { "${it.length()}" })
+        task("compilarKotlin", key, classes) { done.remove("compilarJava"); classes.deleteRecursively(); classes.mkdirs(); compile(Config.args(gradle), sources, classes, listOf(androidJar) + own, extra.filter { it.role == Libraries.PLUGIN }.flatMap { it.jars }) }
+        task("compilarJava", key, classes) { javac(files("java", sources), classes, listOf(classes, androidJar) + own) }
+        val main = only.ifEmpty { Console.configured(gradle) ?: "" }
+        if (main.isEmpty() || !File(classes, main.replace('.', '/') + ".class").isFile) wrong("Não encontrei fun main()" + if (main.isEmpty()) "" else " em $main. Confirma mainClass em app/build.gradle.kts")
+        val resources = mains.map { File(it, "resources") }.filter { it.isDirectory }
+        fun quote(s: String) = "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+        out.absoluteFile.parentFile.mkdirs()
+        // sem um terminal a sério, o Java escrevia "?" no lugar dos acentos
+        out.writeText(listOf("-Dfile.encoding=UTF-8", "-Dsun.stdout.encoding=UTF-8", "-Dsun.stderr.encoding=UTF-8", "-Dstdout.encoding=UTF-8", "-Dstderr.encoding=UTF-8", "-cp", quote((listOf(classes) + resources + own).joinToString(File.pathSeparator) { it.path }), main).joinToString("\n") + "\n")
+    }
+
     fun run() {
         work.mkdirs()
+        if (Console.isConsole(modules.last().gradle)) return console()
+        if (mode == Mode.CONSOLA) wrong("Este projeto é uma app Android, não um programa de consola")
         val cfg = Config(modules.last().gradle)
         val min = maxOf(cfg.minSdk, MIN_SDK)
         val base = File(work, "base.apk"); val gen = File(work, "gen"); val classes = File(work, "classes"); val dex = File(work, "dex"); val raw = File(work, "raw.apk")
@@ -279,11 +309,12 @@ class Build(private val project: File, private val kit: File, private val work: 
     /** Com [friends], o código vê também o que é `internal` nessas classes: é o caso dos testes. */
     private fun kotlin(cfg: Config, from: List<File>, classes: File, more: List<File>, friends: File? = null) {
         if (files("kt", from).isEmpty()) return
-        val plugins = listOf(File(kit, "tools/compose-plugin.jar")) + extra.filter { it.role == Libraries.PLUGIN }.flatMap { it.jars }
-        val a = listOf(
-            "-d", classes.path, "-cp", (compilePath + more).joinToString(File.pathSeparator) { it.path }, "-no-jdk", "-no-stdlib", "-no-reflect", "-jvm-target", "17", "-module-name", "app_debug",
-            "-Xplugin=" + plugins.joinToString(",") { it.path }
-        ) + listOfNotNull(friends?.let { "-Xfriend-paths=" + it.path }) + cfg.compilerArgs + from.map { it.path }
+        compile(listOfNotNull(friends?.let { "-Xfriend-paths=" + it.path }) + cfg.compilerArgs, from, classes, compilePath + more, listOf(File(kit, "tools/compose-plugin.jar")) + extra.filter { it.role == Libraries.PLUGIN }.flatMap { it.jars })
+    }
+    private fun compile(args: List<String>, from: List<File>, classes: File, cp: List<File>, plugins: List<File>) {
+        if (files("kt", from).isEmpty()) return
+        val a = listOf("-d", classes.path, "-cp", cp.joinToString(File.pathSeparator) { it.path }, "-no-jdk", "-no-stdlib", "-no-reflect", "-jvm-target", "17", "-module-name", "app_debug") +
+            (if (plugins.isEmpty()) emptyList() else listOf("-Xplugin=" + plugins.joinToString(",") { it.path })) + args + from.map { it.path }
         val o = ByteArrayOutputStream()
         val code = PrintStream(o, true, "UTF-8").use { K2JVMCompiler().exec(it, MessageRenderer.GRADLE_STYLE, *a.toTypedArray()) }
         val log = rel(o.toString("UTF-8"))

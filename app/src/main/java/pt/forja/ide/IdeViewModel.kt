@@ -29,6 +29,7 @@ import pt.forja.core.BuildResult
 import pt.forja.core.BuildStep
 import pt.forja.core.Completion
 import pt.forja.core.Edit
+import pt.forja.core.Console
 import pt.forja.core.Editing
 import pt.forja.core.Fix
 import pt.forja.core.Fixer
@@ -208,8 +209,8 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
     private fun forjaCommand(c: String) {
         when (c) {
             "instalar" -> installTools()
-            "compilar" -> if (project == null) terminal.print("Abre primeiro um projeto.\n") else if (!toolsReady) terminal.print("Faltam as ferramentas. Escreve: forja instalar\n") else { build(true); select(Panel.TERMINAL) }
-            else -> terminal.print("forja instalar   descarrega o compilador\nforja compilar   gera e instala o APK do projeto aberto\nclear            limpa o ecrã\n\nTambém há java, kotlinc, aapt2, d8 e os comandos do Android (ls, cp, grep, unzip...).\n")
+            "compilar", "correr" -> if (project == null) terminal.print("Abre primeiro um projeto.\n") else if (!toolsReady) terminal.print("Faltam as ferramentas. Escreve: forja instalar\n") else { build(true); select(Panel.TERMINAL) }
+            else -> terminal.print("forja instalar   descarrega o compilador\nforja compilar   gera e instala o APK do projeto aberto, ou corre o programa de consola\nclear            limpa o ecrã\n\nTambém há java, kotlinc, aapt2, d8 e os comandos do Android (ls, cp, grep, unzip...).\n")
         }
     }
 
@@ -713,6 +714,7 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
         if (phase == BuildPhase.RUNNING) return
         val p = project ?: return
         if (!toolsReady) { openSetup(); return }
+        if (console) { runConsole(p); return }
         if (echo) terminal.busy = true
         analyzer.stop() // liberta memória para o compilador
         select(Panel.BUILD)
@@ -740,6 +742,28 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
             } catch (e: CancellationException) { throw e } catch (e: Exception) { if (offline === b) { failed(e); say("ERRO: ${e.message}") }; if (echo) terminal.print("\u001B[31m${e.message}\u001B[0m\n") } finally { if (echo) terminal.busy = false; if (active) startAnalyzer() }
         }
     }
+    /** Um programa sem Android: compila para classes e corre no terminal, onde também se escreve para ele. */
+    val console: Boolean get() = Console.isConsole(texts)
+    private fun runConsole(p: Project) {
+        buildJob = viewModelScope.launch {
+            try {
+                saveNow()
+                val out = File(app.cacheDir, "consola/${p.name}/programa.args")
+                val main = Console.choose(texts, current?.path) ?: ""
+                run(out, "consola", ":app:classes", "Programa compilado", main) ?: return@launch
+                if (phase == BuildPhase.FAILED) return@launch
+                panel = Panel.TERMINAL
+                fun quote(s: String) = "'" + s.replace("'", "'\\''") + "'"
+                // dentro de ( ), a pasta do terminal não muda
+                terminal.launch(main.ifEmpty { p.name }, "(cd ${quote(p.root.path)} && exec java ${quote("@" + out.path)})") { c ->
+                    // 130 e 143: foi parado com CTRL+C ou para dar lugar a outro
+                    buildStatus = when (c) { 0 -> "O programa terminou"; 130, 143 -> "Programa parado"; else -> "O programa terminou com o código $c" }
+                    if (c != 0) terminal.print("\u001B[31m$buildStatus\u001B[0m\n")
+                }
+                buildStatus = "A correr o programa"
+            } catch (e: CancellationException) { throw e } catch (e: Exception) { if (phase != BuildPhase.FAILED) message = e.message ?: "Não foi possível correr o programa" }
+        }
+    }
     /** Compila a versão de publicação para [out], ainda por assinar com a chave final. Devolve falso se o código tiver erros, que ficam no painel. */
     suspend fun buildRelease(out: File, bundle: Boolean = false): Boolean = run(out, if (bundle) "aab" else "publicar", if (bundle) ":app:bundleRelease" else ":app:assembleRelease", "Versão de publicação compilada")?.success == true
     /** Corre os testes unitários. Cada linha `@T` chega a [each]. Nulo se não chegaram a correr. */
@@ -748,6 +772,7 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
         val p = project ?: return null
         check(phase != BuildPhase.RUNNING) { "Espera que a compilação em curso termine" }
         check(toolsReady) { "Instala primeiro as ferramentas de compilação" }
+        check(!console || mode == "consola") { "Um programa de consola corre no terminal: isto é só para apps Android" }
         analyzer.stop()
         phase = BuildPhase.RUNNING; finish(null); steps = emptyList(); buildStatus = "A arrancar o compilador"
         output.clear(); executed = 0; reused = 0; say("Executar tarefas: [$title]"); say("")
@@ -778,6 +803,7 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
     fun buildOnline(force: Boolean = false) {
         if (phase == BuildPhase.RUNNING) return
         val p = project ?: return
+        if (console) { message = "Um programa de consola corre aqui no terminal: não precisa do GitHub para compilar"; return }
         val token = store.token
         if (token == null || store.login.isEmpty()) { askToken = true; return }
         select(Panel.BUILD)
@@ -868,6 +894,7 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
         }
     }
     fun launchApp() {
+        if (console) { build(); return }
         val id = appId ?: return
         AppLog.expected = id; AppLog.crash = null
         if (!installer.launch(id)) message = "A app ainda não está instalada. Carrega em compilar." else select(Panel.LOGCAT)

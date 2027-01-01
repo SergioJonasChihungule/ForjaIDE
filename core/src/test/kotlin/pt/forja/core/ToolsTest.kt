@@ -116,7 +116,7 @@ class ToolsTest {
         val q = java.util.concurrent.LinkedBlockingQueue<Pair<Int, String>>(); val t = TermBuffer()
         val sh = ShellSession("/bin/sh", java.io.File("/tmp"), mapOf("X" to "val"), { t.feed(it) }, { c, d -> q.add(c to d) })
         fun done() = q.poll(30, java.util.concurrent.TimeUnit.SECONDS)
-        assertEquals(0 to "/tmp", done())
+        // a marca do arranque não conta: o primeiro aviso é o do primeiro comando
         sh.run("echo \"olá \$X 'a'\"; Y=3"); assertEquals(0 to "/tmp", done()); assertEquals("olá val 'a'\n", t.text() + "\n")
         sh.run("cd / && echo \$Y"); assertEquals(0 to "/", done()); assertTrue(t.text().endsWith("3"))
         sh.run("read a; echo li \$a"); Thread.sleep(300); sh.type("isto\n"); done(); assertTrue(t.text().endsWith("li isto"))

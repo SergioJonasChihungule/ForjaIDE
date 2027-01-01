@@ -23,7 +23,7 @@ Um assistente pede o acesso a todos os ficheiros (opcional) e descarrega as ferr
 | Refactoring | Mudar nomes no projeto, extrair variável, envolver com, organizar imports, alargar a seleção |
 | Navegação | Ir para a definição, procurar utilizações, tipo e assinatura, estrutura, pesquisa com regex |
 | Pré-visualização | Interativa e com estado, vários `@Preview`, tema escuro, rotação, quatro tamanhos de ecrã, escala de texto, inspeção de elementos com salto para o código. Muda texto, letra, cor, margens e tamanho com toques, e move, duplica ou apaga elementos: o código acompanha |
-| Projeto | Galeria com 15 ecrãs, 9 em Compose e 6 em Kotlin puro (sem Compose nem bibliotecas), que se experimentam antes de criar, importar e exportar ZIP, histórico local de cada ficheiro com comparação |
+| Projeto | Galeria com 16 modelos: 9 ecrãs em Compose, que se experimentam antes de criar, 6 apps em Kotlin puro e um programa de consola que corre no terminal, importar e exportar ZIP, histórico local de cada ficheiro com comparação |
 | Bibliotecas | Room, Hilt, Retrofit, Ktor, Coil e outras com um toque, ou qualquer uma do Maven Central, da Google ou do JitPack. Descarregadas uma vez, servem para todos os projetos e funcionam sem Internet. KSP, serialização e parcelize incluídos |
 | Depurar | Pontos de paragem no número da linha, variáveis, avanço linha a linha, entrar e sair de funções, contagem de recomposições |
 | Testes | Testes unitários JUnit 4 no telemóvel, um a um ou todos, com salto para a linha que falhou |

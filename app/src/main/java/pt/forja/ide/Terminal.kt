@@ -62,7 +62,7 @@ class Terminal(private val scope: CoroutineScope, private val home: File, privat
         home.mkdirs(); tmp.mkdirs()
         val env = mapOf("PATH" to bin.path + ":" + (System.getenv("PATH") ?: "/system/bin"), "HOME" to home.path, "TMPDIR" to tmp.path, "TERM" to "dumb")
         return try {
-            ShellSession("/system/bin/sh", if (dir.isDirectory) dir else home, env, ::print, { _, d -> scope.launch { dir = File(d); busy = false } }, { scope.launch { shell = null; busy = false } }).also { shell = it }
+            ShellSession("/system/bin/sh", if (dir.isDirectory) dir else home, env, ::print, { c, d -> scope.launch { dir = File(d); if (busy) ended?.let { ended = null; it(c) }; busy = false } }, { scope.launch { shell = null; busy = false; ended = null } }).also { shell = it }
         } catch (e: IOException) { print("Não foi possível abrir a shell: ${e.message}\n"); null }
     }
 
@@ -80,6 +80,16 @@ class Terminal(private val scope: CoroutineScope, private val home: File, privat
             else -> { busy = true; val sh = session(); if (sh == null) busy = false else sh.run(c) }
         }
     }
+    /** Corre um programa e avisa quando acaba. O que estiver a correr é parado primeiro. */
+    suspend fun launch(label: String, command: String, onEnd: (Int) -> Unit) {
+        for (i in 1..50) { if (!busy) break; if (i % 20 == 1) interrupt(); kotlinx.coroutines.delay(100) }
+        if (busy) throw IOException("Há um programa no terminal que não parou. Usa CTRL+C e tenta de novo.")
+        print("\u001B[32m▶ $label\u001B[0m\n")
+        val sh = session() ?: return
+        busy = true; ended = onEnd; sh.run(command)
+    }
+    private var ended: ((Int) -> Unit)? = null
+
     /** Completa o caminho no fim de [s] até onde for inequívoco. */
     fun completePath(s: String): String {
         val word = s.substringAfterLast(' ')

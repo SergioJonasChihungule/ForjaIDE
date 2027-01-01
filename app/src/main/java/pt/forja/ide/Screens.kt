@@ -271,7 +271,7 @@ private fun Bar(vm: IdeViewModel, wide: Boolean, openTree: () -> Unit, onRename:
         if (wide) IconButton(onClick = { vm.close() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Voltar aos projetos") } else IconButton(onClick = openTree, modifier = each) { Icon(Icons.Default.Menu, "Ficheiros") }
         if (wide) Text(p.name, Modifier.weight(1f).padding(horizontal = 12.dp), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         val busy = vm.phase == BuildPhase.RUNNING || vm.deploying
-        IconButton(onClick = { if (vm.phase == BuildPhase.RUNNING) vm.cancelBuild() else vm.build() }, modifier = each, enabled = !vm.deploying) { if (busy) Icon(Icons.Default.Stop, "Parar a compilação", tint = MaterialTheme.colorScheme.error) else Icon(Icons.Default.PlayArrow, "Compilar e instalar", tint = MaterialTheme.colorScheme.primary) }
+        IconButton(onClick = { if (vm.phase == BuildPhase.RUNNING) vm.cancelBuild() else vm.build() }, modifier = each, enabled = !vm.deploying) { if (busy) Icon(Icons.Default.Stop, "Parar a compilação", tint = MaterialTheme.colorScheme.error) else Icon(Icons.Default.PlayArrow, if (vm.console) "Compilar e correr" else "Compilar e instalar", tint = MaterialTheme.colorScheme.primary) }
         Box(each, contentAlignment = Alignment.Center) {
             var views by remember { mutableStateOf(false) }
             IconButton(onClick = { views = true }) { Icon(when (vm.mode) { Mode.CODE -> Icons.Default.SmartDisplay; Mode.SPLIT -> Icons.Default.Splitscreen; Mode.DESIGN -> Icons.Default.Smartphone }, "Vista") }
@@ -279,7 +279,7 @@ private fun Bar(vm: IdeViewModel, wide: Boolean, openTree: () -> Unit, onRename:
         }
         IconButton(onClick = { vm.finding = !vm.finding; if (vm.mode == Mode.DESIGN) vm.mode = Mode.CODE }, modifier = each, enabled = f != null) { Icon(Icons.Default.Search, "Procurar no ficheiro") }
         IconButton(onClick = { vm.sync() }, modifier = each) { Icon(Icons.Default.Sync, "Sincronizar o projeto") }
-        IconButton(onClick = { vm.launchApp() }, modifier = each) { Icon(Icons.AutoMirrored.Filled.OpenInNew, "Abrir a app") }
+        if (!vm.console) IconButton(onClick = { vm.launchApp() }, modifier = each) { Icon(Icons.AutoMirrored.Filled.OpenInNew, "Abrir a app") }
         Box(each, contentAlignment = Alignment.Center) {
             IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "Mais ações") }
             DropdownMenu(menu, { menu = false }) {
@@ -317,9 +317,9 @@ private fun Bar(vm: IdeViewModel, wide: Boolean, openTree: () -> Unit, onRename:
                     It("Mover linha para baixo") { vm.apply(f) { Editing.moveLine(it, false) } }
                     HorizontalDivider()
                 }
-                It("Informações da app no telemóvel") { vm.appDetails() }
-                It("Desinstalar a app") { vm.uninstallApp() }
-                It("Compilar no GitHub", vm.phase != BuildPhase.RUNNING) { vm.buildOnline() }
+                if (!vm.console) It("Informações da app no telemóvel") { vm.appDetails() }
+                if (!vm.console) It("Desinstalar a app") { vm.uninstallApp() }
+                if (!vm.console) It("Compilar no GitHub", vm.phase != BuildPhase.RUNNING) { vm.buildOnline() }
                 It("Exportar ZIP") { export.launch(p.name + ".zip") }
                 It("Fechar projeto") { vm.close() }
             }

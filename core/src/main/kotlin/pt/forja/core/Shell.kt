@@ -114,7 +114,8 @@ class ShellSession(
                     val b = s.indexOf('\u0001', a + 1)
                     if (b < 0) { held = s.substring(a); break }
                     val f = s.substring(a + 1, b).split('\u0002', limit = 3)
-                    if (f.size == 3) { pid = f[1]; onDone(f[0].toIntOrNull() ?: 0, f[2]) }
+                    // a primeira marca é a do arranque: ainda não acabou comando nenhum
+                    if (f.size == 3) { val first = pid.isEmpty(); pid = f[1]; if (!first) onDone(f[0].toIntOrNull() ?: 0, f[2]) }
                     s = s.substring(b + 1)
                 }
             }

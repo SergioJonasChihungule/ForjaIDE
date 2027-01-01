@@ -97,11 +97,24 @@ class NewFileTest {
         for (t in Templates.ALL.filter { it.group == Templates.Group.KOTLIN }) {
             val p = Templates.create(d, t.id, "a.b", t.id); val f = p.texts(); val tree = p.all().map { p.rel(it) }
             assertFalse(t.id, Scaffold.usesCompose(f)); assertTrue(f.none { (k, x) -> "androidx" in x && k != "gradle.properties" || "compose" in x })
-            assertTrue(f["app/build.gradle.kts"]!!.trimEnd().endsWith("}") && "dependencies" !in f["app/build.gradle.kts"]!!)
+            assertEquals(t.console, Console.isConsole(f)); assertTrue(f["app/build.gradle.kts"]!!.trimEnd().endsWith("}") && "dependencies" !in f["app/build.gradle.kts"]!!)
             val l = NewFile.place(f, tree, "app/src/main/java/a/b").let { it.best + it.more }
-            assertTrue(l.any { it.kind == Scaffold.Kind.ACTIVITY } && l.none { it.kind == Scaffold.Kind.SCREEN || it.kind == Scaffold.Kind.VIEWMODEL })
+            assertTrue(l.any { it.kind == Scaffold.Kind.ACTIVITY } != t.console && l.none { it.kind == Scaffold.Kind.SCREEN || it.kind == Scaffold.Kind.VIEWMODEL })
             for (k in Scaffold.able(f)) Scaffold.make(f, k, "Novo", "").files.forEach { (n, x) -> assertTrue("$n\n$x", "androidx" !in x && "kotlinx" !in x) }
         }
+        d.deleteRecursively()
+    }
+
+    @Test fun programaDeConsola() {
+        val d = Files.createTempDirectory("c").toFile(); val p = Templates.create(d, "Minha app", "com.exemplo.jogo", "consola"); val f = p.texts(); val main = "app/src/main/kotlin/com/exemplo/jogo/Main.kt"
+        assertTrue(f.none { (k, x) -> "android" in k || "android" in x.lowercase() && !k.endsWith(".kt") && k.startsWith("app/") }); assertNull(p.applicationId())
+        assertEquals("com.exemplo.jogo.MainKt", Console.configured(f[AppConfig.GRADLE]!!)); assertEquals("com.exemplo.jogo.MainKt", Console.choose(f, main))
+        // manda o ficheiro aberto, como no botão ao lado do main
+        val more = f + ("app/src/main/kotlin/outro-teste.kt" to "suspend fun main(args: Array<String>) { }")
+        assertEquals("Outro_testeKt", Console.choose(more, "app/src/main/kotlin/outro-teste.kt")); assertEquals("com.exemplo.jogo.MainKt", Console.choose(more, "app/build.gradle.kts"))
+        assertEquals("a.Jogo", Console.mainOf("app/src/main/kotlin/a/X.kt", "@file:JvmName(\"Jogo\")\npackage a\nfun main() = Unit"))
+        assertNull(Console.mainOf("app/src/main/kotlin/X.kt", "object X { fun main() { } }\n// fun main()"))
+        assertTrue(Console.isConsole("plugins {\n    kotlin(\"jvm\")\n    application\n}")); assertFalse(Console.isConsole("plugins { id(\"com.android.application\") }")); assertFalse(Console.isConsole(null as String?))
         d.deleteRecursively()
     }
 }
