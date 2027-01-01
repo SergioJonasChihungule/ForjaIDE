@@ -1,0 +1,23 @@
+package @PKG@
+
+@Preview
+@Composable
+fun Sample() {
+    Column(Modifier.fillMaxSize().background(Color(0xFFFBF9F4)).padding(8.dp)) {
+        Box(Modifier.fillMaxWidth().weight(2f).padding(20.dp), contentAlignment = Alignment.BottomEnd) {
+            Text("42,5", fontSize = 48.sp)
+        }
+        listOf("C ⌫ ÷", "7 8 9 ×", "4 5 6 −", "1 2 3 +", "0 , =").forEach { keys ->
+            Row(Modifier.weight(1f)) {
+                keys.split(" ").forEach { key ->
+                    Box(
+                        Modifier.weight(if (key == "C" || key == "0") 2f else 1f).fillMaxHeight().padding(4.dp).background(Color(0xFFD6D7D7), RoundedCornerShape(2.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(key, color = if (key == "=") Color(0xFF2F5D50) else Color.Black, fontSize = 24.sp)
+                    }
+                }
+            }
+        }
+    }
+}

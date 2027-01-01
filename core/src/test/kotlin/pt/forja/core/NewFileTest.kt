@@ -90,4 +90,18 @@ class NewFileTest {
         // uma pasta vazia tem de aparecer na árvore
         p.createFolder("$src/vazia"); assertTrue("$src/vazia" in p.folders()); assertTrue(p.folders().none { ".forja" in it })
     }
+
+    /** Sem Compose não se propõe nada que precise dele, e o que se propõe fica sem dependências. */
+    @Test fun projetoDeKotlinPuro() {
+        val d = Files.createTempDirectory("k").toFile()
+        for (t in Templates.ALL.filter { it.group == Templates.Group.KOTLIN }) {
+            val p = Templates.create(d, t.id, "a.b", t.id); val f = p.texts(); val tree = p.all().map { p.rel(it) }
+            assertFalse(t.id, Scaffold.usesCompose(f)); assertTrue(f.none { (k, x) -> "androidx" in x && k != "gradle.properties" || "compose" in x })
+            assertTrue(f["app/build.gradle.kts"]!!.trimEnd().endsWith("}") && "dependencies" !in f["app/build.gradle.kts"]!!)
+            val l = NewFile.place(f, tree, "app/src/main/java/a/b").let { it.best + it.more }
+            assertTrue(l.any { it.kind == Scaffold.Kind.ACTIVITY } && l.none { it.kind == Scaffold.Kind.SCREEN || it.kind == Scaffold.Kind.VIEWMODEL })
+            for (k in Scaffold.able(f)) Scaffold.make(f, k, "Novo", "").files.forEach { (n, x) -> assertTrue("$n\n$x", "androidx" !in x && "kotlinx" !in x) }
+        }
+        d.deleteRecursively()
+    }
 }

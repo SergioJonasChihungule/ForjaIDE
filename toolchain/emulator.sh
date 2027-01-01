@@ -11,7 +11,8 @@ adb logcat -c
 adb shell am instrument -w pt.forja.ide.test/androidx.test.runner.AndroidJUnitRunner | tee test.txt
 adb logcat -d | grep -E "FORJA|AndroidRuntime" | tail -80
 adb pull /sdcard/Android/data/pt.forja.ide/files shots
-for par in "vazio=Olá, Android!" "lista=Tarefas" "navegacao=Bem-vindo"; do
+for par in "vazio=Olá, Android!" "lista=Tarefas" "navegacao=Bem-vindo" "entrar=Inicia sessão" "painel=Resumo" "definicoes=Tema escuro" "conversa=No telemóvel? A sério?" "loja=Croissant" "perfil=Inês Martins" \
+  "simples=Olá, Kotlin!" "xml=Conta e gorjeta" "notas=Ainda não há notas" "formulario=Aceito as condições" "calculadora=÷" "jogo=Toca para começar"; do
   t=${par%%=*}
   adb install shots/files/$t.apk || exit 1
   adb shell am start -W -n com.exemplo.$t/.MainActivity; sleep 6

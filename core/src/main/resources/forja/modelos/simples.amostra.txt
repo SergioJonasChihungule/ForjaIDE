@@ -1,0 +1,11 @@
+package @PKG@
+
+@Preview
+@Composable
+fun Sample() {
+    Column(Modifier.fillMaxSize().background(Color(0xFFFBF9F4)), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+        Text("Olá, Kotlin!", fontSize = 28.sp)
+        Text("Tocaste 0 vezes", Modifier.padding(16.dp), fontSize = 16.sp)
+        Text("TOCAR", Modifier.background(Color(0xFFD6D7D7), RoundedCornerShape(2.dp)).padding(horizontal = 24.dp, vertical = 12.dp), fontSize = 14.sp)
+    }
+}

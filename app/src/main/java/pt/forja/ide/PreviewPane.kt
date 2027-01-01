@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import pt.forja.core.Fn
 import pt.forja.core.ModV
+import pt.forja.core.Scaffold as Generator
 import pt.forja.core.UiNode
 
 @Composable
@@ -61,7 +62,7 @@ fun PreviewPane(vm: IdeViewModel, modifier: Modifier = Modifier) {
             }
         }
         if (e.warnings.isNotEmpty()) Text(e.warnings.first() + if (e.warnings.size > 1) " (e mais ${e.warnings.size - 1})" else "", Modifier.padding(horizontal = 12.dp, vertical = 4.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.secondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        if (e.selected == null && e.error == null) Box(Modifier.weight(1f).fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { Text("Cria uma função com @Preview para a veres aqui.") }
+        if (e.selected == null && e.error == null) Box(Modifier.weight(1f).fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { Text(if (Generator.usesCompose(vm.allTexts)) "Cria uma função com @Preview para a veres aqui." else "Este projeto é Kotlin puro, sem Compose. Toca em compilar para veres o ecrã no telemóvel.") }
         else BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(12.dp), contentAlignment = Alignment.Center) {
             val scale = minOf(maxWidth.value / e.width, maxHeight.value / e.height, 1f).coerceAtLeast(0.1f)
             DeviceScreen(e, scale)
@@ -70,8 +71,9 @@ fun PreviewPane(vm: IdeViewModel, modifier: Modifier = Modifier) {
     }
 }
 
+/** O ecrã em miniatura, a funcionar. Também é o que a galeria de modelos mostra. */
 @Composable
-private fun DeviceScreen(e: PreviewEngine, scale: Float) {
+fun DeviceScreen(e: PreviewEngine, scale: Float) {
     val host = remember(e) { RenderHost(e) }
     val outer = LocalDensity.current
     val dark = e.selected?.dark ?: e.dark

@@ -153,40 +153,98 @@ class Project(val root: File) {
 }
 
 object Templates {
-    class Template(val id: String, val title: String, val description: String)
+    enum class Group(val title: String, val about: String) {
+        COMPOSE("Compose", "Ecrãs declarados em Kotlin com Material 3. É a forma atual de fazer apps Android."),
+        KOTLIN("Kotlin puro", "Só Kotlin e as vistas do Android, sem bibliotecas. Os modelos mostram como tudo funciona por dentro.")
+    }
+    /** [id] também é nome de pacote nas provas: só letras minúsculas. [learn] é o que o modelo mostra como se faz. */
+    class Template(val id: String, val title: String, val description: String, val learn: List<String>, val group: Group = Group.COMPOSE)
     val ALL = listOf(
-        Template("vazio", "Atividade Compose vazia", "Um ecrã com um botão contador"),
-        Template("lista", "Lista de tarefas", "ViewModel, LazyColumn e campos de texto"),
-        Template("navegacao", "Navegação por separadores", "Barra inferior, NavHost e três ecrãs")
+        Template("vazio", "Atividade Compose vazia", "Um ecrã com um botão contador", listOf("Estado", "Botão")),
+        Template("lista", "Lista de tarefas", "ViewModel, LazyColumn e campos de texto", listOf("ViewModel", "LazyColumn", "Campo de texto")),
+        Template("navegacao", "Navegação por separadores", "Barra inferior, NavHost e três ecrãs", listOf("NavHost", "Barra inferior")),
+        Template("entrar", "Início de sessão", "Email e palavra-passe com validação, e o ecrã a seguir", listOf("Validação", "Teclado", "Troca de ecrã")),
+        Template("painel", "Painel com gráfico", "Indicadores, gráfico de barras e últimas encomendas", listOf("Canvas", "Cartões", "Filtros")),
+        Template("definicoes", "Definições", "Interruptores, tema escuro a funcionar e confirmação", listOf("Tema escuro", "Switch", "Diálogo")),
+        Template("conversa", "Conversa", "Balões de mensagens, envio e resposta automática", listOf("ViewModel", "Lista invertida", "Teclado")),
+        Template("loja", "Loja com carrinho", "Grelha de produtos, categorias e total", listOf("Grelha", "Filtros", "Contador")),
+        Template("perfil", "Perfil", "Fotografia, números, botão de seguir e separadores", listOf("Separadores", "Grelha")),
+        Template("simples", "Atividade Kotlin vazia", "Um contador com vistas criadas em código", listOf("Activity", "Vistas em código"), Group.KOTLIN),
+        Template("xml", "Ecrã com XML", "Conta com gorjeta: desenho em XML e lógica em Kotlin", listOf("Layout XML", "findViewById", "Recursos"), Group.KOTLIN),
+        Template("notas", "Bloco de notas", "Lista que fica guardada no telemóvel", listOf("ListView", "SharedPreferences", "Diálogo"), Group.KOTLIN),
+        Template("formulario", "Formulário de registo", "Campos com erros, condições e botão que só ativa no fim", listOf("EditText", "Validação"), Group.KOTLIN),
+        Template("calculadora", "Calculadora", "Teclado completo, com as contas numa classe à parte", listOf("LinearLayout", "Lógica separada"), Group.KOTLIN),
+        Template("jogo", "Jogo da raquete", "Vista desenhada à mão, animada e com toque", listOf("Canvas", "Toque", "Animação"), Group.KOTLIN)
     )
+    fun find(id: String): Template = requireNotNull(ALL.find { it.id == id }) { "Modelo desconhecido: $id" }
 
     private fun res(n: String): ByteArray = Templates::class.java.getResourceAsStream("/forja/$n")?.use { it.readBytes() } ?: error("Recurso em falta: $n")
 
+    fun validPackage(pkg: String) = Regex("[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+").matches(pkg) && pkg.split('.').none { it in Lexer.KEYWORDS || it in JAVA_KW }
+
+    private fun model(n: String, pkg: String) = res("modelos/$n.txt").toString(Charsets.UTF_8).replace("@PKG@", pkg)
+
+    /** O que o interpretador desenha na galeria: o próprio modelo ou, sem Compose, uma amostra parecida com ele. */
+    fun sample(t: Template): Map<String, String> =
+        if (t.group == Group.KOTLIN) mapOf("Amostra.kt" to model(t.id + ".amostra", "a.b")) else code(t, "a.b").filterKeys { it.endsWith(".kt") }
+
+    /** O código de cada modelo, com os caminhos a partir de `app/src/main`. */
+    private fun code(t: Template, pkg: String): Map<String, String> {
+        val src = "java/" + pkg.replace('.', '/')
+        val out = LinkedHashMap<String, String>()
+        if (t.group == Group.COMPOSE) out["$src/ui/theme/Theme.kt"] = THEME.trimStart('\n').replace("@PKG@", pkg)
+        else if (t.id != "xml") out["$src/ui/Views.kt"] = model("vistas", pkg)
+        if (t.id == "xml") out["res/layout/activity_main.xml"] = model("xml.layout", pkg)
+        out["$src/MainActivity.kt"] = when (t.id) { "vazio" -> EMPTY; "lista" -> LIST; "navegacao" -> NAV; else -> null }?.trimStart('\n')?.replace("@PKG@", pkg) ?: model(t.id, pkg)
+        return out
+    }
+
     fun create(parent: File, name: String, pkg: String, template: String): Project {
+        val kind = find(template); val compose = kind.group == Group.COMPOSE
         require(name.isNotBlank()) { "O nome não pode ficar vazio" }
-        require(Regex("[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+").matches(pkg) && pkg.split('.').none { it in Lexer.KEYWORDS || it in JAVA_KW }) { "Pacote inválido. Usa algo como com.exemplo.app" }
+        require(validPackage(pkg)) { "Pacote inválido. Usa algo como com.exemplo.app" }
         val dir = Project.unique(parent, name)
         val p = Project(dir)
         fun t(path: String, s: String) { val f = File(dir, path); f.parentFile!!.mkdirs(); f.writeText(s.trimStart('\n')) }
         fun b(path: String, r: String) { val f = File(dir, path); f.parentFile!!.mkdirs(); f.writeBytes(res(r)) }
         val esc = name.replace("&", "&amp;").replace("<", "&lt;").replace("'", "\\'").replace("\"", "\\\"")
-        val src = "app/src/main/java/" + pkg.replace('.', '/')
         t("settings.gradle.kts", SETTINGS.replace("@NAME@", name.replace(Regex("[^\\w\\- ]"), "").ifBlank { "Projeto" }))
-        t("build.gradle.kts", ROOT); t("gradle.properties", PROPS)
+        t("build.gradle.kts", if (compose) ROOT else plain(ROOT)); t("gradle.properties", PROPS)
         t("gradle/wrapper/gradle-wrapper.properties", WRAPPER)
         b("gradle/wrapper/gradle-wrapper.jar", "wrapper.bin"); b("gradlew", "gradlew"); b("gradlew.bat", "gradlew.bat")
         b("app/debug.keystore", "debug.keystore")
         t(".gitignore", IGNORE)
         t(".github/workflows/forja.yml", WORKFLOW)
-        t("app/build.gradle.kts", APP.replace("@PKG@", pkg)); t("app/proguard-rules.pro", "# Regras do R8 para a versão release\n")
-        t("app/src/main/AndroidManifest.xml", MANIFEST)
-        t("app/src/main/res/values/strings.xml", "<resources>\n    <string name=\"app_name\">$esc</string>\n</resources>\n")
-        t("app/src/main/res/values/themes.xml", "<resources>\n    <style name=\"Theme.App\" parent=\"android:Theme.Material.Light.NoActionBar\" />\n</resources>\n")
+        t("app/build.gradle.kts", (if (compose) APP else plain(APP)).replace("@PKG@", pkg)); t("app/proguard-rules.pro", "# Regras do R8 para a versão release\n")
+        t("app/src/main/AndroidManifest.xml", if (compose) MANIFEST else MANIFEST.replace("            android:exported=\"true\">", KOTLIN_ACTIVITY))
+        t("app/src/main/res/values/strings.xml", "<resources>\n    <string name=\"app_name\">$esc</string>\n" + (if (template == "xml") XML_STRINGS else "") + "</resources>\n")
+        if (compose) t("app/src/main/res/values/themes.xml", "<resources>\n    <style name=\"Theme.App\" parent=\"android:Theme.Material.Light.NoActionBar\" />\n</resources>\n")
+        else for ((d, dark) in listOf("values" to false, "values-night" to true)) {
+            t("app/src/main/res/$d/themes.xml", VIEW_THEME.replace("@PARENT@", if (dark) "android:Theme.Material.NoActionBar" else "android:Theme.Material.Light.NoActionBar").replace("@LIGHT@", "${!dark}"))
+            t("app/src/main/res/$d/colors.xml", if (dark) colors("9FD3C3", "E2C19F", "141613") else colors("2F5D50", "B5651D", "FBF9F4"))
+        }
         t("app/src/main/res/drawable/ic_launcher.xml", ICON)
-        t("$src/ui/theme/Theme.kt", THEME.replace("@PKG@", pkg))
-        t("$src/MainActivity.kt", (when (template) { "lista" -> LIST; "navegacao" -> NAV; else -> EMPTY }).replace("@PKG@", pkg))
+        code(kind, pkg).forEach { (path, s) -> t("app/src/main/$path", s) }
         return p
     }
+
+    /** O mesmo projeto sem Compose: sem o plugin, sem `buildFeatures` e sem dependências. */
+    private fun plain(s: String) = s.lines().filterNot { "plugin.compose" in it }.joinToString("\n").replace(Regex("    buildFeatures \\{.*?\n    \\}\n", RegexOption.DOT_MATCHES_ALL), "").replace(Regex("\ndependencies \\{.*?\n\\}\n", RegexOption.DOT_MATCHES_ALL), "")
+    private fun colors(brand: String, accent: String, background: String) = "<resources>\n    <color name=\"brand\">#$brand</color>\n    <color name=\"accent\">#$accent</color>\n    <color name=\"background\">#$background</color>\n</resources>\n"
+    /** Vistas criadas em código não se guardam sozinhas ao rodar: a atividade mantém-se e elas adaptam-se. */
+    private const val KOTLIN_ACTIVITY = "            android:configChanges=\"orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden\"\n            android:exported=\"true\"\n            android:windowSoftInputMode=\"adjustResize\">"
+    private const val XML_STRINGS = "    <string name=\"title\">Conta e gorjeta</string>\n    <string name=\"bill\">Valor da conta</string>\n    <string name=\"tip\">Gorjeta: %1\$d%%</string>\n    <string name=\"tip_choose\">Escolher a gorjeta</string>\n    <string name=\"total\">Total</string>\n"
+    private const val VIEW_THEME = """
+<resources>
+    <style name="Theme.App" parent="@PARENT@">
+        <item name="android:colorPrimary">@color/brand</item>
+        <item name="android:colorAccent">@color/accent</item>
+        <item name="android:windowBackground">@color/background</item>
+        <item name="android:statusBarColor">@color/background</item>
+        <item name="android:windowLightStatusBar">@LIGHT@</item>
+    </style>
+</resources>
+"""
 
     private val JAVA_KW = setOf("int", "new", "public", "static", "void", "default", "switch", "case", "final", "native", "long", "float", "double", "short", "byte", "char", "boolean", "import", "enum")
 
@@ -366,15 +424,33 @@ import androidx.compose.ui.graphics.Color
 private val Light = lightColorScheme(
     primary = Color(0xFF2F5D50),
     onPrimary = Color(0xFFFFFFFF),
+    primaryContainer = Color(0xFFCDE8DD),
+    onPrimaryContainer = Color(0xFF0B3B2E),
     secondary = Color(0xFF7A5C3E),
+    secondaryContainer = Color(0xFFEFE0CF),
+    onSecondaryContainer = Color(0xFF3A2812),
     background = Color(0xFFFBF9F4),
-    surface = Color(0xFFFBF9F4)
+    surface = Color(0xFFFBF9F4),
+    surfaceVariant = Color(0xFFE7E5DA),
+    onSurfaceVariant = Color(0xFF55574F),
+    surfaceContainer = Color(0xFFF1EFE7),
+    surfaceContainerHighest = Color(0xFFE9E7DE)
 )
 
 private val Dark = darkColorScheme(
     primary = Color(0xFF9FD3C3),
     onPrimary = Color(0xFF07382C),
-    secondary = Color(0xFFE2C19F)
+    primaryContainer = Color(0xFF1F4D40),
+    onPrimaryContainer = Color(0xFFCDE8DD),
+    secondary = Color(0xFFE2C19F),
+    secondaryContainer = Color(0xFF52402C),
+    onSecondaryContainer = Color(0xFFEFE0CF),
+    background = Color(0xFF141613),
+    surface = Color(0xFF141613),
+    surfaceVariant = Color(0xFF3F423B),
+    onSurfaceVariant = Color(0xFFC3C6BC),
+    surfaceContainer = Color(0xFF1E211D),
+    surfaceContainerHighest = Color(0xFF2E312B)
 )
 
 @Composable
@@ -577,7 +653,7 @@ fun TaskRow(task: Task, onToggle: () -> Unit, onDelete: () -> Unit) {
 @Composable
 private fun TaskPreview() {
     AppTheme {
-        TaskScreen(viewModel = TaskViewModel())
+        TaskScreen(viewModel = remember { TaskViewModel() })
     }
 }
 """

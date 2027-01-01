@@ -78,7 +78,7 @@ internal fun ExtraPage(vm: IdeViewModel, t: Tool) {
 @Composable
 private fun NewPage(vm: IdeViewModel) {
     var pick by remember { mutableStateOf<Scaffold.Kind?>(null) }
-    LazyColumn(Modifier.fillMaxSize()) { items(Scaffold.Kind.entries) { k -> Line(k.title, k.about) { pick = k } } }
+    LazyColumn(Modifier.fillMaxSize()) { items(Scaffold.able(vm.allTexts)) { k -> Line(k.title, k.about) { pick = k } } }
     pick?.let { k ->
         var name by remember(k) { mutableStateOf(k.suggestion) }
         var sub by remember(k) { mutableStateOf("") }

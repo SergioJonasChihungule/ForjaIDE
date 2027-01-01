@@ -1,0 +1,76 @@
+package @PKG@
+
+import @PKG@.ui.dp
+import @PKG@.ui.setScreen
+import android.app.Activity
+import android.os.Bundle
+import android.text.InputType
+import android.util.Patterns
+import android.widget.Button
+import android.widget.CheckBox
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+
+class MainActivity : Activity() {
+    private lateinit var column: LinearLayout
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        column = LinearLayout(this)
+        column.orientation = LinearLayout.VERTICAL
+        column.setPadding(dp(24), dp(24), dp(24), dp(24))
+
+        val title = TextView(this)
+        title.text = "Criar conta"
+        title.textSize = 28f
+        title.setPadding(0, 0, 0, dp(16))
+        column.addView(title)
+
+        val name = field("Nome", InputType.TYPE_TEXT_VARIATION_PERSON_NAME or InputType.TYPE_TEXT_FLAG_CAP_WORDS)
+        val email = field("Email", InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS)
+        val password = field("Palavra-passe", InputType.TYPE_TEXT_VARIATION_PASSWORD)
+
+        val terms = CheckBox(this)
+        terms.text = "Aceito as condições"
+        column.addView(terms)
+
+        val button = Button(this)
+        button.text = "Criar conta"
+        button.isEnabled = false
+        terms.setOnCheckedChangeListener { _, checked -> button.isEnabled = checked }
+        column.addView(button)
+
+        val result = TextView(this)
+        result.textSize = 16f
+        result.setPadding(0, dp(16), 0, 0)
+        column.addView(result)
+
+        button.setOnClickListener {
+            // Cada campo mostra o seu erro; a conta só se cria com os três certos
+            val nameOk = check(name, "Escreve o teu nome") { it.isNotBlank() }
+            val emailOk = check(email, "Escreve um email válido") { Patterns.EMAIL_ADDRESS.matcher(it).matches() }
+            val passwordOk = check(password, "Precisa de 8 caracteres ou mais") { it.length >= 8 }
+            result.text = if (nameOk && emailOk && passwordOk) "Conta criada para ${name.text}" else ""
+        }
+
+        val scroll = ScrollView(this)
+        scroll.addView(column)
+        setScreen(scroll)
+    }
+
+    private fun field(label: String, type: Int): EditText {
+        val field = EditText(this)
+        field.hint = label
+        field.inputType = InputType.TYPE_CLASS_TEXT or type
+        column.addView(field)
+        return field
+    }
+
+    private fun check(field: EditText, message: String, rule: (String) -> Boolean): Boolean {
+        val valid = rule(field.text.toString().trim())
+        field.error = if (valid) null else message
+        return valid
+    }
+}

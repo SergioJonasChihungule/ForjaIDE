@@ -23,7 +23,7 @@ Um assistente pede o acesso a todos os ficheiros (opcional) e descarrega as ferr
 | Refactoring | Mudar nomes no projeto, extrair variável, envolver com, organizar imports, alargar a seleção |
 | Navegação | Ir para a definição, procurar utilizações, tipo e assinatura, estrutura, pesquisa com regex |
 | Pré-visualização | Interativa e com estado, vários `@Preview`, tema escuro, rotação, quatro tamanhos de ecrã, escala de texto, inspeção de elementos com salto para o código |
-| Projeto | Três modelos, importar e exportar ZIP, histórico local de cada ficheiro com comparação |
+| Projeto | Galeria com 15 ecrãs, 9 em Compose e 6 em Kotlin puro (sem Compose nem bibliotecas), que se experimentam antes de criar, importar e exportar ZIP, histórico local de cada ficheiro com comparação |
 | Compilação | No próprio telemóvel, sem Internet, com saída em direto, tarefas reaproveitadas quando nada mudou, erros clicáveis, instalação e abertura automática. GitHub Actions como alternativa |
 | Ferramentas | Procurar em todo o lado, substituir no projeto, inspeção de código, TODO, marcadores, recursos, ícones vetoriais e ícone da app, seletor de cor com contraste, extrair texto para recurso, estrutura do projeto e permissões, analisador de APK |
 | Criar | "+" em cada pasta: propõe os ficheiros e pastas que fazem sentido ali, com nome e estrutura prontos. 23 modelos Kotlin, recursos Android, JSON para data classes com leitura, tema Material 3 claro e escuro a partir de uma cor |

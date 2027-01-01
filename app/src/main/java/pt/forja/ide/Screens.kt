@@ -63,7 +63,6 @@ import pt.forja.core.Fix
 import pt.forja.core.Problem
 import pt.forja.core.Project
 import pt.forja.core.Severity
-import pt.forja.core.Templates
 import java.text.DateFormat
 import java.util.Date
 
@@ -103,10 +102,11 @@ fun Root(vm: IdeViewModel) {
 
 @Composable
 private fun ProjectsScreen(vm: IdeViewModel) {
-    var creating by remember { mutableStateOf(false) }
+    var creating by rememberSaveable { mutableStateOf(false) }
     var settings by remember { mutableStateOf(false) }
     var terminal by remember { mutableStateOf(false) }
     if (terminal) { BackHandler { terminal = false }; TerminalScreen(vm) { terminal = false }; return }
+    if (creating) { NewProjectScreen({ creating = false }) { n, k, t -> creating = false; vm.createProject(n, k, t) }; return }
     var deleting by remember { mutableStateOf<Project?>(null) }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u: Uri? -> if (u != null) vm.importProject(u) }
     Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
@@ -131,7 +131,6 @@ private fun ProjectsScreen(vm: IdeViewModel) {
             }
         }
     }
-    if (creating) NewProjectDialog({ creating = false }) { n, k, t -> creating = false; vm.createProject(n, k, t) }
     if (settings) SettingsDialog(vm) { settings = false }
     deleting?.let { p ->
         AlertDialog(
@@ -139,30 +138,6 @@ private fun ProjectsScreen(vm: IdeViewModel) {
             confirmButton = { TextButton(onClick = { deleting = null; vm.deleteProject(p) }) { Text("Apagar projeto") } }, dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancelar") } }
         )
     }
-}
-
-@Composable
-private fun NewProjectDialog(onClose: () -> Unit, onCreate: (String, String, String) -> Unit) {
-    var name by remember { mutableStateOf("Minha app") }
-    var pkg by remember { mutableStateOf("com.exemplo.minhaapp") }
-    var edited by remember { mutableStateOf(false) }
-    var template by remember { mutableStateOf(Templates.ALL[0].id) }
-    AlertDialog(
-        onDismissRequest = onClose, title = { Text("Novo projeto") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedTextField(value = name, onValueChange = { name = it; if (!edited) pkg = "com.exemplo." + (java.text.Normalizer.normalize(it, java.text.Normalizer.Form.NFD).lowercase().filter { c -> c in 'a'..'z' || c in '0'..'9' }.trimStart { c -> c.isDigit() }.ifEmpty { "app" }) }, label = { Text("Nome") }, singleLine = true)
-                OutlinedTextField(value = pkg, onValueChange = { pkg = it; edited = true }, label = { Text("Pacote") }, singleLine = true)
-                Templates.ALL.forEach { t ->
-                    Row(Modifier.fillMaxWidth().clickable { template = t.id }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        RadioButton(selected = template == t.id, onClick = { template = t.id })
-                        Column { Text(t.title); Text(t.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                    }
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = { onCreate(name.trim(), pkg.trim(), template) }, enabled = name.isNotBlank()) { Text("Criar") } }, dismissButton = { TextButton(onClick = onClose) { Text("Cancelar") } }
-    )
 }
 
 @Composable

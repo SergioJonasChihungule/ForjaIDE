@@ -1,0 +1,144 @@
+package @PKG@
+
+import @PKG@.ui.theme.AppTheme
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewmodel.compose.viewModel
+
+data class Message(val id: Int, val text: String, val mine: Boolean)
+
+class ChatViewModel : ViewModel() {
+    private var nextId = 4
+    val messages = mutableStateListOf(
+        Message(1, "Olá! Já viste a app nova?", mine = false),
+        Message(2, "Estou a fazê-la agora mesmo", mine = true),
+        Message(3, "No telemóvel? A sério?", mine = false)
+    )
+
+    fun send(text: String) {
+        if (text.isBlank()) return
+        messages.add(Message(nextId++, text.trim(), mine = true))
+        // Resposta automática: troca por mensagens reais
+        messages.add(Message(nextId++, "Recebido!", mine = false))
+    }
+}
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent {
+            AppTheme {
+                ChatScreen()
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ChatScreen(viewModel: ChatViewModel = viewModel()) {
+    var text by rememberSaveable { mutableStateOf("") }
+    Scaffold(
+        topBar = { TopAppBar(title = { Text("Ana") }) }
+    ) { padding ->
+        Column(
+            Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .consumeWindowInsets(padding)
+                .imePadding()
+        ) {
+            // Ao contrário, a lista fica sempre encostada à última mensagem
+            LazyColumn(
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                contentPadding = PaddingValues(16.dp),
+                reverseLayout = true,
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items(viewModel.messages.reversed(), key = { it.id }) { message ->
+                    Bubble(message)
+                }
+            }
+            Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { text = it },
+                    modifier = Modifier.weight(1f),
+                    placeholder = { Text("Mensagem") },
+                    shape = RoundedCornerShape(24.dp)
+                )
+                IconButton(onClick = {
+                    viewModel.send(text)
+                    text = ""
+                }) {
+                    Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Enviar", tint = MaterialTheme.colorScheme.primary)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun Bubble(message: Message) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = if (message.mine) Arrangement.End else Arrangement.Start
+    ) {
+        Surface(
+            modifier = Modifier.widthIn(max = 280.dp),
+            shape = RoundedCornerShape(18.dp),
+            color = if (message.mine) colors.primary else colors.secondaryContainer,
+            contentColor = if (message.mine) colors.onPrimary else colors.onSecondaryContainer
+        ) {
+            Text(message.text, Modifier.padding(horizontal = 14.dp, vertical = 10.dp))
+        }
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun ChatPreview() {
+    AppTheme {
+        ChatScreen(viewModel = remember { ChatViewModel() })
+    }
+}

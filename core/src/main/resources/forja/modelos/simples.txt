@@ -1,0 +1,55 @@
+package @PKG@
+
+import @PKG@.ui.dp
+import @PKG@.ui.setScreen
+import android.app.Activity
+import android.os.Bundle
+import android.view.Gravity
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.TextView
+
+class MainActivity : Activity() {
+    private var count = 0
+    private lateinit var label: TextView
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        count = savedInstanceState?.getInt("count") ?: 0
+
+        val title = TextView(this)
+        title.text = "Olá, Kotlin!"
+        title.textSize = 28f
+
+        label = TextView(this)
+        label.textSize = 16f
+        label.setPadding(0, dp(16), 0, dp(16))
+
+        val button = Button(this)
+        button.text = "Tocar"
+        button.setOnClickListener {
+            count++
+            update()
+        }
+
+        val column = LinearLayout(this)
+        column.orientation = LinearLayout.VERTICAL
+        column.gravity = Gravity.CENTER
+        column.addView(title, WRAP_CONTENT, WRAP_CONTENT)
+        column.addView(label, WRAP_CONTENT, WRAP_CONTENT)
+        column.addView(button, WRAP_CONTENT, WRAP_CONTENT)
+        setScreen(column)
+        update()
+    }
+
+    private fun update() {
+        label.text = "Tocaste $count vezes"
+    }
+
+    /** Guarda a contagem se o Android fechar a app em segundo plano. */
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putInt("count", count)
+    }
+}

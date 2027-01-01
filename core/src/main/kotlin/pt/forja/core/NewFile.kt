@@ -71,7 +71,7 @@ object NewFile {
     fun place(files: Map<String, String>, tree: List<String>, folder: String): Place {
         if (isTest(folder)) return Place(listOf(TEST), listOf(Scaffold.Kind.CLASS, Scaffold.Kind.OBJECT).map { option(it) } + FREE)
         if (isCode(folder)) {
-            val able = Scaffold.Kind.entries.filter { it != Scaffold.Kind.NAVIGATION || Scaffold.hasNavigation(files) }
+            val able = Scaffold.able(files)
             var best = (role(files, folder) ?: MAIN_KINDS).filter { it in able }
             // com o ecrã já feito, o que falta nesta pasta é o ViewModel dele
             if (Scaffold.Kind.SCREEN in best && orphanScreen(tree, folder) != null) best = listOf(Scaffold.Kind.VIEWMODEL) + (best - Scaffold.Kind.VIEWMODEL)
@@ -219,10 +219,10 @@ object NewFile {
     private fun kotlin(files: Map<String, String>, dir: String, base: String): Scaffold.Made? {
         if (!isCode(dir) || !Regex("[A-Z][A-Za-z0-9]*").matches(base)) return null
         if (isTest(dir) && base.endsWith("Test") && base != "Test") return test(files, dir, base.removeSuffix("Test"))
-        val role = role(files, dir).orEmpty()
-        val by = Scaffold.Kind.entries.filter { it.suffix.isNotEmpty() && base.endsWith(it.suffix) && base != it.suffix }
+        val role = role(files, dir).orEmpty().filter { it in Scaffold.able(files) }
+        val by = Scaffold.able(files).filter { it.suffix.isNotEmpty() && base.endsWith(it.suffix) && base != it.suffix }
             // um ApiService é quase sempre uma interface de rede, não um Service do Android
-            .firstOrNull { (it != Scaffold.Kind.SERVICE || it in role) && (it != Scaffold.Kind.NAVIGATION || Scaffold.hasNavigation(files)) }
+            .firstOrNull { it != Scaffold.Kind.SERVICE || it in role }
         val kind = by ?: role.firstOrNull { it.suffix.isEmpty() && (it == Scaffold.Kind.COMPONENT || it == Scaffold.Kind.DATA) } ?: if (base.endsWith("Service")) Scaffold.Kind.INTERFACE else Scaffold.Kind.CLASS
         return Scaffold.makeIn(files, kind, base.removeSuffix(kind.suffix), dir)
     }

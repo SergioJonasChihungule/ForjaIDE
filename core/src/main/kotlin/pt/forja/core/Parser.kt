@@ -599,7 +599,8 @@ class Parser(private val src: String, private val path: String = "", private val
                     val a = if (isT(";") ) Block(emptyList()).at(s.start) else body()
                     val mark = p
                     eat(";")
-                    if (eat("else")) return If(c, a, body()).at(s.start)
+                    // num when, o `else ->` da linha seguinte é outro caso e não a alternativa deste if
+                    if (isT("else") && at(1).text != "->" && eat("else")) return If(c, a, body()).at(s.start)
                     p = mark
                     return If(c, a, null).at(s.start)
                 }

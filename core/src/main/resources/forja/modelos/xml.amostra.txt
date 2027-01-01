@@ -1,0 +1,15 @@
+package @PKG@
+
+@Preview
+@Composable
+fun Sample() {
+    Column(Modifier.fillMaxSize().background(Color(0xFFFBF9F4)).padding(24.dp)) {
+        Text("Conta e gorjeta", fontSize = 28.sp)
+        Text("24,00", Modifier.padding(top = 32.dp), fontSize = 24.sp)
+        HorizontalDivider(Modifier.padding(top = 8.dp), color = Color.Gray)
+        Text("Gorjeta: 10%", Modifier.padding(top = 24.dp), fontSize = 16.sp)
+        Slider(value = 0.33f, onValueChange = { })
+        Text("Total", Modifier.padding(top = 24.dp))
+        Text("26,40 €", color = Color(0xFF2F5D50), fontSize = 48.sp)
+    }
+}

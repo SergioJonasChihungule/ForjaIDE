@@ -1,0 +1,20 @@
+package @PKG@
+
+@Preview
+@Composable
+fun Sample() {
+    Column(Modifier.fillMaxSize().background(Color(0xFFFBF9F4))) {
+        Text("Notas", Modifier.padding(16.dp), fontSize = 28.sp)
+        Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Escreve uma nota", color = Color.Gray, fontSize = 18.sp)
+                HorizontalDivider(Modifier.padding(top = 8.dp, end = 12.dp), color = Color.Gray)
+            }
+            Text("GUARDAR", Modifier.background(Color(0xFFD6D7D7), RoundedCornerShape(2.dp)).padding(horizontal = 16.dp, vertical = 12.dp), fontSize = 14.sp)
+        }
+        listOf("Comprar pilhas", "Ideia: app de receitas", "Ligar à Ana às 18h").forEach { note ->
+            Text(note, Modifier.padding(16.dp), fontSize = 16.sp)
+            HorizontalDivider()
+        }
+    }
+}

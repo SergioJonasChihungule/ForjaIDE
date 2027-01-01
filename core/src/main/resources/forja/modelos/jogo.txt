@@ -1,0 +1,122 @@
+package @PKG@
+
+import @PKG@.ui.dp
+import @PKG@.ui.setScreen
+import android.app.Activity
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.os.Bundle
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.widget.LinearLayout
+import android.widget.TextView
+import kotlin.math.abs
+
+class MainActivity : Activity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val label = TextView(this)
+        label.textSize = 20f
+        label.gravity = Gravity.CENTER
+        label.setPadding(dp(16), dp(16), dp(16), dp(16))
+        label.text = "Toca para começar"
+
+        val game = GameView(this) { label.text = it }
+        val column = LinearLayout(this)
+        column.orientation = LinearLayout.VERTICAL
+        column.addView(label)
+        column.addView(game, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+        setScreen(column)
+    }
+}
+
+/** Uma vista desenhada à mão: segue o dedo com a raquete e não deixes cair a bola. */
+class GameView(context: Context, private val onMessage: (String) -> Unit) : View(context) {
+    private val ball = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = context.getColor(R.color.accent) }
+    private val paddle = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = context.getColor(R.color.brand) }
+    private val radius = context.dp(12).toFloat()
+    private val paddleWidth = context.dp(96).toFloat()
+    private val paddleHeight = context.dp(14).toFloat()
+    private var ballX = 0f
+    private var ballY = 0f
+    private var speedX = 0f
+    private var speedY = 0f
+    private var finger = 0f
+    private var points = 0
+    private var playing = false
+    private var last = 0L
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        finger = w / 2f
+        if (!playing) center()
+    }
+
+    private fun center() {
+        ballX = width / 2f
+        ballY = height / 3f
+    }
+
+    private fun start() {
+        center()
+        points = 0
+        speedX = context.dp(160).toFloat()
+        speedY = context.dp(260).toFloat()
+        last = System.nanoTime()
+        playing = true
+        onMessage("Pontos: 0")
+        invalidate()
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        finger = event.x
+        if (event.action == MotionEvent.ACTION_DOWN && !playing) start()
+        if (event.action == MotionEvent.ACTION_UP) performClick()
+        return true
+    }
+
+    override fun performClick(): Boolean {
+        super.performClick()
+        return true
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        if (playing) move()
+        val top = height - paddleHeight * 4
+        canvas.drawCircle(ballX, ballY, radius, ball)
+        canvas.drawRoundRect(finger - paddleWidth / 2, top, finger + paddleWidth / 2, top + paddleHeight, radius, radius, paddle)
+        // Pede já o fotograma seguinte: é isto que faz a animação
+        if (playing) postInvalidateOnAnimation()
+    }
+
+    private fun move() {
+        // O tempo real entre fotogramas mantém a mesma velocidade em todos os telemóveis
+        val now = System.nanoTime()
+        val seconds = ((now - last) / 1_000_000_000f).coerceAtMost(0.05f)
+        last = now
+        ballX += speedX * seconds
+        ballY += speedY * seconds
+        if (ballX < radius) speedX = abs(speedX)
+        if (ballX > width - radius) speedX = -abs(speedX)
+        if (ballY < radius) speedY = abs(speedY)
+
+        val top = height - paddleHeight * 4
+        val hit = speedY > 0 && ballY + radius >= top && ballY < top + paddleHeight && abs(ballX - finger) <= paddleWidth / 2 + radius
+        if (hit) {
+            points++
+            speedY = -abs(speedY) * 1.05f
+            // Bater na ponta da raquete desvia mais a bola
+            speedX += (ballX - finger) * 3
+            onMessage("Pontos: $points")
+        }
+        if (ballY > height + radius) {
+            playing = false
+            center()
+            onMessage("Fizeste $points. Toca para jogar outra vez")
+        }
+    }
+}

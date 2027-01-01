@@ -92,7 +92,7 @@ object Scaffold {
             Kind.SHAPES -> kt("${name}Shapes", SHAPES)
             Kind.ACTIVITY, Kind.SERVICE, Kind.RECEIVER -> {
                 val tag = when (kind) { Kind.ACTIVITY -> "activity"; Kind.SERVICE -> "service"; else -> "receiver" }
-                kt(name + kind.suffix, when (kind) { Kind.ACTIVITY -> ACTIVITY; Kind.SERVICE -> SERVICE; else -> RECEIVER })
+                kt(name + kind.suffix, when (kind) { Kind.ACTIVITY -> if (usesCompose(files)) ACTIVITY else PLAIN_ACTIVITY; Kind.SERVICE -> SERVICE; else -> RECEIVER })
                 val path = if ("src/main/" in dir) dir.substringBefore("src/main/") + "src/main/AndroidManifest.xml" else AppConfig.MANIFEST
                 val m = requireNotNull(files[path]) { "Falta $path" }
                 val end = m.lastIndexOf("</application>")
@@ -105,10 +105,16 @@ object Scaffold {
         return Made(out, out.keys.last { it.endsWith(".kt") })
     }
 
+    /** Um projeto de Kotlin puro não tem as bibliotecas que estes modelos usam. Sem o ficheiro do Gradle não se sabe, e propõe-se tudo. */
+    private val NEEDS_COMPOSE = setOf(Kind.SCREEN, Kind.SCREEN_VM, Kind.LIST, Kind.FORM, Kind.COMPONENT, Kind.DIALOG, Kind.VIEWMODEL, Kind.RESULT, Kind.REPOSITORY, Kind.NAVIGATION, Kind.COLORS, Kind.TYPOGRAPHY, Kind.SHAPES)
+    fun usesCompose(files: Map<String, String>) = files[AppConfig.GRADLE]?.let { Regex("(?m)^(?!\\s*//).*(plugin\\.compose|androidx\\.compose|compose\\s*=\\s*true)").containsMatchIn(it) } != false
+    /** Os tipos que se podem criar neste projeto e ficam a compilar. */
+    fun able(files: Map<String, String>): List<Kind> { val c = usesCompose(files); return Kind.entries.filter { (c || it !in NEEDS_COMPOSE) && (it != Kind.NAVIGATION || hasNavigation(files)) } }
+
     fun hasNavigation(files: Map<String, String>) = files[AppConfig.GRADLE]?.contains("navigation-compose") == true
 
     private val KNOWN: Map<String, String> = (
-        "android.os.Bundle android.os.IBinder android.app.Service android.util.Log android.content.BroadcastReceiver android.content.Context android.content.Intent androidx.activity.ComponentActivity androidx.activity.compose.setContent androidx.activity.enableEdgeToEdge androidx.lifecycle.ViewModel androidx.lifecycle.viewModelScope androidx.lifecycle.viewmodel.compose.viewModel " +
+        "android.os.Bundle android.os.IBinder android.app.Activity android.widget.TextView android.app.Service android.util.Log android.content.BroadcastReceiver android.content.Context android.content.Intent androidx.activity.ComponentActivity androidx.activity.compose.setContent androidx.activity.enableEdgeToEdge androidx.lifecycle.ViewModel androidx.lifecycle.viewModelScope androidx.lifecycle.viewmodel.compose.viewModel " +
             "kotlinx.coroutines.flow.Flow kotlinx.coroutines.flow.MutableStateFlow kotlinx.coroutines.flow.StateFlow kotlinx.coroutines.flow.asStateFlow kotlinx.coroutines.flow.update kotlinx.coroutines.launch " +
             "Arrangement Box Column Row Spacer PaddingValues fillMaxSize fillMaxWidth padding".split(' ').joinToString(" ") { if ('.' in it) it else "androidx.compose.foundation.layout.$it" } +
             " androidx.compose.foundation.lazy.LazyColumn androidx.compose.foundation.lazy.items androidx.compose.foundation.text.KeyboardOptions androidx.compose.ui.text.input.KeyboardType androidx.compose.material.icons.Icons androidx.compose.material.icons.filled.Search " +
@@ -474,6 +480,27 @@ $PREVIEW                @N@Dialog(onConfirm = {}, onDismiss = {})
                         }
                     }
                 }
+            }
+
+            companion object {
+                private const val EXTRA_ID = "id"
+
+                /** Abre com context.startActivity(@N@Activity.intent(context, "1")). */
+                fun intent(context: Context, id: String): Intent = Intent(context, @N@Activity::class.java).putExtra(EXTRA_ID, id)
+            }
+        }
+    """
+    private const val PLAIN_ACTIVITY = """
+        class @N@Activity : Activity() {
+            override fun onCreate(savedInstanceState: Bundle?) {
+                super.onCreate(savedInstanceState)
+                val id = intent.getStringExtra(EXTRA_ID).orEmpty()
+                val label = TextView(this)
+                label.text = "@TITLE@ $D{id}"
+                label.textSize = 20f
+                // Para não ficar por baixo da barra de estado
+                label.fitsSystemWindows = true
+                setContentView(label)
             }
 
             companion object {

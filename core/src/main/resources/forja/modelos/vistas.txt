@@ -1,0 +1,17 @@
+package @PKG@.ui
+
+import android.app.Activity
+import android.content.Context
+import android.view.View
+import android.widget.FrameLayout
+
+/** As vistas medem-se em píxeis: converte dp para o ecrã deste telemóvel. */
+fun Context.dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+/** Mostra [content] sem ficar por baixo das barras do sistema nem do teclado. */
+fun Activity.setScreen(content: View) {
+    val root = FrameLayout(this)
+    root.fitsSystemWindows = true
+    root.addView(content)
+    setContentView(root)
+}

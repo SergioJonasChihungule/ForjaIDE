@@ -1,0 +1,113 @@
+package @PKG@
+
+import @PKG@.ui.dp
+import @PKG@.ui.setScreen
+import android.app.Activity
+import android.os.Bundle
+import android.view.Gravity
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.TextView
+import java.math.BigDecimal
+import java.math.MathContext
+
+/** As contas, sem nada de Android: dá para testar à parte. */
+class Calculator {
+    private var first = BigDecimal.ZERO
+    private var operation = ""
+    private var fresh = true
+    var display = "0"
+
+    fun press(key: String) {
+        when (key) {
+            "C" -> reset()
+            "⌫" -> display = if (fresh || display.length == 1) "0" else display.dropLast(1)
+            "+", "−", "×", "÷" -> choose(key)
+            "=" -> {
+                solve()
+                operation = ""
+            }
+            "," -> if (fresh) start("0,") else if ("," !in display) display += ","
+            else -> if (fresh || display == "0") start(key) else if (display.length < 12) display += key
+        }
+    }
+
+    private fun start(text: String) {
+        display = text
+        fresh = false
+    }
+
+    private fun reset() {
+        first = BigDecimal.ZERO
+        operation = ""
+        start("0")
+    }
+
+    private fun choose(key: String) {
+        // 2 + 3 + … mostra logo o resultado da primeira conta
+        if (!fresh) solve()
+        operation = key
+        first = number()
+        fresh = true
+    }
+
+    private fun solve() {
+        val second = number()
+        if (operation == "÷" && second.signum() == 0) {
+            reset()
+            display = "Erro"
+            fresh = true
+            return
+        }
+        val result = when (operation) {
+            "+" -> first + second
+            "−" -> first - second
+            "×" -> first.multiply(second, MathContext.DECIMAL32)
+            "÷" -> first.divide(second, MathContext.DECIMAL32)
+            else -> second
+        }
+        display = if (result.signum() == 0) "0" else result.stripTrailingZeros().toPlainString().replace('.', ',')
+        fresh = true
+    }
+
+    private fun number(): BigDecimal = display.trimEnd(',').replace(',', '.').toBigDecimalOrNull() ?: BigDecimal.ZERO
+}
+
+class MainActivity : Activity() {
+    private val calculator = Calculator()
+    private val rows = listOf("C ⌫ ÷", "7 8 9 ×", "4 5 6 −", "1 2 3 +", "0 , =")
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val display = TextView(this)
+        display.text = calculator.display
+        display.textSize = 48f
+        display.maxLines = 2
+        display.gravity = Gravity.END or Gravity.BOTTOM
+        display.setPadding(dp(20), dp(20), dp(20), dp(20))
+
+        val column = LinearLayout(this)
+        column.orientation = LinearLayout.VERTICAL
+        column.setPadding(dp(8), dp(8), dp(8), dp(8))
+        column.addView(display, LinearLayout.LayoutParams(MATCH_PARENT, 0, 2f))
+        for (keys in rows) {
+            val row = LinearLayout(this)
+            for (key in keys.split(" ")) {
+                val button = Button(this)
+                button.text = key
+                button.textSize = 24f
+                if (key == "=") button.setTextColor(getColor(R.color.brand))
+                button.setOnClickListener {
+                    calculator.press(key)
+                    display.text = calculator.display
+                }
+                // O C e o zero ocupam duas colunas
+                val width = if (key == "C" || key == "0") 2f else 1f
+                row.addView(button, LinearLayout.LayoutParams(0, MATCH_PARENT, width))
+            }
+            column.addView(row, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+        }
+        setScreen(column)
+    }
+}

@@ -1,0 +1,19 @@
+package @PKG@
+
+@Preview
+@Composable
+fun Sample() {
+    Column(Modifier.fillMaxSize().background(Color(0xFFFBF9F4)), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text("Pontos: 7", Modifier.padding(16.dp), fontSize = 20.sp)
+        Canvas(Modifier.fillMaxWidth().weight(1f)) {
+            val unit = size.width / 360
+            drawCircle(Color(0xFFB5651D), radius = 12 * unit, center = Offset(size.width * 0.62f, size.height * 0.45f))
+            drawRoundRect(
+                color = Color(0xFF2F5D50),
+                topLeft = Offset(size.width * 0.4f, size.height - 56 * unit),
+                size = Size(96 * unit, 14 * unit),
+                cornerRadius = CornerRadius(7 * unit, 7 * unit)
+            )
+        }
+    }
+}

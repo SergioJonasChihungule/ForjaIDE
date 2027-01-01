@@ -86,11 +86,13 @@ class OfflineTest {
         type("cd /system; pwd"); see(By.text("/system")); see(By.text("CTRL+C")); shot("5-terminal")
     }
 
+    private fun create(template: String = "Atividade Compose vazia") { tap(By.text("Novo projeto")); tap(By.text(template)); tap(By.text("Criar projeto")) }
+
     /** Percorre a interface: criar projeto, pré-visualizar, compilar e chegar ao instalador. */
     @Test fun d_interfaceCompleta() {
         start()
         d.executeShellCommand("appops set pt.forja.ide REQUEST_INSTALL_PACKAGES allow")
-        tap(By.text("Novo projeto")); tap(By.text("Criar"))
+        create()
         see(By.textContains("MainActivity.kt"))
         assertTrue("O projeto devia ficar na memória partilhada", File("/sdcard/ForjaProjetos/Minha app/app/build.gradle.kts").exists())
         tap(By.desc("Vista")); tap(By.text("Dividir")); see(By.text("Tocaste 0 vezes")); tap(By.text("Tocar")); see(By.text("Tocaste 1 vezes")); shot("6-dividir")
@@ -240,7 +242,7 @@ class OfflineTest {
     /** Usa as ferramentas num projeto novo e confirma que o que elas escrevem compila. */
     @Test fun h_ferramentas() {
         start()
-        tap(By.text("Novo projeto")); tap(By.text("Criar")); see(By.textContains("MainActivity.kt"))
+        create(); see(By.textContains("MainActivity.kt"))
         val name = ide { it.vm.project!!.name }
         assertEquals("Minha app 2", name)
         tap(By.desc("Procurar em todo o lado")); see(By.clazz("android.widget.EditText")); Thread.sleep(800)
@@ -284,7 +286,7 @@ class OfflineTest {
     /** Tudo o que as ferramentas de criar escrevem tem de compilar, e o APK assinado tem de sair sem modo de testes. */
     @Test fun i_criarEPublicar() {
         start()
-        tap(By.text("Novo projeto")); tap(By.text("Criar")); see(By.textContains("MainActivity.kt"))
+        create(); see(By.textContains("MainActivity.kt"))
         ide { it.vm.studio.show(Tool.NEW) }; tap(By.text("Ecrã com ViewModel")); see(By.textContains("Subpacote")); shot("10-novo"); ide { it.vm.studio.hide() }
         for (k in pt.forja.core.Scaffold.Kind.entries) {
             val n = "Novo" + k.name.lowercase().filter { it.isLetter() }.replaceFirstChar { it.uppercase() }
@@ -320,7 +322,7 @@ class OfflineTest {
     /** O "+" de cada pasta: cria uma pasta e um ficheiro com os toques, e prova que todos os recursos propostos compilam. */
     @Test fun j_criarNaPasta() {
         start()
-        tap(By.text("Novo projeto")); tap(By.text("Criar")); see(By.textContains("MainActivity.kt"))
+        create(); see(By.textContains("MainActivity.kt"))
         val src = "app/src/main/java/com/exemplo/minhaapp"; val res = "app/src/main/res"
         tap(By.desc("Ficheiros")); see(By.desc("Criar em minhaapp")); Thread.sleep(800); shot("11-arvore"); tap(By.desc("Criar em minhaapp"))
         see(By.text("Ficheiro")); see(By.text("Mais usados aqui")); Thread.sleep(500); shot("11-perguntar"); tap(By.text("Pasta"))
@@ -337,6 +339,24 @@ class OfflineTest {
         }
         val p = ide { it.vm.saveAll(); it.vm.project!! }
         val r = OfflineBuilder(ctx).build(p.root, File(ctx.cacheDir, "criar.apk"), { _, _ -> }); assertTrue(r.log, r.success)
+    }
+
+    /** A galeria: experimenta-se o ecrã antes de criar, e um projeto de Kotlin puro não propõe nada do Compose. */
+    @Test fun k_galeriaDeModelos() {
+        start()
+        tap(By.text("Novo projeto")); see(By.text("Loja com carrinho")); Thread.sleep(2500); shot("12-compose")
+        tap(By.text("Atividade Compose vazia")); see(By.text("Tocaste 0 vezes")); tap(By.text("Tocar")); see(By.text("Tocaste 1 vezes")); shot("12-experimentar")
+        d.pressBack(); see(By.text("Loja com carrinho")); tap(By.text("Kotlin puro")); see(By.text("Bloco de notas")); Thread.sleep(2500); shot("12-kotlin")
+        assertTrue("O Compose não pode aparecer aqui", !d.hasObject(By.text("Loja com carrinho")))
+        tap(By.text("Ecrã com XML")); see(By.text("Criar projeto")); Thread.sleep(1000); shot("12-xml"); tap(By.text("Criar projeto")); see(By.textContains("MainActivity.kt"))
+        until("abrir o projeto") { vm -> vm.tree.any { it.endsWith("layout/activity_main.xml") } }
+        ide { it.vm.mode = Mode.DESIGN }; see(By.textContains("Kotlin puro, sem Compose")); ide { it.vm.mode = Mode.CODE }
+        await("a análise não arrancou") { it.analyzer.state == AnalysisState.READY }; Thread.sleep(3000)
+        assertEquals(emptyList<String>(), ide { a -> a.vm.current!!.problems.map { "${it.line}: ${it.message}" } })
+        ide { it.vm.studio.show(Tool.NEW) }; see(By.text("Activity")); assertTrue("Sem Compose não se propõe um ecrã", !d.hasObject(By.text("Ecrã com ViewModel"))); ide { it.vm.studio.hide() }
+        ide { it.vm.studio.extras.scaffold(pt.forja.core.Scaffold.Kind.ACTIVITY, "Detalhe", "") }; until("criar a Activity") { vm -> vm.tree.any { it.endsWith("DetalheActivity.kt") } }
+        val p = ide { it.vm.saveAll(); it.vm.project!! }
+        val r = OfflineBuilder(ctx).build(p.root, File(ctx.cacheDir, "puro.apk"), { _, _ -> }); assertTrue(r.log, r.success)
     }
 
     private fun type(text: String) { inst.sendStringSync(text); Thread.sleep(300) }

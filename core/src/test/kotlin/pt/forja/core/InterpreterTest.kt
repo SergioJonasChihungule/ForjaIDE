@@ -104,6 +104,10 @@ class InterpreterTest {
         try { interp("fun r(n: Int): Int = r(n + 1)\n@Composable fun T() { Text(\"\${r(1)}\") }").compose("T"); fail() } catch (x: InterpError) { assertTrue(x.message!!.contains("Recurs")) }
     }
 
+    @Test fun elseDoWhenDepoisDeUmIf() {
+        assertEquals(listOf("3"), interp("fun f(k: String): Int {\n    var r = 0\n    when (k) {\n        \"a\" -> if (r > 0) r = 1 else if (r < 0) r = 2\n        else -> r = 3\n    }\n    return r\n}\n@Composable fun T() { Text(\"${'$'}{f(\"b\")}\") }").compose("T").texts())
+    }
+
     @Test fun descobrePreviews() {
         val p = interp("@Preview(name = \"Escuro\", showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)\n@Preview(widthDp = 200)\n@Composable fun P() { Text(\"\") }").previews()
         assertEquals(listOf("Escuro", "P"), p.map { it.title }); assertEquals(true, p[0].dark); assertEquals(200, p[1].widthDp)
@@ -126,7 +130,11 @@ class InterpreterTest {
             val p = Templates.create(dir, "Ação & ${t.id}", "com.exemplo.app", t.id)
             val ix = ProjectIndex(); val fs = p.texts(); ix.update(fs)
             fs.forEach { (f, s) -> assertEquals("$f: " + ix.problems(f, s).joinToString { "${it.line} ${it.message}" }, 0, ix.problems(f, s).size) }
+            // a galeria desenha isto antes de haver projeto; sem Compose é uma amostra
+            val g = ProjectIndex().also { it.update(Templates.sample(t)) }.files()
+            val s = Interpreter(g, PreviewConfig()); assertTrue(t.id, s.compose(s.previews().single().function).isNotEmpty()); assertEquals("${t.id} ${s.warnings}", 0, s.warnings.size)
             val i = Interpreter(ix.files(), PreviewConfig(strings = p.strings()))
+            if (t.group == Templates.Group.KOTLIN) { assertEquals(t.id, 0, i.previews().size); continue }
             val pv = i.previews().single()
             var tree = i.compose(pv.function)
             assertEquals("${t.id} ${i.warnings}", 0, i.warnings.size)
@@ -138,6 +146,27 @@ class InterpreterTest {
                     assertEquals(3, tree.all().count { it.name == "ListItem" || it.name == "TopAppBar" })
                 }
                 "navegacao" -> { i.event(tree.all().filter { it.name == "NavigationBarItem" }[2].args["onClick"]); assertTrue(i.compose(pv.function).texts().contains("O teu perfil")) }
+                "entrar" -> {
+                    fun enter() { i.event(tree.all().last { it.name == "Button" }.args["onClick"]); tree = i.compose(pv.function) }
+                    enter(); assertTrue("${tree.texts()}", "Escreve um email válido" in tree.texts())
+                    listOf("ana@exemplo.pt", "segredo").forEachIndexed { n, x -> i.event(tree.all().filter { it.name == "OutlinedTextField" }[n].args["onValueChange"], x); tree = i.compose(pv.function) }
+                    enter(); assertTrue("${tree.texts()}", "ana@exemplo.pt" in tree.texts())
+                }
+                "painel" -> {
+                    assertTrue("388" in tree.texts() && "55" in tree.texts())
+                    assertEquals(7, i.draw(tree.all().first { it.name == "Canvas" }.args["onDraw"]!!, 300f, 100f, 1f).size)
+                    i.event(tree.all().filter { it.name == "FilterChip" }[1].args["onClick"]); assertTrue("1393" in i.compose(pv.function).texts())
+                }
+                "definicoes" -> { i.event(tree.all().filter { it.name == "Switch" }[2].args["onCheckedChange"], true); assertTrue("Volume: 60%" in i.compose(pv.function).texts()) }
+                "conversa" -> {
+                    i.event(tree.all().first { it.name == "OutlinedTextField" }.args["onValueChange"], "Sim!"); tree = i.compose(pv.function)
+                    i.event(tree.all().first { it.name == "IconButton" }.args["onClick"]); assertEquals(listOf("Recebido!", "Sim!"), i.compose(pv.function).texts().filter { it == "Recebido!" || it == "Sim!" })
+                }
+                "loja" -> {
+                    repeat(2) { n -> i.event(tree.all().filter { it.name == "FilledTonalIconButton" }[n].args["onClick"]); tree = i.compose(pv.function) }
+                    assertTrue("${tree.texts()}", "Total 2,30 €" in tree.texts())
+                }
+                "perfil" -> { i.event(tree.all().first { it.name == "Button" }.args["onClick"]); assertTrue("249" in i.compose(pv.function).texts()) }
             }
         }
         dir.deleteRecursively()

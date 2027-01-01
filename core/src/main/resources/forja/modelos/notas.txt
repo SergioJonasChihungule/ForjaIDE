@@ -1,0 +1,105 @@
+package @PKG@
+
+import @PKG@.ui.dp
+import @PKG@.ui.setScreen
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.Context
+import android.os.Bundle
+import android.view.Gravity
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.widget.ArrayAdapter
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ListView
+import android.widget.TextView
+import org.json.JSONArray
+
+/** Guarda as notas no telemóvel: continuam lá quando a app volta a abrir. */
+class NoteStore(context: Context) {
+    private val prefs = context.getSharedPreferences("notas", Context.MODE_PRIVATE)
+
+    fun load(): List<String> {
+        val saved = JSONArray(prefs.getString("lista", null) ?: "[]")
+        return List(saved.length()) { saved.getString(it) }
+    }
+
+    fun save(notes: List<String>) {
+        prefs.edit().putString("lista", JSONArray(notes).toString()).apply()
+    }
+}
+
+class MainActivity : Activity() {
+    private val notes = ArrayList<String>()
+    private lateinit var store: NoteStore
+    private lateinit var adapter: ArrayAdapter<String>
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        store = NoteStore(this)
+        notes.addAll(store.load())
+        adapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, notes)
+
+        val title = TextView(this)
+        title.text = "Notas"
+        title.textSize = 28f
+        title.setPadding(dp(16), dp(16), dp(16), dp(8))
+
+        val field = EditText(this)
+        field.hint = "Escreve uma nota"
+        val button = Button(this)
+        button.text = "Guardar"
+        button.setOnClickListener {
+            add(field.text.toString())
+            field.text.clear()
+        }
+        val row = LinearLayout(this)
+        row.gravity = Gravity.CENTER_VERTICAL
+        row.setPadding(dp(12), 0, dp(12), dp(8))
+        row.addView(field, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        row.addView(button, WRAP_CONTENT, WRAP_CONTENT)
+
+        val empty = TextView(this)
+        empty.text = "Ainda não há notas"
+        empty.gravity = Gravity.CENTER
+        empty.setPadding(dp(16), dp(48), dp(16), dp(16))
+        val list = ListView(this)
+        list.adapter = adapter
+        list.setOnItemClickListener { _, _, position, _ -> askDelete(position) }
+
+        val column = LinearLayout(this)
+        column.orientation = LinearLayout.VERTICAL
+        column.addView(title)
+        column.addView(row)
+        column.addView(empty, MATCH_PARENT, WRAP_CONTENT)
+        column.addView(list, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+        // A lista mostra este texto sozinha quando fica vazia
+        list.emptyView = empty
+        setScreen(column)
+    }
+
+    private fun add(text: String) {
+        if (text.isBlank()) return
+        notes.add(0, text.trim())
+        changed()
+    }
+
+    private fun askDelete(position: Int) {
+        val dialog = AlertDialog.Builder(this)
+        dialog.setTitle("Apagar esta nota?")
+        dialog.setMessage(notes[position])
+        dialog.setNegativeButton("Cancelar", null)
+        dialog.setPositiveButton("Apagar") { _, _ ->
+            notes.removeAt(position)
+            changed()
+        }
+        dialog.show()
+    }
+
+    private fun changed() {
+        adapter.notifyDataSetChanged()
+        store.save(notes)
+    }
+}

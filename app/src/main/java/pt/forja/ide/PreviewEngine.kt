@@ -22,7 +22,6 @@ val DEVICES = listOf(Device("Telemóvel", 360, 740), Device("Telemóvel grande",
 
 /** Corre o interpretador numa thread própria, com pilha grande, e publica a árvore a desenhar. */
 class PreviewEngine(private val scope: CoroutineScope, private val onMessage: (String) -> Unit) {
-    private val thread = Executors.newSingleThreadExecutor { r -> Thread(null, r, "preview", 64L * 1024 * 1024).apply { isDaemon = true } }.asCoroutineDispatcher()
     private val lock = Any()
     private var interp: Interpreter? = null
     private var sources: Triple<List<KtFile>, Map<String, String>, Map<String, Long>>? = null
@@ -94,4 +93,9 @@ class PreviewEngine(private val scope: CoroutineScope, private val onMessage: (S
     }
 
     fun draw(fn: Any?, w: Float, h: Float, density: Float): List<Rec> = synchronized(lock) { try { interp?.draw(fn, w, h, density) ?: emptyList() } catch (_: InterpError) { emptyList() } }
+
+    private companion object {
+        /** Um só fio para todos: a galeria de modelos tem um motor por cada ecrã. */
+        private val thread = Executors.newSingleThreadExecutor { r -> Thread(null, r, "preview", 64L * 1024 * 1024).apply { isDaemon = true } }.asCoroutineDispatcher()
+    }
 }
