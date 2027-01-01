@@ -734,11 +734,25 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
     } catch (_: Exception) { null }
     private fun saveLink(l: Link) { linkFile()?.let { it.parentFile?.mkdirs(); it.writeText(Json.write(mapOf("repo" to l.repo, "sha" to l.sha, "pending" to l.pending))) } }
 
-    fun connect(token: String) = io {
-        val login = withContext(Dispatchers.IO) { GitHub(token.trim()).login() }
-        store.token = token.trim(); store.login = login
-        askToken = false; message = "Ligado como $login"
+    /** A ligação ao GitHub. O erro fica no próprio diálogo: o aviso de baixo está tapado por ele e pelo teclado. */
+    var connecting by mutableStateOf(false); private set
+    var connectError by mutableStateOf<String?>(null)
+    private var connectJob: Job? = null
+    fun connect(token: String) {
+        if (connecting) return
+        connecting = true; connectError = null
+        connectJob = viewModelScope.launch {
+            try {
+                val t = GitHub.cleanToken(token)
+                val login = withContext(Dispatchers.IO) { GitHub(t).login() }
+                store.token = t; store.login = login
+                askToken = false; message = "Ligado como $login"
+            } catch (e: CancellationException) { throw e } catch (e: Exception) { connectError = GitHub.explain(e) }
+            // se foi cancelada não chega aqui: pode já haver outra ligação em curso
+            connecting = false
+        }
     }
+    fun closeToken() { connectJob?.cancel(); connecting = false; connectError = null; askToken = false }
     fun disconnect() { store.token = null; store.login = ""; message = "Token apagado deste telemóvel" }
 
     private var offline: OfflineBuilder? = null

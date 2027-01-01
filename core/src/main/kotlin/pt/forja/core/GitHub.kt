@@ -168,6 +168,23 @@ class GitHub(private val token: String, private val api: String = "https://api.g
     companion object {
         var POLL = 5000L
         const val TIMEOUT = 30 * 60_000L
+
+        /** O token colado, sem espaços nem quebras de linha. Um carácter estranho rebentava no cabeçalho, com o token escrito na mensagem de erro. */
+        fun cleanToken(s: String): String {
+            val t = s.filterNot { it.isWhitespace() || it == '\u200B' || it == '\uFEFF' }
+            require(t.isNotEmpty()) { "Cola aqui o token" }
+            require(t.all { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it == '_' }) { "Isto não parece um token do GitHub: só tem letras, números e _. Copia-o outra vez." }
+            return t
+        }
+
+        /** O motivo de uma ligação falhada, em palavras de quem a está a fazer. */
+        fun explain(e: Exception): String = when (e) {
+            is HttpError -> if (e.code == 401) "O GitHub não aceitou este token. Está incompleto, expirou ou foi apagado: cria outro e copia-o inteiro." else e.message!!
+            is java.net.UnknownHostException, is java.net.ConnectException, is java.net.NoRouteToHostException -> "Não foi possível chegar ao GitHub. Vê se tens Internet."
+            is java.net.SocketTimeoutException -> "O GitHub demorou demasiado a responder. Tenta outra vez."
+            is javax.net.ssl.SSLException -> "A ligação segura ao GitHub falhou. Vê se a data e a hora do telemóvel estão certas."
+            else -> e.message ?: e.javaClass.simpleName
+        }
     }
 }
 

@@ -109,6 +109,23 @@ class ToolsTest {
         } finally { s.stop(0) }
     }
 
+    @Test fun ligarAoGitHub() {
+        assertEquals("ghp_aB3", GitHub.cleanToken(" ghp_\naB3\u200B "))
+        for (t in listOf("", " \n", "ghp_ção", "ghp_a•b")) try { GitHub.cleanToken(t); fail(t) } catch (e: IllegalArgumentException) { if (t.isNotBlank()) assertFalse("o token não pode ir na mensagem", t in e.message!!) }
+        val s = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        s.createContext("/user") { x ->
+            val ok = x.requestHeaders.getFirst("Authorization") == "Bearer bom"
+            val r = (if (ok) "{\"login\":\"ana\"}" else "{\"message\":\"Bad credentials\"}").toByteArray()
+            x.sendResponseHeaders(if (ok) 200 else 401, r.size.toLong()); x.responseBody.use { it.write(r) }
+        }
+        s.start(); val base = "http://127.0.0.1:${s.address.port}"
+        try {
+            assertEquals("ana", GitHub("bom", base).login())
+            try { GitHub("mau", base).login(); fail() } catch (e: HttpError) { assertTrue(GitHub.explain(e), "não aceitou este token" in GitHub.explain(e)) }
+        } finally { s.stop(0) }
+        try { GitHub("bom", base).login(); fail() } catch (e: java.io.IOException) { assertTrue(GitHub.explain(e), "Internet" in GitHub.explain(e)) }
+    }
+
     @Test fun terminal() {
         val b = TermBuffer()
         b.feed("10%\r20%\n\u001B[1;32mok\u001B[0m fim\u001B["); b.feed("31mX")
