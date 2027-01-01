@@ -53,6 +53,7 @@ import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -147,7 +148,15 @@ private fun CodeArea(vm: IdeViewModel, f: OpenFile, modifier: Modifier) {
     Box(modifier.background(cs.surface).onSizeChanged { whole = it }) {
     val stops = remember(text, vm.breakpoints.list) { vm.breakpoints.lines(f) }
     val halted = DebugLink.stop?.takeIf { it.file == f.path }?.line
-    Row(Modifier.fillMaxSize().touchSelection(touch, cs.primary, LocalHapticFeedback.current, { focus.requestFocus() }, { keyboard?.show() }).verticalScroll(vs)) {
+    // por baixo da última linha o campo de texto não dá por nada: um toque aí põe o cursor no fim
+    val below = Modifier.pointerInput(f) {
+        detectTapGestures { p ->
+            val l = f.layout ?: return@detectTapGestures
+            if (p.x < gutter || p.y + vs.value < 8.dp.toPx() + l.getLineBottom(l.lineCount - 1)) return@detectTapGestures
+            vm.onEdit(f, f.value.copy(selection = TextRange(f.value.text.length))); focus.requestFocus(); keyboard?.show()
+        }
+    }
+    Row(Modifier.fillMaxSize().then(below).touchSelection(touch, cs.primary, LocalHapticFeedback.current, { focus.requestFocus() }, { keyboard?.show() }).verticalScroll(vs)) {
         val worst = remember(problems) { problems.groupBy { it.line }.mapValues { (_, l) -> l.minOf { it.severity } } }
         Text(
             buildAnnotatedString {

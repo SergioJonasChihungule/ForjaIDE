@@ -51,8 +51,10 @@ class OfflineTest {
 
     private val d = UiDevice.getInstance(inst)
     private fun shot(n: String) = d.takeScreenshot(File(shots, "$n.png"))
-    private fun tap(s: BySelector) { val o = d.wait(Until.findObject(s), 30_000); if (o == null) fail("$s"); o.click() }
-    private fun see(s: BySelector, ms: Long = 20_000) { if (!d.wait(Until.hasObject(s), ms)) fail("$s") }
+    private fun tap(s: BySelector) { val o = d.wait(Until.findObject(s), 8_000) ?: again { d.wait(Until.findObject(s), 22_000) }; if (o == null) fail("$s"); o.click() }
+    private fun see(s: BySelector, ms: Long = 20_000) { if (!d.wait(Until.hasObject(s), minOf(ms, 8_000)) && !again { d.wait(Until.hasObject(s), ms) }) fail("$s") }
+    /** O UiAutomator guarda uma cópia do ecrã que às vezes fica para trás: deita-a fora e procura de novo. */
+    private fun <T> again(f: () -> T): T { if (android.os.Build.VERSION.SDK_INT >= 34) inst.uiAutomation.clearCache(); return f() }
     private fun fail(what: String) {
         shot("falhou")
         val o = java.io.ByteArrayOutputStream(); d.dumpWindowHierarchy(o)
