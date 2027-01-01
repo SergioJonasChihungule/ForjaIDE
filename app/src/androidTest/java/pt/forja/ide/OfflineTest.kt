@@ -584,6 +584,17 @@ class OfflineTest {
         tap(By.text("Fechar")); see(By.text("Novo projeto")); assertEquals(null, ide { it.vm.project })
     }
 
+    /** Uma ligação falhada diz porquê no próprio diálogo, à vista com o teclado aberto. */
+    @Test fun m_ligarAoGitHubDizPorqueFalhou() {
+        start(); see(By.text("Novo projeto"))
+        ide { it.vm.askToken = true }; see(By.text("Ligar ao GitHub"))
+        ide { it.vm.connect("ghp_ção") }; see(By.textContains("não parece um token")); shot("12-token-errado")
+        // sem rede
+        ide { it.vm.connect("ghp_abc") }; see(By.textContains("Vê se tens Internet"), 30_000)
+        assertEquals("", ide { it.vm.store.login }); assertEquals(null, ide { it.vm.store.token })
+        tap(By.text("Cancelar")); await("fechar o diálogo", 10_000) { !it.askToken && !it.connecting && it.connectError == null }
+    }
+
     /** Volta a ligar a rede: descarrega uma biblioteca com um toque, compila com ela e corre testes unitários. */
     @Test fun z_bibliotecasETestes() {
         d.executeShellCommand("svc wifi enable"); d.executeShellCommand("svc data enable")

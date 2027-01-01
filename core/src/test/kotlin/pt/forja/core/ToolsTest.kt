@@ -109,6 +109,28 @@ class ToolsTest {
         } finally { s.stop(0) }
     }
 
+    @Test fun ligarAoGitHub() {
+        assertEquals("ghp_aB3", GitHub.cleanToken(" ghp_\naB3\u200B "))
+        val a = "ghp_" + "a1B2".repeat(9); val b = "ghp_" + "c3D4".repeat(9); val f = "github_pat_11ABC_" + "x".repeat(76)
+        assertEquals(40, a.length); assertEquals(93, f.length)
+        for ((typed, want) in listOf(a to a, f to f, a + b to b, a + a to a, "xyz$a" to a, a + f to f, "0123456789abcdef" to "0123456789abcdef")) assertEquals(want, GitHub.cleanToken(typed))
+        assertTrue("faltam 3" in GitHub.describe(a.dropLast(3))); assertTrue("3 a mais" in GitHub.describe(a + "abc")); assertTrue("cortado" in GitHub.describe(f.dropLast(1))); assertTrue("expirou" in GitHub.describe(a)); assertTrue("palavra-passe" in GitHub.describe("segredo"))
+        for (x in listOf(a, f, "segredo")) assertFalse("não pode revelar o token", x in GitHub.describe(x))
+        for (t in listOf("", " \n", "ghp_ção", "ghp_a•b")) try { GitHub.cleanToken(t); fail(t) } catch (e: IllegalArgumentException) { if (t.isNotBlank()) assertFalse("o token não pode ir na mensagem", t in e.message!!) }
+        val s = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        s.createContext("/user") { x ->
+            val ok = x.requestHeaders.getFirst("Authorization") == "Bearer bom"
+            val r = (if (ok) "{\"login\":\"ana\"}" else "{\"message\":\"Bad credentials\"}").toByteArray()
+            x.sendResponseHeaders(if (ok) 200 else 401, r.size.toLong()); x.responseBody.use { it.write(r) }
+        }
+        s.start(); val base = "http://127.0.0.1:${s.address.port}"
+        try {
+            assertEquals("ana", GitHub("bom", base).login())
+            try { GitHub("mau", base).login(); fail() } catch (e: HttpError) { assertTrue(GitHub.explain(e), "não aceitou este token" in GitHub.explain(e)) }
+        } finally { s.stop(0) }
+        try { GitHub("bom", base).login(); fail() } catch (e: java.io.IOException) { assertTrue(GitHub.explain(e), "Internet" in GitHub.explain(e)) }
+    }
+
     @Test fun terminal() {
         val b = TermBuffer()
         b.feed("10%\r20%\n\u001B[1;32mok\u001B[0m fim\u001B["); b.feed("31mX")

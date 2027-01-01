@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -50,6 +51,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
@@ -179,18 +181,29 @@ internal fun SettingsContent(vm: IdeViewModel, modifier: Modifier, leave: () -> 
 @Composable
 private fun TokenDialog(vm: IdeViewModel) {
     var t by remember { mutableStateOf("") }
+    var visible by remember { mutableStateOf(false) }
+    val clip = androidx.compose.ui.platform.LocalClipboardManager.current
     val ctx = LocalContext.current
     AlertDialog(
-        onDismissRequest = { vm.askToken = false }, title = { Text("Ligar ao GitHub") },
+        onDismissRequest = { vm.closeToken() }, title = { Text("Ligar ao GitHub") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("Isto é opcional: o botão de compilar já funciona sem GitHub. Aqui o APK é compilado pelo GitHub Actions, num repositório privado teu. Precisas de um token clássico com as permissões repo e workflow.")
+                // substitui o que lá estiver: colar à mão juntava o novo ao antigo
+                OutlinedButton(onClick = { clip.getText()?.let { t = it.text.trim(); vm.connectError = null } }, enabled = !vm.connecting) { Text("Colar token") }
                 TextButton(onClick = { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/settings/tokens/new?scopes=repo,workflow&description=Forja"))) }) { Text("Criar token no GitHub") }
-                OutlinedTextField(value = t, onValueChange = { t = it }, label = { Text("Token") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
+                OutlinedTextField(
+                    value = t, onValueChange = { t = it; vm.connectError = null }, label = { Text("Token") }, singleLine = !visible, enabled = !vm.connecting,
+                    trailingIcon = { TextButton(onClick = { visible = !visible }) { Text(if (visible) "Esconder" else "Ver") } },
+                    isError = vm.connectError != null, supportingText = (vm.connectError ?: if (t.isEmpty()) null else "${t.length} caracteres").let { e -> if (e == null) null else { { Text(e) } } },
+                    visualTransformation = if (visible) androidx.compose.ui.text.input.VisualTransformation.None else PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { if (t.isNotBlank()) vm.connect(t) })
+                )
+                if (vm.connecting) LinearProgressIndicator(Modifier.fillMaxWidth())
                 Text("Fica cifrado neste telemóvel e só é enviado para o GitHub. Compilar em repositórios privados gasta os minutos de Actions da tua conta.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         },
-        confirmButton = { TextButton(onClick = { vm.connect(t) }, enabled = t.isNotBlank()) { Text("Ligar") } }, dismissButton = { TextButton(onClick = { vm.askToken = false }) { Text("Cancelar") } }
+        confirmButton = { TextButton(onClick = { vm.connect(t) }, enabled = t.isNotBlank() && !vm.connecting) { Text(if (vm.connecting) "A ligar…" else "Ligar") } }, dismissButton = { TextButton(onClick = { vm.closeToken() }) { Text("Cancelar") } }
     )
 }
 
