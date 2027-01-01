@@ -89,6 +89,8 @@ class ProjectIndex {
                 n in UNITS -> dotted && toks.getOrNull(i - 2)?.let { it.type == T.NUMBER || it.text == ")" } == true
                 n == "items" && countArg(toks, i + 2) -> false
                 dotted && all.any { it.name == n } -> false
+                // `launcher.launch(x)` ou `digest.update(b)` são membros de outras classes
+                (n == "launch" || n == "update") && next != "{" -> false
                 dotted -> next == "(" && n in EXT || next == "{" && n in EXT
                 n[0].isUpperCase() -> true
                 else -> next == "(" || next == "{"

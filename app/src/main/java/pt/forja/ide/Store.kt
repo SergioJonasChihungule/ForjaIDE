@@ -22,6 +22,10 @@ class Store(context: Context) {
     var fontSize: Int
         get() = p.getInt("font", 13)
         set(v) { p.edit().putInt("font", v).apply() }
+    /** O utilizador já passou pelo ecrã de instalação. */
+    var setupSeen: Boolean
+        get() = p.getBoolean("setup", false)
+        set(v) { p.edit().putBoolean("setup", v).apply() }
     var login: String
         get() = p.getString("login", "") ?: ""
         set(v) { p.edit().putString("login", v).apply() }

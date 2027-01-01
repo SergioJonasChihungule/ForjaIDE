@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -54,7 +55,7 @@ fun Root(vm: IdeViewModel) {
     val snack = remember { SnackbarHostState() }
     LaunchedEffect(vm.message) { vm.message?.let { vm.message = null; launch { snack.currentSnackbarData?.dismiss(); snack.showSnackbar(it) } } }
     Box(Modifier.fillMaxSize().safeDrawingPadding()) {
-        if (vm.project == null) ProjectsScreen(vm) else IdeScreen(vm)
+        if (vm.setup) SetupScreen(vm) else if (vm.project == null) ProjectsScreen(vm) else IdeScreen(vm)
         SnackbarHost(snack, Modifier.align(Alignment.BottomCenter))
     }
     vm.crash?.let { t ->
@@ -80,17 +81,21 @@ fun Root(vm: IdeViewModel) {
 private fun ProjectsScreen(vm: IdeViewModel) {
     var creating by remember { mutableStateOf(false) }
     var settings by remember { mutableStateOf(false) }
+    var terminal by remember { mutableStateOf(false) }
+    if (terminal) { BackHandler { terminal = false }; TerminalScreen(vm) { terminal = false }; return }
     var deleting by remember { mutableStateOf<Project?>(null) }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u: Uri? -> if (u != null) vm.importProject(u) }
     Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
         Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Projetos", Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium)
+            IconButton(onClick = { terminal = true }) { Icon(Icons.Default.Terminal, "Terminal") }
             IconButton(onClick = { settings = true }) { Icon(Icons.Default.Settings, "Definições") }
         }
         Row(Modifier.padding(vertical = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Button(onClick = { creating = true }) { Icon(Icons.Default.Add, null); Spacer(Modifier.width(8.dp)); Text("Novo projeto") }
             OutlinedButton(onClick = { pick.launch(arrayOf("application/zip", "application/octet-stream", "application/x-zip-compressed")) }) { Icon(Icons.Default.FileDownload, null); Spacer(Modifier.width(8.dp)); Text("Importar ZIP") }
         }
+        if (!vm.toolsReady) TextButton(onClick = { vm.openSetup() }) { Text("Instalar as ferramentas para compilar neste telemóvel") }
         if (vm.projects.isEmpty()) Text("Ainda não tens projetos. Cria um a partir de um modelo ou importa um ZIP do Android Studio.", color = MaterialTheme.colorScheme.onSurfaceVariant)
         LazyColumn(Modifier.fillMaxSize()) {
             items(vm.projects, key = { it.root.path }) { p ->
@@ -146,6 +151,12 @@ private fun SettingsDialog(vm: IdeViewModel, onClose: () -> Unit) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { ThemeMode.entries.forEach { t -> FilterChip(selected = vm.theme == t, onClick = { vm.chooseTheme(t) }, label = { Text(t.label) }) } }
                 Text("Letra do editor: ${vm.fontSize}", style = MaterialTheme.typography.titleSmall)
                 Slider(value = vm.fontSize.toFloat(), onValueChange = { vm.chooseFont(it.toInt()) }, valueRange = 9f..24f)
+                Text("Projetos", style = MaterialTheme.typography.titleSmall)
+                if (vm.storage) Text("Os projetos novos ficam na pasta ForjaProjetos da memória do telemóvel.") else {
+                    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { vm.storageAnswered(it) }
+                    Text("Os projetos ficam dentro da app e são apagados se a desinstalares.")
+                    TextButton(onClick = { ask.launch(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) }) { Text("Usar a memória do telemóvel") }
+                }
                 Text("GitHub", style = MaterialTheme.typography.titleSmall)
                 Text(if (vm.store.login.isEmpty()) "Sem ligação. Só é preciso para compilar no GitHub." else "Ligado como ${vm.store.login}")
                 Row { TextButton(onClick = { onClose(); vm.askToken = true }) { Text(if (vm.store.login.isEmpty()) "Ligar" else "Mudar token") }; if (vm.store.login.isNotEmpty()) TextButton(onClick = { vm.disconnect(); onClose() }) { Text("Desligar") } }
@@ -350,6 +361,7 @@ private fun Panels(vm: IdeViewModel) {
                     Panel.SEARCH -> SearchPanel(vm)
                     Panel.STRUCTURE -> LazyColumn { items(vm.structure) { s -> Column(Modifier.fillMaxWidth().clickable { vm.goTo(s.file, s.pos) }.padding(start = (12 + s.depth * 16).dp, top = 6.dp, bottom = 6.dp, end = 12.dp)) { Text(s.name, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodyMedium); Text("${s.kind} ${s.detail}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) } } }
                     Panel.BUILD -> BuildPanel(vm)
+                    Panel.TERMINAL -> TerminalView(vm.terminal, vm.fontSize, Modifier.fillMaxSize(), onStop = vm.terminalStop)
                     Panel.LOGCAT -> LogcatPanel()
                     Panel.HISTORY -> HistoryPanel(vm)
                 }

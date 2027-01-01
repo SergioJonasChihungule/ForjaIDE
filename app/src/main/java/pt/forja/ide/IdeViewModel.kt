@@ -1,8 +1,11 @@
 package pt.forja.ide
 
+import android.Manifest
 import android.app.Application
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Environment
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -68,12 +71,16 @@ class OpenFile(val path: String, text: String) {
 }
 
 enum class Mode { CODE, SPLIT, DESIGN }
-enum class Panel(val label: String) { PROBLEMS("Problemas"), SEARCH("Pesquisa"), STRUCTURE("Estrutura"), BUILD("Compilação"), LOGCAT("Logcat"), HISTORY("Histórico") }
+enum class Panel(val label: String) { PROBLEMS("Problemas"), SEARCH("Pesquisa"), STRUCTURE("Estrutura"), BUILD("Compilação"), TERMINAL("Terminal"), LOGCAT("Logcat"), HISTORY("Histórico") }
 enum class BuildPhase { IDLE, RUNNING, OK, FAILED }
 
 class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
     val store = Store(app)
-    private val dir = File(app.filesDir, "projetos").apply { mkdirs() }
+    private val inner = File(app.filesDir, "projetos").apply { mkdirs() }
+    private val shared = File(Environment.getExternalStorageDirectory(), "ForjaProjetos")
+    var storage by mutableStateOf(app.checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED); private set
+    /** Os projetos novos ficam na memória partilhada quando há permissão; os antigos continuam onde estavam. */
+    private val dir get() = if (storage && (shared.isDirectory || shared.mkdirs())) shared else inner
     var theme by mutableStateOf(store.theme); private set
     var fontSize by mutableIntStateOf(store.fontSize); private set
 
@@ -96,7 +103,42 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
     var hits by mutableStateOf<List<Hit>>(emptyList()); private set
     var structure by mutableStateOf<List<Symbol>>(emptyList()); private set
 
+    // ---- ferramentas e terminal ----
+
+    val tools = Tools(app)
+    var toolsReady by mutableStateOf(tools.installed() != null); private set
+    var installing by mutableStateOf(false); private set
+    var setup by mutableStateOf(!toolsReady && !store.setupSeen); private set
+    val terminal = Terminal(viewModelScope, File(app.filesDir, "projetos"), tools.bin, File(app.cacheDir, "tmp"), ::forjaCommand)
+    val terminalStop: () -> Unit = { if (installing) stopInstall() else if (phase == BuildPhase.RUNNING) cancelBuild() else terminal.interrupt() }
+
+    var setupPage by mutableIntStateOf(0)
+    fun storageAnswered(ok: Boolean) { storage = ok; refreshProjects() }
+    fun leaveSetup() { store.setupSeen = true; setup = false }
+    fun openSetup() { setupPage = 2; setup = true }
+    fun stopInstall() { tools.cancelled = true }
+    fun installTools() {
+        if (installing) return
+        installing = true; terminal.busy = true
+        if (setup) setupPage = 3
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) { tools.install(terminal::print) }
+                toolsReady = true
+            } catch (e: CancellationException) { throw e } catch (e: Exception) { terminal.print("\u001B[31m${e.message ?: e}\u001B[0m\n") }
+            installing = false; terminal.busy = false
+        }
+    }
+    private fun forjaCommand(c: String) {
+        when (c) {
+            "instalar" -> installTools()
+            "compilar" -> if (project == null) terminal.print("Abre primeiro um projeto.\n") else if (!toolsReady) terminal.print("Faltam as ferramentas. Escreve: forja instalar\n") else { build(true); panel = Panel.TERMINAL }
+            else -> terminal.print("forja instalar   descarrega o compilador\nforja compilar   gera e instala o APK do projeto aberto\nclear            limpa o ecrã\n\nTambém há java, kotlinc, aapt2, d8 e os comandos do Android (ls, cp, grep, unzip...).\n")
+        }
+    }
+
     init {
+        if (toolsReady) viewModelScope.launch(Dispatchers.IO) { try { tools.refresh() } catch (_: java.io.IOException) { } }
         refreshProjects()
         val f = ForjaApp.crashFile(app)
         if (f.exists()) { crash = f.readText(); f.delete() }
@@ -112,7 +154,7 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
 
     // ---- projetos ----
 
-    private fun refreshProjects() { projects = dir.listFiles()?.filter { it.isDirectory && !it.name.endsWith("~") }?.sortedByDescending { it.lastModified() }?.map { Project(it) } ?: emptyList() }
+    private fun refreshProjects() { projects = listOf(dir, inner).distinct().flatMap { it.listFiles().orEmpty().toList() }.filter { it.isDirectory && !it.name.endsWith("~") }.sortedByDescending { it.lastModified() }.map { Project(it) } }
 
     fun createProject(name: String, pkg: String, template: String) = io {
         val p = withContext(Dispatchers.IO) { Templates.create(dir, name, pkg, template) }
@@ -135,6 +177,7 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
     fun open(p: Project) {
         project = p; tabs.clear(); current = null; mode = Mode.CODE; panel = null; hits = emptyList()
         phase = BuildPhase.IDLE; result = null; steps = emptyList(); buildStatus = ""
+        terminal.open(p.root)
         p.root.setLastModified(System.currentTimeMillis())
         io {
             loadTexts()
@@ -331,9 +374,11 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
     private var offline: OfflineBuilder? = null
 
     /** Compila neste telemóvel, sem rede. */
-    fun build() {
+    fun build(echo: Boolean = false) {
         if (phase == BuildPhase.RUNNING) return
         val p = project ?: return
+        if (!toolsReady) { openSetup(); return }
+        if (echo) terminal.busy = true
         panel = Panel.BUILD
         phase = BuildPhase.RUNNING; result = null; steps = emptyList(); buildStatus = "A arrancar o compilador"
         val b = OfflineBuilder(app).also { offline = it }
@@ -342,13 +387,14 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
             try {
                 saveNow()
                 val out = File(app.cacheDir, "apk/${p.name}/app-debug.apk")
-                val r = withContext(Dispatchers.IO) { b.build(p.root, out) { s -> viewModelScope.launch { if (offline === b && phase == BuildPhase.RUNNING) localStep(s) } } }
+                val r = withContext(Dispatchers.IO) { b.build(p.root, out) { s -> viewModelScope.launch { if (offline === b && phase == BuildPhase.RUNNING) localStep(s) }; if (echo) terminal.print("  $s\n") } }
                 val secs = (System.currentTimeMillis() - t0) / 1000
                 result = r; phase = if (r.success) BuildPhase.OK else BuildPhase.FAILED
                 steps = steps.map { BuildStep(it.name, "completed", if (r.success || it !== steps.last()) "success" else "failure") }
                 buildStatus = if (r.success) "APK pronto em $secs s" else "A compilação falhou"
+                if (echo) terminal.print((if (r.success) "" else r.log.trimEnd() + "\n") + "\u001B[${if (r.success) 32 else 31}m$buildStatus\u001B[0m\n")
                 if (r.success) install()
-            } catch (e: CancellationException) { throw e } catch (e: Exception) { if (offline === b) failed(e) }
+            } catch (e: CancellationException) { throw e } catch (e: Exception) { if (offline === b) failed(e); if (echo) terminal.print("\u001B[31m${e.message}\u001B[0m\n") } finally { if (echo) terminal.busy = false }
         }
     }
     private fun localStep(s: String) {

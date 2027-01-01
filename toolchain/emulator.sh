@@ -1,8 +1,7 @@
 #!/bin/bash
-# Corre no emulador: testes dentro da app e abertura das apps geradas, sem rede
+# Corre no emulador: instala as ferramentas pela rede e depois compila e abre apps sem ela
 set -x
 mkdir -p shots
-adb shell svc wifi disable; adb shell svc data disable
 if [ -f forja-x86_64/anterior.apk ]; then adb install forja-x86_64/anterior.apk && adb shell run-as pt.forja.ide mkdir -p files/projetos/Antigo || exit 1; fi
 adb install -r -t forja-x86_64/debug/*.apk && adb install -t forja-x86_64/androidTest/debug/*.apk || exit 1
 adb shell run-as pt.forja.ide ls files/projetos
@@ -19,4 +18,4 @@ for par in "vazio=Olá, Android!" "lista=Tarefas" "navegacao=Bem-vindo"; do
   adb shell pidof com.exemplo.$t || { adb logcat -d | grep -A30 "FATAL" | tail -60; exit 1; }
 done
 rm -f shots/files/*.apk
-grep -q "^OK (3 tests)" test.txt
+grep -q "^OK (4 tests)" test.txt

@@ -3,62 +3,23 @@ package pt.forja.ide
 import android.app.ActivityManager
 import android.content.Context
 import android.os.Build
-import android.system.Os
 import pt.forja.core.BuildLog
 import pt.forja.core.BuildResult
 import java.io.File
 import java.io.IOException
-import java.util.zip.ZipInputStream
 
 /**
- * Compila no próprio telemóvel. As ferramentas (Java, Kotlin, aapt2, D8) vêm dentro do APK e são
- * extraídas na primeira utilização; correm num processo à parte, para não gastar a memória do editor.
+ * Compila no próprio telemóvel com as ferramentas instaladas por [Tools]. Correm num processo à parte,
+ * para não gastar a memória do editor.
  */
 class OfflineBuilder(private val context: Context) {
-    private val root = File(context.filesDir, "ferramentas")
     @Volatile private var process: Process? = null
     @Volatile private var cancelled = false
 
     fun cancel() { cancelled = true; process?.destroyForcibly() }
 
-    /** Extrai as ferramentas, se ainda não estiverem prontas, e devolve a pasta. */
-    fun prepare(onProgress: (Int) -> Unit): File {
-        val (id, size) = try {
-            context.assets.open("toolchain.txt").bufferedReader().use { it.readText() }.trim().split(' ')
-        } catch (_: IOException) { throw IOException("Esta versão da Forja não traz o compilador offline") }
-        val total = size.toLong()
-        val dir = File(root, id)
-        if (File(dir, "pronto").exists()) return dir
-        root.deleteRecursively()
-        if (context.filesDir.usableSpace < total + 200_000_000) throw IOException("Não há espaço livre. O compilador precisa de ${(total + 200_000_000) / 1_000_000} MB na primeira utilização.")
-        var done = 0L
-        var shown = -1
-        ZipInputStream(context.assets.open("toolchain.zip").buffered(1 shl 16)).use { z ->
-            val buf = ByteArray(1 shl 16)
-            while (true) {
-                val e = z.nextEntry ?: break
-                val f = File(dir, e.name)
-                if (!f.canonicalPath.startsWith(dir.canonicalPath + File.separator)) throw IOException("Pacote de ferramentas inválido")
-                f.parentFile!!.mkdirs()
-                f.outputStream().use { o ->
-                    while (true) {
-                        if (cancelled) throw IOException("Cancelado")
-                        val n = z.read(buf)
-                        if (n < 0) break
-                        o.write(buf, 0, n); done += n
-                        val p = (done * 100 / total).toInt()
-                        if (p != shown) { shown = p; onProgress(p) }
-                    }
-                }
-            }
-        }
-        (File(dir, "jre/bin").listFiles().orEmpty().toList() + File(dir, "bin/aapt2") + File(dir, "jre/lib/jspawnhelper")).filter { it.exists() }.forEach { Os.chmod(it.path, 448) }
-        File(dir, "pronto").writeText(id)
-        return dir
-    }
-
     fun build(project: File, out: File, onStep: (String) -> Unit): BuildResult {
-        val kit = prepare { onStep("A preparar o compilador, só na primeira vez: $it%") }
+        val kit = Tools(context).installed() ?: throw IOException("Faltam as ferramentas de compilação")
         val work = File(context.cacheDir, "compilar").apply { mkdirs() }
         val tmp = File(context.cacheDir, "tmp").apply { mkdirs() }
         val jre = File(kit, "jre")

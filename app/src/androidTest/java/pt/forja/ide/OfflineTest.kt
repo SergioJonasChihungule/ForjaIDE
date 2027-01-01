@@ -4,23 +4,27 @@ import android.content.Intent
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
+import androidx.test.uiautomator.BySelector
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.FixMethodOrder
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.junit.runners.MethodSorters
 import pt.forja.core.Templates
 import java.io.File
+import java.util.regex.Pattern
 
 @RunWith(AndroidJUnit4::class)
+@FixMethodOrder(MethodSorters.NAME_ASCENDING)
 class OfflineTest {
     private val inst = InstrumentationRegistry.getInstrumentation()
     private val ctx = inst.targetContext
     private val shots = ctx.getExternalFilesDir(null)!!
 
-    @Test fun compilaOsModelos() {
+    @Test fun b_compilaOsModelos() {
         val dir = File(ctx.cacheDir, "teste").apply { deleteRecursively(); mkdirs() }
         for (t in Templates.ALL) {
             val p = Templates.create(dir, t.id, "com.exemplo." + t.id, t.id)
@@ -31,7 +35,7 @@ class OfflineTest {
         }
     }
 
-    @Test fun apontaErros() {
+    @Test fun c_apontaErros() {
         val dir = File(ctx.cacheDir, "teste2").apply { deleteRecursively(); mkdirs() }
         val p = Templates.create(dir, "x", "com.exemplo.x", "vazio")
         val f = p.file("app/src/main/java/com/exemplo/x/MainActivity.kt")
@@ -41,20 +45,42 @@ class OfflineTest {
         assertEquals(f.readLines().size, r.problems[0].line)
     }
 
-    /** Percorre a interface: criar projeto, compilar e chegar ao instalador. */
-    @Test fun interfaceCompleta() {
-        val d = UiDevice.getInstance(inst)
-        fun shot(n: String) = d.takeScreenshot(File(shots, "$n.png"))
-        ctx.startActivity(ctx.packageManager.getLaunchIntentForPackage(ctx.packageName)!!.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
-        fun tap(s: androidx.test.uiautomator.BySelector) { val o = d.wait(Until.findObject(s), 30_000); if (o == null) shot("falhou"); assertNotNull("$s", o); o.click() }
+    private val d = UiDevice.getInstance(inst)
+    private fun shot(n: String) = d.takeScreenshot(File(shots, "$n.png"))
+    private fun tap(s: BySelector) { val o = d.wait(Until.findObject(s), 30_000); if (o == null) fail("$s"); o.click() }
+    private fun see(s: BySelector, ms: Long = 20_000) { if (!d.wait(Until.hasObject(s), ms)) fail("$s") }
+    private fun fail(what: String) {
+        shot("falhou")
+        val o = java.io.ByteArrayOutputStream(); d.dumpWindowHierarchy(o)
+        throw AssertionError("Não apareceu $what. No ecrã: " + Regex("text=\"([^\"]+)\"").findAll(o.toString()).joinToString(" | ") { it.groupValues[1] })
+    }
+    private fun start() = ctx.startActivity(ctx.packageManager.getLaunchIntentForPackage(ctx.packageName)!!.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+
+    /** Primeira abertura, com rede. No fim desliga-a: tudo o resto tem de funcionar offline. */
+    @Test fun a_instalaAsFerramentas() {
+        start()
+        tap(By.text("Começar")); shot("1-armazenamento")
+        tap(By.text("Conceder permissão")); tap(By.res(Pattern.compile(".*permission_allow_button")))
+        see(By.text("Instalar ambiente")); shot("2-ambiente"); tap(By.text("Instalar ambiente"))
+        see(By.textContains("OpenJDK 17, Kotlin")); shot("3-instalar")
+        see(By.text("Concluir"), 600_000); see(By.textContains("Ferramentas prontas")); shot("4-pronto")
+        tap(By.text("Concluir"))
+        d.executeShellCommand("svc wifi disable"); d.executeShellCommand("svc data disable")
+        tap(By.desc("Terminal"))
+        fun type(c: String) { d.wait(Until.findObject(By.clazz("android.widget.EditText")), 20_000).apply { click(); text = c }; d.pressEnter() }
+        type("java -version 2>&1 | head -1; echo soma $((20 + 22))"); see(By.textContains("openjdk version")); see(By.text("soma 42"))
+        type("cd /system; pwd"); see(By.text("/system")); shot("5-terminal")
+    }
+
+    /** Percorre a interface: criar projeto, pré-visualizar, compilar e chegar ao instalador. */
+    @Test fun d_interfaceCompleta() {
+        start()
         tap(By.text("Novo projeto")); tap(By.text("Criar"))
-        d.wait(Until.hasObject(By.textContains("MainActivity.kt")), 30_000)
-        tap(By.text("Dividir")); assertTrue("A pré-visualização não apareceu", d.wait(Until.hasObject(By.text("Tocaste 0 vezes")), 20_000)); shot("1-dividir")
-        tap(By.text("Tocar")); assertTrue("O botão da pré-visualização não respondeu", d.wait(Until.hasObject(By.text("Tocaste 1 vezes")), 10_000))
-        tap(By.desc("Compilar e instalar")); Thread.sleep(6000); shot("2-compilar")
+        see(By.textContains("MainActivity.kt"))
+        assertTrue("O projeto devia ficar na memória partilhada", File("/sdcard/ForjaProjetos/Minha app/app/build.gradle.kts").exists())
+        tap(By.text("Dividir")); see(By.text("Tocaste 0 vezes")); tap(By.text("Tocar")); see(By.text("Tocaste 1 vezes")); shot("6-dividir")
+        tap(By.desc("Compilar e instalar"))
         // o instalador do sistema abre por cima quando o APK fica pronto
-        val ok = d.wait(Until.hasObject(By.pkg(java.util.regex.Pattern.compile(".*packageinstaller.*"))), 300_000)
-        Thread.sleep(1500); shot("3-fim")
-        assertTrue("O instalador não abriu", ok)
+        see(By.pkg(Pattern.compile(".*packageinstaller.*")), 300_000); shot("7-instalador")
     }
 }
