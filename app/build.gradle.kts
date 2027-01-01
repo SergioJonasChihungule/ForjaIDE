@@ -44,8 +44,8 @@ android {
     buildFeatures {
         compose = true
     }
-    // o pseudo-terminal: ver Pty.kt
-    externalNativeBuild {
+    // o pseudo-terminal: ver Pty.kt. Sem SDK (a prova em ARM só usa o core e o builder) isto impedia o Gradle de arrancar
+    if (System.getenv("ANDROID_HOME") != null || System.getenv("ANDROID_SDK_ROOT") != null || rootProject.file("local.properties").exists()) externalNativeBuild {
         ndkBuild { path = file("src/main/jni/Android.mk") }
     }
     lint {
