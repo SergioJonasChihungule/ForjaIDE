@@ -28,9 +28,12 @@ import pt.forja.core.BuildStep
 import pt.forja.core.Completion
 import pt.forja.core.Edit
 import pt.forja.core.Editing
+import pt.forja.core.Fix
+import pt.forja.core.Fixer
 import pt.forja.core.GitHub
 import pt.forja.core.Hit
 import pt.forja.core.Json
+import pt.forja.core.Kind
 import pt.forja.core.Problem
 import pt.forja.core.Project
 import pt.forja.core.ProjectIndex
@@ -104,6 +107,7 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
     var crash by mutableStateOf<String?>(null); private set
 
     val index = ProjectIndex()
+    private val fixer = Fixer(index)
     val preview = PreviewEngine(viewModelScope) { message = it }
     private var texts: Map<String, String> = emptyMap()
     private var analysis: Job? = null
@@ -185,7 +189,7 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
 
     fun open(p: Project) {
         project = p; tabs.clear(); current = null; mode = Mode.CODE; panel = null; hits = emptyList()
-        phase = BuildPhase.IDLE; result = null; steps = emptyList(); buildStatus = ""
+        phase = BuildPhase.IDLE; finish(null); steps = emptyList(); buildStatus = ""
         terminal.open(p.root)
         p.root.setLastModified(System.currentTimeMillis())
         io {
@@ -287,8 +291,52 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
         apply(f) { e -> val t = fixes.fold(e.text) { s, i -> Editing.addImport(s, i) }; Edit(t, e.start + t.length - e.text.length) }
     }
 
+    // ---- correções ----
+
+    /** Correções para a linha do cursor: primeiro as do editor, depois as da última compilação. */
+    fun fixesAt(f: OpenFile, line: Int): List<Pair<Problem, Fix>> = (f.problems + buildProblems.filter { it.file == f.path }).filter { it.line == line }.flatMap { p -> p.fixes.map { p to it } }.distinctBy { it.second.label }
+
+    fun fix(p: Problem, x: Fix) {
+        if (tabs.none { it.path == p.file }) openFile(p.file)
+        val f = tabs.firstOrNull { it.path == p.file } ?: return
+        val e = f.edit
+        // se o texto mudou desde a última análise, a correção é calculada de novo em vez de acertar no sítio errado
+        val now = if (x.on == e.text) x else (if (p.kind == Kind.BUILD) buildProblems else index.problems(p.file, e.text)).filter { it.file == p.file && it.kind == p.kind && it.message == p.message }.flatMap { fixer.fixes(it, e.text) }.firstOrNull { it.label == x.label }
+        if (now == null) { message = "O código mudou e esta correção já não se aplica"; return }
+        if (p.kind == Kind.BUILD) buildProblems = buildProblems.filterNot { it.file == p.file && it.message == p.message && (it.line == p.line || now.changes.isEmpty()) }
+        replace(f, now.apply(e))
+    }
+
+    /** Aplica as correções seguras de todos os ficheiros abertos. */
+    fun fixAll() = io {
+        val n = tabs.sumOf { f -> f.problems.count { p -> p.fixes.any { it.auto } } }
+        for (f in tabs.toList()) {
+            val e = f.edit
+            val r = withContext(Dispatchers.Default) { fixer.fixAll(f.path, e) }
+            if (f.value.text == e.text && r.text != e.text) replace(f, r)
+        }
+        message = (if (n == 1) "1 problema corrigido" else "$n problemas corrigidos") + ". Podes anular."
+    }
+
+    /** O mesmo para os erros da compilação, abrindo os ficheiros que for preciso. */
+    fun fixAllBuild() = io {
+        val before = buildProblems.size
+        for ((path, l) in buildProblems.filter { p -> p.fixes.any { it.auto } }.groupBy { it.file }) {
+            if (tabs.none { it.path == path }) openFile(path)
+            val f = tabs.firstOrNull { it.path == path } ?: continue
+            if (l.any { p -> p.fixes.any { it.on != f.value.text } }) continue
+            val all = buildProblems.filter { it.file == path }
+            val (e, left) = fixer.fixAll(all, f.edit)
+            replace(f, e)
+            buildProblems = buildProblems.filter { it.file != path } + left
+        }
+        val n = before - buildProblems.size
+        message = (if (n == 1) "1 erro corrigido" else "$n erros corrigidos") + ". Compila de novo para confirmar."
+    }
+
     private fun changed(f: OpenFile, complete: Boolean) {
         f.dirty = true
+        texts[f.path]?.let { old -> if (buildProblems.any { it.file == f.path }) buildProblems = buildProblems.filter { it.file != f.path } + Fixer.rebase(buildProblems.filter { it.file == f.path }, old, f.value.text) }
         texts = texts + (f.path to f.value.text)
         if (!complete) f.completions = emptyList() else {
             val v = f.value
@@ -309,8 +357,13 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
             val t = texts
             val open = tabs.toList()
             val p = project ?: return@launch
-            val found = withContext(Dispatchers.Default) { index.update(t); open.map { f -> t[f.path]?.let { index.problems(f.path, it) } ?: emptyList() } }
+            val found = withContext(Dispatchers.Default) { index.update(t); open.map { f -> t[f.path]?.let { fixer.fill(index.problems(f.path, it), it) } ?: emptyList() } }
             open.forEachIndexed { i, f -> if (t[f.path] == f.value.text) f.problems = found[i] }
+            val built = buildProblems
+            if (built.isNotEmpty()) {
+                val l = withContext(Dispatchers.Default) { built.map { p -> p.with(t[p.file]?.let { fixer.fixes(p, it) } ?: emptyList()) } }
+                if (buildProblems === built) buildProblems = l
+            }
             structure = current?.let { index.outline(it.path) } ?: emptyList()
             val (s, c) = withContext(Dispatchers.IO) { p.strings() to p.colors() }
             preview.load(index.files(), s, c, current?.path)
@@ -360,6 +413,9 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
     var buildStatus by mutableStateOf(""); private set
     var steps by mutableStateOf<List<BuildStep>>(emptyList()); private set
     var result by mutableStateOf<BuildResult?>(null); private set
+    /** Erros da última compilação. Acompanham as edições, para as correções continuarem a acertar na linha certa. */
+    var buildProblems by mutableStateOf<List<Problem>>(emptyList()); private set
+    private fun finish(r: BuildResult?) { result = r; buildProblems = r?.problems ?: emptyList(); if (buildProblems.isNotEmpty()) analyze(0) }
     var askToken by mutableStateOf(false)
     var askOverwrite by mutableStateOf<String?>(null)
     private var buildJob: Job? = null
@@ -389,7 +445,7 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
         if (!toolsReady) { openSetup(); return }
         if (echo) terminal.busy = true
         panel = Panel.BUILD
-        phase = BuildPhase.RUNNING; result = null; steps = emptyList(); buildStatus = "A arrancar o compilador"
+        phase = BuildPhase.RUNNING; finish(null); steps = emptyList(); buildStatus = "A arrancar o compilador"
         val b = OfflineBuilder(app).also { offline = it }
         val t0 = System.currentTimeMillis()
         buildJob = viewModelScope.launch {
@@ -398,7 +454,7 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
                 val out = File(app.cacheDir, "apk/${p.name}/app-debug.apk")
                 val r = withContext(Dispatchers.IO) { b.build(p.root, out) { s -> viewModelScope.launch { if (offline === b && phase == BuildPhase.RUNNING) localStep(s) }; if (echo) terminal.print("  $s\n") } }
                 val secs = (System.currentTimeMillis() - t0) / 1000
-                result = r; phase = if (r.success) BuildPhase.OK else BuildPhase.FAILED
+                finish(r); phase = if (r.success) BuildPhase.OK else BuildPhase.FAILED
                 steps = steps.map { BuildStep(it.name, "completed", if (r.success || it !== steps.last()) "success" else "failure") }
                 buildStatus = if (r.success) "APK pronto em $secs s" else "A compilação falhou"
                 if (echo) terminal.print((if (r.success) "" else r.log.trimEnd() + "\n") + "\u001B[${if (r.success) 32 else 31}m$buildStatus\u001B[0m\n")
@@ -418,7 +474,7 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
         if (token == null || store.login.isEmpty()) { askToken = true; return }
         panel = Panel.BUILD
         val errors = tabs.flatMap { it.problems }.count { it.severity == Severity.ERROR }
-        phase = BuildPhase.RUNNING; result = null; steps = emptyList()
+        phase = BuildPhase.RUNNING; finish(null); steps = emptyList()
         buildStatus = if (errors > 0) "A enviar, apesar de $errors erros no editor" else "A preparar o envio"
         offline = null
         val g = GitHub(token).also { github = it }
@@ -446,7 +502,7 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
         val out = File(app.cacheDir, "apk/${project?.name}")
         val r = withContext(Dispatchers.IO) { g.await(store.login, repo, sha, out) { s -> viewModelScope.launch { if (phase == BuildPhase.RUNNING) { steps = s; buildStatus = s.firstOrNull { it.status == "in_progress" }?.name ?: buildStatus } } } }
         saveLink(Link(repo, sha, null))
-        result = r; phase = if (r.success) BuildPhase.OK else BuildPhase.FAILED
+        finish(r); phase = if (r.success) BuildPhase.OK else BuildPhase.FAILED
         buildStatus = if (r.success) "APK pronto" else "A compilação falhou"
         if (r.success) install()
     }

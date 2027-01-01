@@ -15,6 +15,7 @@ import org.junit.FixMethodOrder
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.junit.runners.MethodSorters
+import pt.forja.core.Edit
 import pt.forja.core.Editing
 import pt.forja.core.Templates
 import java.io.File
@@ -101,6 +102,17 @@ class OfflineTest {
         inst.runOnMainSync { r = f(ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED).filterIsInstance<MainActivity>().first()) }
         return r!!
     }
+    /** Um import a mais: o painel propõe a correção e um toque resolve. */
+    @Test fun da_corrigeComUmToque() {
+        start()
+        tap(By.text("Minha app")); see(By.clazz("android.widget.EditText")); Thread.sleep(1500)
+        val before = ide { it.vm.current!!.value.text }
+        ide { a -> a.vm.apply(a.vm.current!!) { Edit(it.text.replaceFirst("import ", "import android.util.Log\nimport "), 0) } }
+        tap(By.text("Problemas 1")); see(By.text("Import não utilizado")); see(By.text("Corrigir tudo")); shot("7b-sugestao")
+        tap(By.text("Remover import")); see(By.text("Sem problemas nos ficheiros abertos."))
+        assertEquals(before, ide { it.vm.current!!.value.text })
+    }
+
     private fun cursor(what: String) {
         Thread.sleep(1500); d.waitForIdle()
         val s = ide { a ->

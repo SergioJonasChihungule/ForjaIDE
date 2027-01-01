@@ -26,6 +26,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
@@ -67,7 +68,7 @@ private const val MAX_HIGHLIGHT = 300_000
 fun Editor(vm: IdeViewModel, f: OpenFile, modifier: Modifier = Modifier) {
     Column(modifier) {
         CodeArea(vm, f, Modifier.weight(1f).fillMaxWidth())
-        Completions(vm, f)
+        if (f.completions.isEmpty()) LineFixes(vm, f) else Completions(vm, f)
         SymbolBar(vm, f)
     }
 }
@@ -206,6 +207,7 @@ private fun matching(s: String, at: Int): Int? {
 private fun shortcut(vm: IdeViewModel, f: OpenFile, k: androidx.compose.ui.input.key.KeyEvent): Boolean {
     if (k.type != KeyEventType.KeyDown) return false
     if (k.key == Key.Tab) { if (f.completions.isNotEmpty() && !k.isShiftPressed) vm.accept(f, f.completions[0]) else vm.apply(f) { if (k.isShiftPressed) Editing.outdent(it) else Editing.indent(it) }; return true }
+    if (k.isAltPressed && k.key == Key.Enter) { vm.fixesAt(f, Editing.lineOf(f.value.text, f.value.selection.start)).firstOrNull()?.let { (p, x) -> vm.fix(p, x) }; return true }
     if (!k.isCtrlPressed) return false
     when (k.key) {
         Key.Z -> vm.step(f, !k.isShiftPressed)
@@ -221,9 +223,21 @@ private fun shortcut(vm: IdeViewModel, f: OpenFile, k: androidx.compose.ui.input
     return true
 }
 
+/** O problema da linha do cursor e como resolvê-lo, sem sair do editor. */
+@Composable
+private fun LineFixes(vm: IdeViewModel, f: OpenFile) {
+    val line = remember(f.value.text, f.value.selection) { Editing.lineOf(f.value.text, f.value.selection.start) }
+    val l = vm.fixesAt(f, line)
+    if (l.isEmpty()) return
+    val p = l[0].first
+    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(top = 6.dp)) {
+        Text(p.message, Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.bodySmall, color = if (p.severity == Severity.ERROR) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        FixChips(l, vm::fix)
+    }
+}
+
 @Composable
 private fun Completions(vm: IdeViewModel, f: OpenFile) {
-    if (f.completions.isEmpty()) return
     LazyRow(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerHigh)) {
         items(f.completions) { c ->
             Column(Modifier.clickable { vm.accept(f, c) }.heightIn(min = 48.dp).widthIn(max = 220.dp).padding(horizontal = 14.dp, vertical = 6.dp), verticalArrangement = Arrangement.Center) {

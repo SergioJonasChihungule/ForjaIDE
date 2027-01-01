@@ -22,6 +22,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.FileDownload
+import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
@@ -43,6 +44,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
 import pt.forja.core.Editing
+import pt.forja.core.Fix
 import pt.forja.core.Problem
 import pt.forja.core.Project
 import pt.forja.core.Severity
@@ -354,7 +356,7 @@ private fun Panels(vm: IdeViewModel) {
     Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer)) {
         vm.panel?.let { p ->
             HorizontalDivider()
-            Row(verticalAlignment = Alignment.CenterVertically) { Text(p.label, Modifier.weight(1f).padding(start = 12.dp), style = MaterialTheme.typography.titleSmall); IconButton(onClick = { vm.panel = null }) { Icon(Icons.Default.ExpandMore, "Fechar painel") } }
+            Row(verticalAlignment = Alignment.CenterVertically) { Text(p.label, Modifier.weight(1f).padding(start = 12.dp), style = MaterialTheme.typography.titleSmall); if (p == Panel.PROBLEMS && fixable(problems)) TextButton(onClick = { vm.fixAll() }) { Text("Corrigir tudo") }; IconButton(onClick = { vm.panel = null }) { Icon(Icons.Default.ExpandMore, "Fechar painel") } }
             Box(Modifier.fillMaxWidth().height(240.dp)) {
                 when (p) {
                     Panel.PROBLEMS -> ProblemList(vm, problems, "Sem problemas nos ficheiros abertos.")
@@ -384,16 +386,24 @@ private fun ProblemList(vm: IdeViewModel, l: List<Problem>, empty: String) {
     if (l.isEmpty()) { Text(empty, Modifier.padding(12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant); return }
     LazyColumn {
         items(l) { p ->
-            Row(Modifier.fillMaxWidth().clickable(enabled = p.file.isNotEmpty()) { vm.openFile(p.file, p.line) }.padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
+            Column(Modifier.fillMaxWidth().clickable(enabled = p.file.isNotEmpty()) { vm.openFile(p.file, p.line) }.padding(vertical = 4.dp)) {
+                Column(Modifier.padding(horizontal = 12.dp)) {
                     Text(p.message, style = MaterialTheme.typography.bodyMedium, color = if (p.severity == Severity.ERROR) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.secondary)
                     if (p.file.isNotEmpty()) Text("${p.file.substringAfterLast('/')}, linha ${p.line}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                val fq = p.importFix
-                val f = vm.tabs.firstOrNull { it.path == p.file }
-                if (fq != null && f != null) TextButton(onClick = { vm.apply(f) { e -> val t = Editing.addImport(e.text, fq); e.copy(text = t, start = e.start + t.length - e.text.length, end = e.end + t.length - e.text.length) } }) { Text("Importar") }
+                if (p.fixes.isNotEmpty()) FixChips(p.fixes.map { p to it }, vm::fix)
             }
         }
+    }
+}
+
+private fun fixable(l: List<Problem>) = l.any { p -> p.fixes.any { it.auto } }
+
+/** Uma correção por botão; tocar aplica-a. */
+@Composable
+fun FixChips(l: List<Pair<Problem, Fix>>, onFix: (Problem, Fix) -> Unit) {
+    Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        l.forEach { (p, x) -> AssistChip(onClick = { onFix(p, x) }, label = { Text(x.label, maxLines = 1) }, leadingIcon = { Icon(Icons.Default.Lightbulb, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary) }) }
     }
 }
 
@@ -428,8 +438,8 @@ private fun BuildPanel(vm: IdeViewModel) {
         if (r == null || r.success) LazyColumn { items(vm.steps) { s -> Text((when { s.conclusion == "success" -> "✓ "; s.conclusion == "failure" -> "✗ "; s.status == "in_progress" -> "… "; else -> "   " }) + s.name, Modifier.padding(vertical = 2.dp), style = MaterialTheme.typography.bodySmall) } }
         else {
             var log by remember(r) { mutableStateOf(r.problems.isEmpty()) }
-            TextButton(onClick = { log = !log }) { Text(if (log) "Ver erros" else "Ver registo completo") }
-            if (!log) ProblemList(vm, r.problems, "Nenhum erro reconhecido no registo.") else { val l = remember(r) { r.log.lines().takeLast(1500) }; LazyColumn { items(l) { Text(it, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) } } }
+            Row { TextButton(onClick = { log = !log }) { Text(if (log) "Ver erros" else "Ver registo completo") }; if (!log && fixable(vm.buildProblems)) TextButton(onClick = { vm.fixAllBuild() }) { Text("Corrigir tudo") } }
+            if (!log) ProblemList(vm, vm.buildProblems, if (r.problems.isEmpty()) "Nenhum erro reconhecido no registo." else "Erros corrigidos. Compila de novo para confirmar.") else { val l = remember(r) { r.log.lines().takeLast(1500) }; LazyColumn { items(l) { Text(it, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) } } }
         }
     }
 }

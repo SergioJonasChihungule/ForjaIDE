@@ -18,4 +18,4 @@ for par in "vazio=Olá, Android!" "lista=Tarefas" "navegacao=Bem-vindo"; do
   adb shell pidof com.exemplo.$t || { adb logcat -d | grep -A30 "FATAL" | tail -60; exit 1; }
 done
 rm -f shots/files/*.apk
-grep -q "^OK (6 tests)" test.txt
+grep -q "^OK (7 tests)" test.txt
