@@ -62,7 +62,7 @@ jobs:
           curl -fsSLo k.zip "https://github.com/$GITHUB_REPOSITORY/releases/download/ferramentas-$(cat toolchain/VERSAO)/ferramentas-aarch64.zip"
           curl -fsSLo p.zip https://dl.google.com/android/repository/platform-35_r02.zip
           for f in k.zip p.zip; do grep -q "$(sha256sum $f | cut -d' ' -f1)" app/src/main/java/pt/forja/ide/Tools.kt || { echo "Assinatura diferente: $f"; exit 1; }; done
-          mkdir kit w && unzip -q k.zip -d kit && unzip -p p.zip android-35/android.jar > kit/android.jar && chmod -R a+rwX,a+x kit lista w
+          mkdir kit w && unzip -q k.zip -d kit && unzip -p p.zip android-35/android.jar > kit/android.jar && unzip -p p.zip android-35/android-stubs-src.jar > stubs.jar && chmod -R a+rwX,a+x kit lista w
           docker run --rm -v "$PWD:/data/prova" --entrypoint /system/bin/sh termux/termux-docker:aarch64 -c '
             cd /data/prova; K=$PWD/kit
             export LD_LIBRARY_PATH=$K/jre/lib:$K/jre/lib/server:$K/native TMPDIR=$PWD/w HOME=$PWD/w
@@ -71,7 +71,8 @@ jobs:
           ls -l w/lista.apk
       - name: Motor de análise com as bibliotecas reais
         run: |
-          gradle :builder:jar :core:jar --console=plain -q && mkdir -p motor && cp builder/build/libs/*.jar core/build/libs/*.jar motor/ && chmod -R a+rX motor
+          set -o pipefail
+          gradle :builder:jar :core:jar -PandroidStubs=stubs.jar --console=plain -q && mkdir -p motor && cp builder/build/libs/*.jar core/build/libs/*.jar motor/ && chmod -R a+rX motor
           docker run --rm -v "$PWD:/data/prova" --entrypoint /system/bin/sh termux/termux-docker:aarch64 -c '
             cd /data/prova; K=$PWD/kit
             export LD_LIBRARY_PATH=$K/jre/lib:$K/jre/lib/server:$K/native TMPDIR=$PWD/w HOME=$PWD/w

@@ -32,6 +32,7 @@ import org.jetbrains.kotlin.diagnostics.Diagnostic
 import org.jetbrains.kotlin.diagnostics.Severity
 import org.jetbrains.kotlin.diagnostics.rendering.DefaultErrorMessages
 import org.jetbrains.kotlin.incremental.components.NoLookupLocation
+import org.jetbrains.kotlin.load.kotlin.computeJvmDescriptor
 import org.jetbrains.kotlin.name.FqName
 import org.jetbrains.kotlin.name.Name
 import org.jetbrains.kotlin.psi.*
@@ -113,6 +114,56 @@ class Engine(jars: List<File>, javaRoots: List<File>, optIns: List<String>, priv
     }
     private fun t(x: KotlinType?): String = x?.let { short.renderType(it).replace("@Composable ", "").replace(ALIAS, "").replace("!", "") } ?: ""
 
+    // ---- nomes dos parâmetros ----
+
+    /** Os nomes do código-fonte. Onde a biblioteca não os traz (p0, p1…), os do índice do Android ou, em último caso, um tirado do tipo. */
+    private fun names(d: CallableDescriptor): List<String> {
+        val own = d.valueParameters.map { it.name.asString() }
+        if (own.none { INVENTED.matches(it) }) return own
+        origins(d).forEach { o ->
+            val l = o.valueParameters.map { it.name.asString() }
+            if (l.size == own.size && l.none { INVENTED.matches(it) }) return l
+            indexed(o)?.takeIf { it.size == own.size }?.let { return it }
+        }
+        val used = HashSet<String>()
+        return d.valueParameters.mapIndexed { i, p ->
+            val n = if (INVENTED.matches(own[i])) guess(p.type) else own[i]
+            generateSequence(1) { it + 1 }.map { if (it == 1) n else "$n$it" }.first { used.add(it) }
+        }
+    }
+    private fun name(p: ValueParameterDescriptor): String = names(p.containingDeclaration).getOrNull(p.index) ?: p.name.asString()
+    /** A própria função e as que ela substitui, da mais próxima para a mais distante. */
+    private fun origins(d: CallableDescriptor): List<CallableDescriptor> {
+        val out = LinkedHashSet<CallableDescriptor>()
+        var todo = listOf(d)
+        while (todo.isNotEmpty()) todo = todo.map { it.original }.filter { out.add(it) }.flatMap { it.overriddenDescriptors }
+        return out.toList()
+    }
+    private fun indexed(d: CallableDescriptor): List<String>? {
+        val c = d.containingDeclaration as? ClassDescriptor ?: return null
+        val fn = d as? FunctionDescriptor ?: return null
+        val pkg = c.parentsWithSelf().filterIsInstance<PackageFragmentDescriptor>().firstOrNull()?.fqName?.asString() ?: return null
+        val type = c.fqNameSafe.asString().removePrefix("$pkg.")
+        val types = try { jvmTypes(fn.computeJvmDescriptor(withReturnType = false, withName = false)) } catch (_: Exception) { return null }
+        return Names.of(pkg, type, if (d is ConstructorDescriptor) "<init>" else d.name.asString(), types)
+    }
+    private fun DeclarationDescriptor.parentsWithSelf() = generateSequence(this) { it.containingDeclaration }
+    /** `(Ljava/lang/String;[I)` -> String, int[] */
+    private fun jvmTypes(s: String): List<String> = Regex("(\\[*)(?:L([^;]+);|([BCDFIJSZ]))").findAll(s).map { m ->
+        val (dims, cls, prim) = m.destructured
+        (if (cls.isNotEmpty()) cls.substringAfterLast('/').substringAfterLast('$') else PRIMITIVES.getValue(prim)) + "[]".repeat(dims.length)
+    }.toList()
+    private fun guess(ty: KotlinType): String {
+        if (isFunction(ty)) return "action"
+        val n = ty.constructor.declarationDescriptor?.takeIf { it !is TypeParameterDescriptor }?.name?.asString() ?: return "value"
+        return when (n) {
+            "String", "CharSequence" -> "text"; "Boolean" -> "enabled"
+            "Int", "Long", "Short", "Byte", "Float", "Double", "Char", "Any" -> "value"
+            // URLStreamHandler -> urlStreamHandler, View -> view
+            else -> { val k = n.takeWhile { it.isUpperCase() }.length; if (k <= 1) n.replaceFirstChar { it.lowercase() } else if (k == n.length) n.lowercase() else n.take(k - 1).lowercase() + n.drop(k - 1) }
+        }.let { if (it in RESERVED) "${it}Value" else it }
+    }
+
     fun set(path: String, text: String?) {
         files.remove(path)?.let { paths.remove(it) }
         if (text != null) parse(path, text).let { files[path] = it; paths[it] = path }
@@ -178,7 +229,7 @@ class Engine(jars: List<File>, javaRoots: List<File>, optIns: List<String>, priv
     }
 
     private fun param(d: Diagnostic, n: String): Any? = try { d.javaClass.getMethod("get" + n.uppercase()).invoke(d) } catch (_: Exception) { null }
-    private fun show(x: Any?): String = when (x) { is KotlinType -> t(x); is DeclarationDescriptor -> x.name.asString(); is KtNamedDeclaration -> x.name ?: ""; is PsiElement -> x.text; else -> x.toString() }
+    private fun show(x: Any?): String = when (x) { is KotlinType -> t(x); is ValueParameterDescriptor -> name(x); is DeclarationDescriptor -> x.name.asString(); is KtNamedDeclaration -> x.name ?: ""; is PsiElement -> x.text; else -> x.toString() }
 
     private fun message(d: Diagnostic): String {
         val a by lazy { show(param(d, "a")) }
@@ -288,9 +339,11 @@ class Engine(jars: List<File>, javaRoots: List<File>, optIns: List<String>, priv
                     val p = param(d, "a") as? ValueParameterDescriptor ?: return out
                     val call = el.getParentOfType<KtCallElement>(false) ?: return out
                     val l = call.valueArgumentList
-                    val v = "${p.name} = " + default(p.type)
-                    if (l?.rightParenthesis != null) l.rightParenthesis!!.startOffset.let { out += Fix("Juntar o argumento ${p.name}", listOf(e(it, it, if (l.arguments.isEmpty()) v else ", $v"))) }
-                    else call.calleeExpression?.let { out += Fix("Juntar o argumento ${p.name}", listOf(e(it.endOffset, it.endOffset, "($v)"))) }
+                    val n = name(p)
+                    // as funções de Java não aceitam argumentos com nome
+                    val v = (if (p.containingDeclaration.hasStableParameterNames()) "$n = " else "") + default(p.type)
+                    if (l?.rightParenthesis != null) l.rightParenthesis!!.startOffset.let { out += Fix("Juntar o argumento $n", listOf(e(it, it, if (l.arguments.isEmpty()) v else ", $v"))) }
+                    else call.calleeExpression?.let { out += Fix("Juntar o argumento $n", listOf(e(it.endOffset, it.endOffset, "($v)"))) }
                 }
                 "FUNCTION_CALL_EXPECTED" -> out += Fix("Juntar ()", listOf(e(el.endOffset, el.endOffset, "()")))
                 "VIRTUAL_MEMBER_HIDDEN" -> el.getParentOfType<KtNamedDeclaration>(false)?.let { x -> val k = (x as? KtNamedFunction)?.funKeyword ?: (x as? KtProperty)?.valOrVarKeyword; if (k != null) out += Fix("Juntar override", listOf(e(k.startOffset, k.startOffset, "override "))) }
@@ -448,7 +501,8 @@ class Engine(jars: List<File>, javaRoots: List<File>, optIns: List<String>, priv
 
     // ---- sugestões ----
 
-    private fun tail(d: DeclarationDescriptor): String = (d as? FunctionDescriptor)?.valueParameters?.joinToString(", ", "(", ")") { p -> p.name.asString() + ": " + t(p.type) + if (p.declaresDefaultValue()) " = …" else "" } ?: ""
+    private fun tail(d: DeclarationDescriptor): String = (d as? FunctionDescriptor)?.let { params(it) }?.joinToString(", ", "(", ")") ?: ""
+    private fun params(d: CallableDescriptor): List<String> = names(d).zip(d.valueParameters) { n, p -> n + ": " + t(p.type) + if (p.declaresDefaultValue()) " = …" else "" }
     private fun isFunction(ty: KotlinType) = ty.constructor.declarationDescriptor?.fqNameSafe?.asString()?.let { it.startsWith("kotlin.Function") || it.startsWith("kotlin.coroutines.SuspendFunction") } == true
 
     private fun insert(d: DeclarationDescriptor): String {
@@ -604,7 +658,7 @@ class Engine(jars: List<File>, javaRoots: List<File>, optIns: List<String>, priv
         val call = arg.getStrictParentOfType<KtCallElement>() ?: return
         val done = call.valueArguments.mapNotNull { it.getArgumentName()?.asName?.asString() }.toSet()
         val seen = HashSet<String>()
-        for (d in candidates(bc, call)) for (p in d.valueParameters) if (p.name.asString() !in done && seen.add(p.name.asString())) out.add(Item(p.name.asString() + " =", "arg", "", t(p.type), p.name.asString() + " = |", null, 1))
+        for (d in candidates(bc, call)) if (d.hasStableParameterNames()) for (p in d.valueParameters) if (p.name.asString() !in done && seen.add(p.name.asString())) out.add(Item(p.name.asString() + " =", "arg", "", t(p.type), p.name.asString() + " = |", null, 1))
     }
     private fun candidates(bc: BindingContext, call: KtCallElement): List<CallableDescriptor> {
         call.getResolvedCall(bc)?.resultingDescriptor?.takeIf { !ErrorUtils.isError(it) }?.let { return listOf(it) }
@@ -616,9 +670,10 @@ class Engine(jars: List<File>, javaRoots: List<File>, optIns: List<String>, priv
         val vis = if (d.visibility == DescriptorVisibilities.PROTECTED) "protected " else ""
         if (d is PropertyDescriptor) return "override ${if (d.isVar) "var" else "val"} ${d.name}: ${t(d.type)}" + (if (d.isVar) " = TODO()" else "\n$ind    get() = TODO()") + "|"
         d as FunctionDescriptor
-        val ps = d.valueParameters.joinToString(", ") { it.name.asString() + ": " + t(it.type).replace("!", "") }
+        val ns = names(d).map { if (it in RESERVED) "`$it`" else it }
+        val ps = ns.zip(d.valueParameters) { n, p -> n + ": " + t(p.type).replace("!", "") }.joinToString(", ")
         val rt = d.returnType?.takeIf { !it.isUnit() }?.let { ": " + t(it).replace("!", "") } ?: ""
-        val call = "super.${d.name}(" + d.valueParameters.joinToString(", ") { it.name.asString() } + ")"
+        val call = "super.${d.name}(" + ns.joinToString(", ") + ")"
         val body = if (d.modality == Modality.ABSTRACT) "TODO()" else if (rt.isEmpty()) call else "return $call"
         return "${vis.replace("protected ", "")}override ${if (d.isSuspend) "suspend " else ""}fun ${d.name}($ps)$rt {\n$ind    $body|\n$ind}"
     }
@@ -649,7 +704,8 @@ class Engine(jars: List<File>, javaRoots: List<File>, optIns: List<String>, priv
         if (d is ConstructorDescriptor && !d.isPrimary) d = d.constructedClass
         if (d == null) word.getParentOfType<KtNamedDeclaration>(false)?.takeIf { it.nameIdentifier == word }?.let { d = bc[BindingContext.DECLARATION_TO_DESCRIPTOR, it] }
         d?.let { x ->
-            out["signature"] = signature.render(x)
+            val ns = (x as? CallableDescriptor)?.let { names(it) }
+            out["signature"] = signature.render(x).let { s -> if (ns == null) s else Regex("\\bp(\\d+)(?=: )").replace(s) { m -> ns.getOrNull(m.groupValues[1].toInt()) ?: m.value } }
             out["owner"] = x.containingDeclaration?.fqNameSafe?.asString()
             val src = DescriptorToSourceUtils.getEffectiveReferencedDescriptors(x).firstNotNullOfOrNull { DescriptorToSourceUtils.descriptorToDeclaration(it) }
             val p = src?.containingFile?.let { if (it == f) path else paths[it] }
@@ -667,7 +723,7 @@ class Engine(jars: List<File>, javaRoots: List<File>, optIns: List<String>, priv
                     val cur = list.arguments.firstOrNull { at in it.startOffset..it.endOffset }
                     val named = cur?.getArgumentName()?.asName?.asString()
                     val i = if (named != null) c.valueParameters.indexOfFirst { it.name.asString() == named } else list.arguments.count { it.endOffset < at }
-                    out["params"] = c.valueParameters.map { x -> x.name.asString() + ": " + t(x.type) + if (x.declaresDefaultValue()) " = …" else "" }
+                    out["params"] = params(c)
                     out["active"] = i
                 }
                 break
@@ -681,6 +737,9 @@ class Engine(jars: List<File>, javaRoots: List<File>, optIns: List<String>, priv
 
     private companion object {
         val ALIAS = Regex(" /\\* = .*? \\*/")
+        val INVENTED = Regex("p\\d+")
+        val PRIMITIVES = mapOf("B" to "byte", "C" to "char", "D" to "double", "F" to "float", "I" to "int", "J" to "long", "S" to "short", "Z" to "boolean")
+        val RESERVED = setOf("as", "break", "class", "continue", "do", "else", "false", "for", "fun", "if", "in", "interface", "is", "null", "object", "package", "return", "super", "this", "throw", "true", "try", "typealias", "typeof", "val", "var", "when", "while")
         val QUIET = setOf("UNUSED_PARAMETER", "UNUSED_ANONYMOUS_PARAMETER", "NEWER_VERSION_IN_SINCE_KOTLIN", "UNUSED_LAMBDA_EXPRESSION")
         val OBJECT = setOf("equals", "hashCode", "toString", "getClass", "notify", "notifyAll", "wait")
         val NOT_CALLED = setOf("Modifier", "Alignment", "Arrangement", "MaterialTheme", "Icons")

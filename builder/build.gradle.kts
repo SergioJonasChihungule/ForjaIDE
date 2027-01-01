@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("org.jetbrains.kotlin.jvm")
 }
@@ -40,3 +42,20 @@ tasks.register<JavaExec>("sample") {
     mainClass.set("pt.forja.builder.SampleKt")
     args(rootProject.file("toolchain/out/samples").path)
 }
+
+/**
+ * Os nomes dos parâmetros do Android, que o android.jar não traz. Vêm do código das assinaturas que a Google
+ * põe no mesmo pacote do SDK (`-PandroidStubs=` indica outro ficheiro, onde não houver SDK).
+ */
+val parameterNames = tasks.register<JavaExec>("parameterNames") {
+    val sdk = System.getenv("ANDROID_HOME") ?: System.getenv("ANDROID_SDK_ROOT")
+        ?: rootProject.file("local.properties").takeIf { it.exists() }?.let { f -> Properties().apply { f.inputStream().use { load(it) } }.getProperty("sdk.dir") }
+    val stubs = providers.gradleProperty("androidStubs").orNull?.let { rootProject.file(it) } ?: File(sdk ?: "sem-sdk", "platforms/android-35/android-stubs-src.jar")
+    val out = layout.buildDirectory.dir("nomes")
+    inputs.file(stubs)
+    outputs.dir(out)
+    classpath = sourceSets.main.get().runtimeClasspath
+    mainClass.set("pt.forja.builder.NamesGenerator")
+    args(stubs.path, out.get().asFile.path)
+}
+tasks.jar { from(parameterNames) }

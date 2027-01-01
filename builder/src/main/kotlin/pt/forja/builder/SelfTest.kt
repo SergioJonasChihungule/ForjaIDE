@@ -42,6 +42,20 @@ object SelfTest {
         val t = head + "@Composable fun T() { Text(\"a\", ) }"
         load(); val i = timed("informação") { e.info("B.kt", t, t.indexOf(", )") + 2) }
         ok("parâmetros", (i["params"] as? List<String>)?.getOrNull(1)?.startsWith("modifier") == true && i["active"] == 1) { i }
+        // o android.jar não traz os nomes dos parâmetros: têm de vir do índice
+        fun info(s: String): Map<String, Any?> { val x = head + s; val k = x.indexOf('|'); load(); return e.info("B.kt", x.removeRange(k, k + 1), k) }
+        fun params(what: String, s: String, vararg want: String) { val r = info(s); ok("nomes em $what", (r["params"] as? List<*>)?.map { "$it".substringBefore(':') } == want.toList()) { r } }
+        params("Log.d", "fun f() { android.util.Log.d(|\"a\", \"b\") }", "tag", "msg")
+        params("função herdada", "fun f(v: android.widget.Button) { v.setPadding(|1, 2, 3, 4) }", "left", "top", "right", "bottom")
+        params("versões com os mesmos números", "fun f(v: android.os.Bundle) { v.putInt(|\"a\", 1) }", "key", "value")
+        params("construtor", "fun f(c: android.content.Context) { android.content.Intent(|c, String::class.java) }", "packageContext", "cls")
+        params("classe interna", "fun f(c: android.content.Context) { android.app.AlertDialog.Builder(|c) }", "context")
+        params("genéricos de Java", "fun f(m: java.util.TreeMap<String, Int>) { m.ceilingKey(|\"a\") }", "key")
+        info("fun f() { android.util.Log.|d(\"a\", \"b\") }").let { r -> ok("nomes na assinatura", "tag: String" in "${r["signature"]}" && "msg: String" in "${r["signature"]}") { r } }
+        complete("fun f() { android.util.Log.d| }").filter { it["label"] == "d" }.let { l -> ok("nomes nas sugestões", l.any { "${it["tail"]}".startsWith("(tag: ") }) { l } }
+        complete("class V(c: android.content.Context) : android.view.View(c) {\n    override fun onDr|\n}").firstOrNull { it["label"] == "onDraw" }.let { x -> ok("nomes ao substituir", "onDraw(canvas: Canvas)" in "${x?.get("insert")}" && "super.onDraw(canvas)" in "${x?.get("insert")}") { x } }
+        labels("fun f() { android.util.Log.d(ta|) }").let { l -> ok("Java sem argumentos com nome", "tag =" !in l && "p0 =" !in l) { l } }
+        problems("fun f(v: android.view.View) { v.setPadding(1, 2, 3) }").let { l -> ok("falta o argumento bottom", l.any { "'bottom'" in "${it["message"]}" } && "Juntar o argumento bottom" in titles(l)) { l } }
         println(if (bad == 0) "MOTOR OK" else "$bad FALHAS"); exitProcess(if (bad == 0) 0 else 1)
     }
 }
