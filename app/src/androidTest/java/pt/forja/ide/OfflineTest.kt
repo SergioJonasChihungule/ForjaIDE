@@ -60,7 +60,11 @@ class OfflineTest {
     @Test fun a_instalaAsFerramentas() {
         start()
         tap(By.text("Começar")); shot("1-armazenamento")
-        tap(By.text("Conceder permissão")); tap(By.res(Pattern.compile(".*permission_allow_button")))
+        tap(By.text("Conceder permissão")); 
+        // página "Acesso a todos os ficheiros" do sistema
+        see(By.pkg("com.android.settings")); shot("1b-acesso"); tap(By.clazz("android.widget.Switch")); d.waitForIdle()
+        assertTrue("O acesso não ficou ativo", android.os.Environment.isExternalStorageManager())
+        d.pressBack()
         see(By.text("Instalar ambiente")); shot("2-ambiente"); tap(By.text("Instalar ambiente"))
         see(By.textContains("OpenJDK 17, Kotlin")); shot("3-instalar")
         see(By.text("Concluir"), 600_000); see(By.textContains("Ferramentas prontas")); shot("4-pronto")

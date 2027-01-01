@@ -10,7 +10,7 @@ Aplicação em Kotlin e Jetpack Compose para criar, editar, pré-visualizar e co
 
 ## Primeira abertura
 
-Um assistente pede o armazenamento (opcional) e descarrega as ferramentas de compilação, cerca de 260 MB, com o progresso num terminal. A descarga continua de onde parou e cada ficheiro é comparado com a assinatura SHA-256 gravada em `Tools.kt`. Depois disso a compilação não usa Internet.
+Um assistente pede o acesso a todos os ficheiros (opcional) e descarrega as ferramentas de compilação, cerca de 260 MB, com o progresso num terminal. A descarga continua de onde parou e cada ficheiro é comparado com a assinatura SHA-256 gravada em `Tools.kt`. Depois disso a compilação não usa Internet.
 
 ## O que faz
 

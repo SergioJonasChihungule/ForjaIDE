@@ -152,10 +152,10 @@ private fun SettingsDialog(vm: IdeViewModel, onClose: () -> Unit) {
                 Text("Letra do editor: ${vm.fontSize}", style = MaterialTheme.typography.titleSmall)
                 Slider(value = vm.fontSize.toFloat(), onValueChange = { vm.chooseFont(it.toInt()) }, valueRange = 9f..24f)
                 Text("Projetos", style = MaterialTheme.typography.titleSmall)
-                if (vm.storage) Text("Os projetos novos ficam na pasta ForjaProjetos da memória do telemóvel.") else {
-                    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { vm.storageAnswered(it) }
-                    Text("Os projetos ficam dentro da app e são apagados se a desinstalares.")
-                    TextButton(onClick = { ask.launch(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) }) { Text("Usar a memória do telemóvel") }
+                val ask = rememberStorageRequest { vm.storageAnswered() }
+                Text(if (vm.storage) "Os projetos novos ficam na pasta ForjaProjetos da memória do telemóvel." else "Os projetos ficam dentro da app e são apagados se a desinstalares.")
+                if (!vm.fullStorage) {
+                    TextButton(onClick = { ask() }) { Text("Dar acesso a todos os ficheiros") }
                 }
                 Text("GitHub", style = MaterialTheme.typography.titleSmall)
                 Text(if (vm.store.login.isEmpty()) "Sem ligação. Só é preciso para compilar no GitHub." else "Ligado como ${vm.store.login}")

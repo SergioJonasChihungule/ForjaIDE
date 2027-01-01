@@ -1,9 +1,7 @@
 package pt.forja.ide
 
-import android.Manifest
 import android.app.Application
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Environment
 import androidx.compose.runtime.getValue
@@ -78,7 +76,8 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
     val store = Store(app)
     private val inner = File(app.filesDir, "projetos").apply { mkdirs() }
     private val shared = File(Environment.getExternalStorageDirectory(), "ForjaProjetos")
-    var storage by mutableStateOf(app.checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED); private set
+    var storage by mutableStateOf(Storage.usable(app)); private set
+    var fullStorage by mutableStateOf(Storage.full(app)); private set
     /** Os projetos novos ficam na memória partilhada quando há permissão; os antigos continuam onde estavam. */
     private val dir get() = if (storage && (shared.isDirectory || shared.mkdirs())) shared else inner
     var theme by mutableStateOf(store.theme); private set
@@ -113,7 +112,7 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
     val terminalStop: () -> Unit = { if (installing) stopInstall() else if (phase == BuildPhase.RUNNING) cancelBuild() else terminal.interrupt() }
 
     var setupPage by mutableIntStateOf(0)
-    fun storageAnswered(ok: Boolean) { storage = ok; refreshProjects() }
+    fun storageAnswered() { storage = Storage.usable(app); fullStorage = Storage.full(app); refreshProjects() }
     fun leaveSetup() { store.setupSeen = true; setup = false }
     fun openSetup() { setupPage = 2; setup = true }
     fun stopInstall() { tools.cancelled = true }

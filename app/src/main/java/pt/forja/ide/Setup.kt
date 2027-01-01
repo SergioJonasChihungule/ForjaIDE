@@ -1,9 +1,6 @@
 package pt.forja.ide
 
-import android.Manifest
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -32,7 +29,7 @@ import androidx.compose.ui.unit.dp
 /** Primeira abertura: boas-vindas, armazenamento, ambiente e instalação no terminal. */
 @Composable
 fun SetupScreen(vm: IdeViewModel) {
-    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> vm.storageAnswered(ok); if (ok) vm.setupPage = 2 }
+    val ask = rememberStorageRequest { ok -> vm.storageAnswered(); if (ok) vm.setupPage = 2 }
     val view = LocalView.current
     DisposableEffect(vm.installing) { view.keepScreenOn = vm.installing; onDispose { view.keepScreenOn = false } }
     BackHandler(enabled = vm.setupPage in 1..2) { vm.setupPage-- }
@@ -41,8 +38,8 @@ fun SetupScreen(vm: IdeViewModel) {
         when (vm.setupPage) {
             0 -> Page(Icons.Default.Code, "Bem-vindo à Forja", "Cria, pré-visualiza e compila apps Android com Kotlin e Compose, tudo neste dispositivo.", "Começar", { vm.setupPage = 1 })
             1 -> Page(
-                Icons.Default.Folder, "Armazenamento", "Com esta permissão, os projetos ficam na pasta ForjaProjetos da memória do telemóvel: podes abri-los noutras apps e não se perdem ao desinstalar a Forja.",
-                if (vm.storage) "Continuar" else "Conceder permissão", { if (vm.storage) vm.setupPage = 2 else ask.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE) }, if (vm.storage) null else "Agora não", { vm.setupPage = 2 }
+                Icons.Default.Folder, "Armazenamento", "Na página seguinte, ativa o acesso a todos os ficheiros. Os projetos ficam na pasta ForjaProjetos do telemóvel: podes abri-los noutras apps e não se perdem ao desinstalar a Forja.",
+                if (vm.fullStorage) "Continuar" else "Conceder permissão", { if (vm.fullStorage) vm.setupPage = 2 else ask() }, if (vm.fullStorage) null else "Agora não", { vm.setupPage = 2 }
             )
             2 -> Page(
                 Icons.Default.Terminal, "Ambiente de desenvolvimento", "Descarrega o que é preciso para compilar sem Internet. São ${vm.tools.downloadSize / 1_000_000} MB, uma única vez, e precisa de 900 MB livres.",
