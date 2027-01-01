@@ -21,9 +21,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import pt.forja.core.BuildResult
 import pt.forja.core.BuildStep
+import pt.forja.core.Change
 import pt.forja.core.Completion
 import pt.forja.core.Edit
 import pt.forja.core.Editing
@@ -33,6 +36,7 @@ import pt.forja.core.Json
 import pt.forja.core.Problem
 import pt.forja.core.Project
 import pt.forja.core.ProjectIndex
+import pt.forja.core.QuickFix
 import pt.forja.core.RemoteChanged
 import pt.forja.core.Severity
 import pt.forja.core.Symbol
@@ -44,6 +48,37 @@ class OpenFile(val path: String, text: String) {
     var dirty by mutableStateOf(false)
     var problems by mutableStateOf<List<Problem>>(emptyList())
     var completions by mutableStateOf<List<Completion>>(emptyList())
+    var chosen by mutableIntStateOf(0)
+    var info by mutableStateOf<CursorInfo?>(null)
+    /** Resultado do compilador, com as posições ajustadas enquanto se escreve, e da análise rápida. */
+    private var remote: List<Problem> = emptyList()
+    private var local: List<Problem> = emptyList()
+    private var fresh = false
+
+    fun fromCompiler(l: List<Problem>) { remote = l; fresh = true; merge(true) }
+    fun fromText(l: List<Problem>, compiler: Boolean) { local = l; merge(compiler) }
+    fun forgetCompiler() { remote = emptyList(); fresh = false }
+    private fun merge(compiler: Boolean) {
+        problems = if (!compiler) local else {
+            // sem importFix são parênteses e strings por fechar: aparecem já, antes da resposta do compilador
+            val quick = local.filter { if (it.severity == Severity.WARNING) true else !fresh && it.importFix == null && remote.none { r -> r.line == it.line && r.severity == Severity.ERROR } }
+            (remote + quick).sortedBy { it.start }
+        }
+    }
+    /** Desloca os problemas conhecidos quando o texto muda, para não piscarem nem ficarem no sítio errado. */
+    fun shift(old: String, new: String) {
+        fresh = false
+        if (remote.isEmpty()) return
+        val max = minOf(old.length, new.length)
+        var a = 0; while (a < max && old[a] == new[a]) a++
+        var z = 0; while (z < max - a && old[old.length - 1 - z] == new[new.length - 1 - z]) z++
+        val end = old.length - z; val d = new.length - old.length
+        // as correções têm posições antigas: só voltam com a próxima análise
+        remote = remote.mapNotNull { p ->
+            if (p.end <= a) Problem(p.file, p.start, p.end, p.line, p.message, p.severity) else if (p.start >= end) Problem(p.file, p.start + d, p.end + d, Editing.lineOf(new, p.start + d), p.message, p.severity) else null
+        }
+        problems = remote
+    }
     /** Linha para onde o editor deve deslocar-se; volta a 0 depois de o fazer. */
     var jump by mutableIntStateOf(0)
     /** Ficam aqui para não se perderem ao mudar de separador. */
@@ -104,6 +139,9 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
     val index = ProjectIndex()
     val preview = PreviewEngine(viewModelScope) { message = it }
     private var texts: Map<String, String> = emptyMap()
+    private var resources = ""
+    /** Problemas em ficheiros que não estão abertos. */
+    var otherProblems by mutableStateOf<List<Problem>>(emptyList()); private set
     private var analysis: Job? = null
     private var saving: Job? = null
 
@@ -113,6 +151,7 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
     // ---- ferramentas e terminal ----
 
     val tools = Tools(app)
+    val analyzer = Analyzer(app, viewModelScope, tools)
     var toolsReady by mutableStateOf(tools.installed() != null); private set
     var installing by mutableStateOf(false); private set
     var setup by mutableStateOf(!toolsReady && !store.setupSeen); private set
@@ -132,6 +171,7 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
             try {
                 withContext(Dispatchers.IO) { tools.install(terminal::print) }
                 toolsReady = true
+                if (project != null) startAnalyzer()
             } catch (e: CancellationException) { throw e } catch (e: Exception) { terminal.print("\u001B[31m${e.message ?: e}\u001B[0m\n") }
             installing = false; terminal.busy = false
         }
@@ -184,7 +224,8 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
     fun open(p: Project) {
         project = p; tabs.clear(); current = null; mode = Mode.CODE; panel = null; hits = emptyList()
         phase = BuildPhase.IDLE; result = null; steps = emptyList(); buildStatus = ""
-        terminal.open(p.root)
+        terminal.open(p.root); otherProblems = emptyList()
+        startAnalyzer()
         p.root.setLastModified(System.currentTimeMillis())
         io {
             loadTexts()
@@ -195,7 +236,7 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
         }
     }
     fun close() {
-        saveAll(); offline?.cancel(); offline = null; buildJob?.cancel(); github?.cancelled = true
+        analyzer.stop(); saveAll(); offline?.cancel(); offline = null; buildJob?.cancel(); github?.cancelled = true
         project = null; tabs.clear(); current = null; preview.clear(); refreshProjects()
     }
 
@@ -252,16 +293,20 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
 
     fun onEdit(f: OpenFile, v: TextFieldValue) {
         val old = f.edit
-        if (v.text == old.text) { if (v.selection != f.value.selection) f.completions = emptyList(); f.value = v; return }
+        if (v.text == old.text) {
+            if (v.selection != f.value.selection) { f.completions = emptyList(); f.value = v; cursorMoved(f) } else f.value = v
+            return
+        }
         val new = Edit(v.text, v.selection.start, v.selection.end)
         val e = Editing.onType(old, new)
+        f.shift(old.text, e.text)
         f.push(old, force = e.text.getOrNull(e.start - 1)?.isWhitespace() == true)
         f.value = if (e == new) v else TextFieldValue(e.text, TextRange(e.start, e.end))
         changed(f, complete = v.text.length > old.text.length)
     }
     fun apply(f: OpenFile, op: (Edit) -> Edit) = replace(f, op(f.edit))
     private fun replace(f: OpenFile, e: Edit) {
-        if (e.text != f.value.text) f.push(f.edit, true)
+        if (e.text != f.value.text) { f.push(f.edit, true); f.shift(f.value.text, e.text) }
         f.value = TextFieldValue(e.text, TextRange(e.start.coerceIn(0, e.text.length), e.end.coerceIn(0, e.text.length)))
         changed(f, false)
     }
@@ -272,15 +317,46 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
     }
     fun step(f: OpenFile, back: Boolean) {
         val e = f.step(back) ?: return
+        f.shift(f.value.text, e.text)
         f.value = TextFieldValue(e.text, TextRange(e.start, e.end)); changed(f, false)
     }
-    fun accept(f: OpenFile, c: Completion) = replace(f, index.apply(f.value.text, f.value.selection.start, c))
+    fun accept(f: OpenFile, c: Completion) {
+        replace(f, index.apply(f.value.text, f.value.selection.start, c))
+        // `Nome.` aberto pela sugestão pede logo a seguinte
+        if (f.value.text.getOrNull(f.value.selection.start - 1) == '.') suggest(f)
+    }
+    fun applyFix(f: OpenFile, x: QuickFix) {
+        val s = f.value.text
+        val at = f.value.selection.start
+        val r = x.apply(s)
+        val before = x.changes.filter { it.end <= at }.sumOf { it.text.length - (it.end - it.start) }
+        replace(f, Edit(r, (at + before).coerceIn(0, r.length)))
+    }
+    /** As correções do compilador ou, à falta delas, as da análise rápida. */
+    fun fixesOf(p: Problem): List<QuickFix> = p.fixes.ifEmpty {
+        val t = tabs.firstOrNull { it.path == p.file }?.value?.text ?: return emptyList()
+        val fq = p.importFix
+        when {
+            fq != null -> { val n = Editing.addImport(t, fq); if (n == t) emptyList() else listOf(QuickFix("Importar $fq", listOf(Change(0, t.length, n)))) }
+            p.message == "Import não utilizado" -> listOf(QuickFix("Apagar o import", listOf(Change(p.start, minOf(t.length, p.end + 1), ""))), QuickFix("Organizar os imports", listOf(Change(0, t.length, Editing.optimizeImports(t)))))
+            else -> emptyList()
+        }
+    }
+    fun nextProblem(f: OpenFile) {
+        val l = f.problems.sortedBy { it.start }
+        val p = l.firstOrNull { it.start > f.value.selection.start } ?: l.firstOrNull() ?: run { message = "Sem problemas neste ficheiro"; return }
+        goTo(f, p.start)
+    }
+    fun goToLine(n: Int) { current?.let { goTo(it, Editing.offsetOfLine(it.value.text, n)) } }
     fun format(f: OpenFile) {
         if (!f.path.endsWith(".kt") && !f.path.endsWith(".kts")) { message = "Só é possível formatar Kotlin"; return }
         apply(f) { val t = Editing.format(it.text); Edit(t, Editing.offsetOfLine(t, Editing.lineOf(it.text, it.start))) }
     }
     fun fixImports(f: OpenFile) {
-        val fixes = f.problems.mapNotNull { it.importFix }.distinct()
+        val fixes = f.problems.flatMap { p ->
+            val t = p.importFix ?: p.fixes.firstOrNull { it.title.startsWith("Importar ") }?.title?.removePrefix("Importar ")
+            if (t == null) emptyList() else if (!t.startsWith("getValue")) listOf(t) else listOfNotNull("androidx.compose.runtime.getValue", if ("setValue" in t) "androidx.compose.runtime.setValue" else null)
+        }.distinct()
         if (fixes.isEmpty()) { message = "Não há imports em falta"; return }
         apply(f) { e -> val t = fixes.fold(e.text) { s, i -> Editing.addImport(s, i) }; Edit(t, e.start + t.length - e.text.length) }
     }
@@ -289,12 +365,10 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
         f.dirty = true
         texts = texts + (f.path to f.value.text)
         if (!complete) f.completions = emptyList() else {
-            val v = f.value
-            viewModelScope.launch {
-                val c = withContext(Dispatchers.Default) { index.complete(f.path, v.text, v.selection.start) }
-                if (f.value.text == v.text && f.value.selection == v.selection) f.completions = c
-            }
+            val c = f.value.text.getOrNull(f.value.selection.start - 1)
+            if (c != null && (c.isLetterOrDigit() || c == '_' || c == '.' || c == '$')) suggest(f) else f.completions = emptyList()
         }
+        cursorMoved(f)
         analyze(350)
         saving?.cancel()
         saving = viewModelScope.launch { delay(1200); saveNow() }
@@ -308,11 +382,74 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
             val open = tabs.toList()
             val p = project ?: return@launch
             val found = withContext(Dispatchers.Default) { index.update(t); open.map { f -> t[f.path]?.let { index.problems(f.path, it) } ?: emptyList() } }
-            open.forEachIndexed { i, f -> if (t[f.path] == f.value.text) f.problems = found[i] }
+            val compiler = analyzer.state == AnalysisState.READY
+            open.forEachIndexed { i, f -> if (t[f.path] == f.value.text) f.fromText(found[i], compiler && f.path.endsWith(".kt")) }
             structure = current?.let { index.outline(it.path) } ?: emptyList()
-            val (s, c) = withContext(Dispatchers.IO) { p.strings() to p.colors() }
+            val (s, c) = withContext(Dispatchers.IO) { resources = p.resourceClass(); p.strings() to p.colors() }
             preview.load(index.files(), s, c, current?.path)
+            delay(if (wait == 0L) 0 else 500)
+            compile()
         }
+    }
+
+    // ---- análise com o compilador ----
+
+    private fun sources(): Map<String, String> = texts.filterKeys { it.endsWith(".kt") && "/test/" !in it && "/androidTest/" !in it } + ("@R.kt" to resources)
+    private val one = Mutex()
+    private var turn = 0
+    private var active = true
+
+    fun startAnalyzer() {
+        val p = project ?: return
+        tabs.forEach { it.forgetCompiler() }
+        analyzer.start(p.root) { analyze(0); val first = analysis; viewModelScope.launch { first?.join(); one.withLock { analyzer.warm(sources()) } } }
+    }
+    /** Ao sair da app, a análise para: ocuparia memória sem utilidade. */
+    fun pause() { active = false; saveAll(); analyzer.stop() }
+    fun resume() { if (!active) { active = true; if (project != null && phase != BuildPhase.RUNNING) startAnalyzer() } }
+
+    private suspend fun compile() {
+        if (analyzer.state != AnalysisState.READY) return
+        val t = texts
+        val found = one.withLock { analyzer.check(sources()) } ?: return
+        val by = found.groupBy { it.file }
+        for (f in tabs) if (f.path.endsWith(".kt") && f.value.text == t[f.path]) f.fromCompiler(by[f.path] ?: emptyList())
+        val open = tabs.map { it.path }.toSet()
+        otherProblems = found.filter { it.file !in open }
+    }
+
+    /** Sugestões: as do texto aparecem logo; as do compilador substituem-nas quando chegam. */
+    fun suggest(f: OpenFile) {
+        val v = f.value
+        val at = v.selection.start
+        val n = ++turn
+        fun still() = n == turn && f.value.text == v.text && f.value.selection == v.selection
+        viewModelScope.launch {
+            val quick = withContext(Dispatchers.Default) { index.complete(f.path, v.text, at) }
+            if (!still()) return@launch
+            f.chosen = 0; f.completions = quick
+            if (!f.path.endsWith(".kt") || analyzer.state != AnalysisState.READY) return@launch
+            val r = one.withLock { if (!still()) null else analyzer.complete(sources(), f.path, v.text, at) } ?: return@launch
+            if (still() && r.isNotEmpty()) { f.chosen = 0; f.completions = quick.filter { q -> q.detail in LIVE && v.text.substring(0, at).endsWith(q.label) } + r + quick.filter { q -> q.detail in LIVE && !v.text.substring(0, at).endsWith(q.label) }.take(3) }
+        }
+    }
+
+    private var hint: Job? = null
+    private fun cursorMoved(f: OpenFile) {
+        hint?.cancel()
+        val v = f.value
+        if (!f.path.endsWith(".kt") || analyzer.state != AnalysisState.READY || !Editing.insideCall(v.text, v.selection.start)) { f.info = null; return }
+        hint = viewModelScope.launch {
+            delay(350)
+            val r = one.withLock { analyzer.info(sources(), f.path, v.text, v.selection.start) }
+            if (f.value.selection == v.selection) f.info = r?.takeIf { it.params.isNotEmpty() }
+        }
+    }
+    var quickInfo by mutableStateOf<String?>(null)
+    fun describe() = io {
+        val f = current ?: return@io
+        val r = one.withLock { analyzer.info(sources(), f.path, f.value.text, f.value.selection.start) }
+        if (r?.signature == null) message = if (analyzer.state == AnalysisState.READY) "Sem informação para este sítio" else analyzer.state.label else quickInfo = r.signature
     }
     fun refreshStructure() { structure = current?.let { index.outline(it.path) } ?: emptyList() }
 
@@ -331,14 +468,42 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
     }
     fun restore(f: OpenFile, s: File) = io { val t = withContext(Dispatchers.IO) { s.readText() }; replace(f, Edit(t, 0)); message = "Versão reposta. Podes anular." }
 
+    // ---- procurar e substituir no ficheiro ----
+
+    var finding by mutableStateOf(false)
+    var findText by mutableStateOf("")
+    var findCase by mutableStateOf(false)
+    fun matches(text: String): List<IntRange> = if (!finding || findText.isEmpty()) emptyList() else Regex(Regex.escape(findText), if (findCase) emptySet() else setOf(RegexOption.IGNORE_CASE)).findAll(text).map { it.range }.take(2000).toList()
+    fun findNext(f: OpenFile, forward: Boolean) {
+        val l = matches(f.value.text); if (l.isEmpty()) return
+        val m = if (forward) l.firstOrNull { it.first > f.value.selection.min } ?: l.first() else l.lastOrNull { it.first < f.value.selection.min } ?: l.last()
+        goTo(f, m.first); f.value = f.value.copy(selection = TextRange(m.first, m.last + 1))
+    }
+    fun replaceOne(f: OpenFile, with: String) {
+        val s = f.value.selection
+        if (s.min != s.max && f.value.text.substring(s.min, s.max).equals(findText, !findCase)) replace(f, Edit(f.value.text.replaceRange(s.min, s.max, with), s.min + with.length))
+        findNext(f, true)
+    }
+    fun replaceAll(f: OpenFile, with: String) {
+        val l = matches(f.value.text); if (l.isEmpty()) return
+        val b = StringBuilder(f.value.text); l.asReversed().forEach { b.replace(it.first, it.last + 1, with) }
+        replace(f, Edit(b.toString(), f.value.selection.start.coerceAtMost(b.length))); message = "${l.size} substituições"
+    }
+
     // ---- navegação e refactoring ----
 
     fun search(q: String, regex: Boolean, case: Boolean) = io { val t = texts; hits = withContext(Dispatchers.Default) { index.search(t, q, regex, case) } }
     fun word(): String? = current?.let { f -> index.wordAt(f.value.text, f.value.selection.start)?.let { (a, b) -> f.value.text.substring(a, b) } }
     fun goToDefinition() {
         val w = word() ?: return
-        val d = index.definitions(w).firstOrNull()
-        if (d == null) message = "Sem definição de '$w' no projeto" else goTo(d.file, d.pos)
+        val f = current ?: return
+        io {
+            val r = one.withLock { analyzer.info(sources(), f.path, f.value.text, f.value.selection.start) }
+            val d = index.definitions(w).firstOrNull()
+            if (r?.file != null) goTo(r.file, r.pos)
+            else if (r?.signature != null) quickInfo = r.signature
+            else if (d == null) message = "Sem definição de '$w' no projeto" else goTo(d.file, d.pos)
+        }
     }
     fun findUsages() { val w = word() ?: return; hits = index.usages(texts, w); panel = Panel.SEARCH }
     fun rename(old: String, new: String) = io {
@@ -386,6 +551,7 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
         val p = project ?: return
         if (!toolsReady) { openSetup(); return }
         if (echo) terminal.busy = true
+        analyzer.stop() // liberta memória para o compilador
         panel = Panel.BUILD
         phase = BuildPhase.RUNNING; result = null; steps = emptyList(); buildStatus = "A arrancar o compilador"
         val b = OfflineBuilder(app).also { offline = it }
@@ -401,7 +567,7 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
                 buildStatus = if (r.success) "APK pronto em $secs s" else "A compilação falhou"
                 if (echo) terminal.print((if (r.success) "" else r.log.trimEnd() + "\n") + "\u001B[${if (r.success) 32 else 31}m$buildStatus\u001B[0m\n")
                 if (r.success) install()
-            } catch (e: CancellationException) { throw e } catch (e: Exception) { if (offline === b) failed(e); if (echo) terminal.print("\u001B[31m${e.message}\u001B[0m\n") } finally { if (echo) terminal.busy = false }
+            } catch (e: CancellationException) { throw e } catch (e: Exception) { if (offline === b) failed(e); if (echo) terminal.print("\u001B[31m${e.message}\u001B[0m\n") } finally { if (echo) terminal.busy = false; if (active) startAnalyzer() }
         }
     }
     private fun localStep(s: String) {
@@ -459,7 +625,10 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
         link()?.let { saveLink(Link(it.repo, it.sha, null)) }
         phase = BuildPhase.IDLE; buildStatus = "Deixaste de seguir a compilação. No GitHub pode continuar até ao fim."
     }
-    private companion object { val LOCAL_STEPS = setOf("Recursos", "Kotlin", "Java", "DEX", "APK", "Assinatura") }
+    private companion object {
+        val LIVE = pt.forja.core.Library.LIVE.values.map { it.first }.toSet()
+        val LOCAL_STEPS = setOf("Recursos", "Kotlin", "Java", "DEX", "APK", "Assinatura")
+    }
 
     fun install() {
         val f = result?.apk ?: return

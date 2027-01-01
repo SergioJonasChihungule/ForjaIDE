@@ -130,4 +130,33 @@ class OfflineTest {
         d.pressEnter(); cursor("linha-nova")
         assertEquals("Devia voltar ao início da linha", 0, ide { it.vm.current!!.horizontal.value })
     }
+
+    private fun type(text: String) { inst.sendStringSync(text); Thread.sleep(300) }
+    private fun await(what: String, ms: Long = 90_000, f: (IdeViewModel) -> Boolean) {
+        val end = System.currentTimeMillis() + ms
+        while (System.currentTimeMillis() < end) { if (ide { f(it.vm) }) return; Thread.sleep(200) }
+        shot("falhou")
+        throw AssertionError("$what: " + ide { a -> a.vm.analyzer.state.name + " | " + a.vm.current!!.problems.joinToString { it.message } + " | " + a.vm.current!!.completions.take(8).joinToString { it.label } } + " | " + File(ctx.cacheDir, "analise.log").takeIf { it.exists() }?.readText()?.takeLast(1500))
+    }
+
+    /** Erros de tipos, sugestões do compilador e correções, tal como se usam no editor. */
+    @Test fun f_editorComCompilador() {
+        start(); tap(By.text("Minha app"))
+        await("a análise não arrancou") { it.analyzer.state == AnalysisState.READY }
+        val end = ide { a -> a.vm.current!!.value.text.length }
+        ide { a -> a.vm.goTo(a.vm.current!!.path, end) }
+        tap(By.clazz("android.widget.EditText")); ide { a -> val f = a.vm.current!!; f.value = f.value.copy(selection = androidx.compose.ui.text.TextRange(f.value.text.length)) }; Thread.sleep(500)
+        val t0 = System.currentTimeMillis()
+        type("fun teste(nome: String) {\nval n: Int = nome\n")
+        await("não assinalou o tipo errado") { v -> v.current!!.problems.any { "Tipo incompatível" in it.message && it.fixes.isNotEmpty() } }
+        println("FORJA erro de tipo assinalado em ${System.currentTimeMillis() - t0} ms"); shot("9-erro")
+        type("print(\"oi $")
+        await("não sugeriu as variáveis") { v -> v.current!!.completions.map { it.label }.containsAll(listOf("nome", "n")) }; shot("9-variaveis")
+        val t1 = System.currentTimeMillis()
+        type("nome\")\nnome.subst")
+        await("não sugeriu membros de String") { v -> v.current!!.completions.any { it.label == "substringBefore" && it.type == "String" } }
+        println("FORJA sugestões do compilador em ${System.currentTimeMillis() - t1} ms"); see(By.textContains("substringBefore")); shot("9-sugestoes")
+        ide { a -> val f = a.vm.current!!; val p = f.problems.first { "Tipo incompatível" in it.message }; f.value = f.value.copy(selection = androidx.compose.ui.text.TextRange(p.start)); f.completions = emptyList() }
+        tap(By.textContains("toInt()")); await("a correção não resolveu o erro") { v -> v.current!!.value.text.contains("val n: Int = nome.toInt()") && v.current!!.problems.none { "Tipo incompatível" in it.message } }; shot("9-corrigido")
+    }
 }

@@ -206,9 +206,11 @@ private fun IdeScreen(vm: IdeViewModel) {
 @Composable
 private fun Work(vm: IdeViewModel, wide: Boolean, modifier: Modifier, openTree: () -> Unit) {
     var renaming by remember { mutableStateOf<String?>(null) }
+    var surrounding by remember { mutableStateOf(false) }
+    var line by remember { mutableStateOf(false) }
     LaunchedEffect(vm.current) { vm.refreshStructure() }
     Column(modifier) {
-        Bar(vm, wide, openTree) { renaming = vm.word() }
+        Bar(vm, wide, openTree, { renaming = vm.word() }, { surrounding = true }, { line = true })
         Tabs(vm)
         Box(Modifier.weight(1f)) {
             val f = vm.current
@@ -223,11 +225,14 @@ private fun Work(vm: IdeViewModel, wide: Boolean, modifier: Modifier, openTree: 
         }
         Panels(vm)
     }
+    vm.current?.let { f -> if (surrounding) SurroundDialog(vm, f) { surrounding = false } }
+    if (line) NameDialog("Ir para a linha", "", "Ir", { line = false }, "Número") { n -> n.toIntOrNull()?.let { vm.goToLine(it) } }
+    vm.quickInfo?.let { t -> AlertDialog(onDismissRequest = { vm.quickInfo = null }, title = { Text("Informação") }, text = { Text(t, Modifier.verticalScroll(rememberScrollState()), fontFamily = FontFamily.Monospace) }, confirmButton = { TextButton(onClick = { vm.quickInfo = null }) { Text("Fechar") } }) }
     renaming?.let { old -> NameDialog("Mudar o nome de $old em todo o projeto", old, "Mudar nome", { renaming = null }) { vm.rename(old, it) } }
 }
 
 @Composable
-private fun Bar(vm: IdeViewModel, wide: Boolean, openTree: () -> Unit, onRename: () -> Unit) {
+private fun Bar(vm: IdeViewModel, wide: Boolean, openTree: () -> Unit, onRename: () -> Unit, onSurround: () -> Unit, onLine: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     val p = vm.project ?: return
     val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { u: Uri? -> if (u != null) vm.exportProject(p, u) }
@@ -246,9 +251,19 @@ private fun Bar(vm: IdeViewModel, wide: Boolean, openTree: () -> Unit, onRename:
                 @Composable fun It(l: String, on: Boolean = true, go: () -> Unit) = DropdownMenuItem(text = { Text(l) }, onClick = { menu = false; go() }, enabled = on)
                 if (f != null) {
                     It("Formatar código") { vm.format(f) }
-                    It("Importar o que falta", f.problems.any { it.importFix != null }) { vm.fixImports(f) }
+                    It("Importar o que falta") { vm.fixImports(f) }
+                    It("Organizar imports", f.path.endsWith(".kt")) { vm.apply(f) { e -> val t = Editing.optimizeImports(e.text); e.copy(text = t, start = (e.start + t.length - e.text.length).coerceIn(0, t.length), end = (e.start + t.length - e.text.length).coerceIn(0, t.length)) } }
+                    It("Problema seguinte", f.problems.isNotEmpty()) { vm.nextProblem(f) }
+                    HorizontalDivider()
+                    It("Procurar no ficheiro") { vm.finding = true }
+                    It("Ir para a linha") { onLine() }
                     It("Ir para a definição") { vm.goToDefinition() }
                     It("Procurar utilizações") { vm.findUsages() }
+                    It("Ver tipo e assinatura") { vm.describe() }
+                    HorizontalDivider()
+                    It("Envolver com…") { onSurround() }
+                    It("Extrair para variável", f.value.selection.start != f.value.selection.end) { vm.apply(f, Editing::extractVariable) }
+                    It("Alargar a seleção") { vm.apply(f, Editing::expand) }
                     It("Mudar nome", vm.word() != null) { onRename() }
                     HorizontalDivider()
                     It("Comentar linha") { vm.apply(f, Editing::toggleComment) }
@@ -338,10 +353,10 @@ private fun FileTree(vm: IdeViewModel, modifier: Modifier, onOpen: () -> Unit) {
 }
 
 @Composable
-private fun NameDialog(title: String, initial: String, confirm: String, onClose: () -> Unit, onOk: (String) -> Unit) {
+private fun NameDialog(title: String, initial: String, confirm: String, onClose: () -> Unit, label: String = "Nome", onOk: (String) -> Unit) {
     var s by remember { mutableStateOf(initial) }
     AlertDialog(
-        onDismissRequest = onClose, title = { Text(title) }, text = { OutlinedTextField(value = s, onValueChange = { s = it }, singleLine = true, label = { Text("Nome") }) },
+        onDismissRequest = onClose, title = { Text(title) }, text = { OutlinedTextField(value = s, onValueChange = { s = it }, singleLine = true, label = { Text(label) }) },
         confirmButton = { TextButton(onClick = { onOk(s.trim()); onClose() }, enabled = s.isNotBlank()) { Text(confirm) } }, dismissButton = { TextButton(onClick = onClose) { Text("Cancelar") } }
     )
 }
@@ -350,14 +365,14 @@ private fun NameDialog(title: String, initial: String, confirm: String, onClose:
 
 @Composable
 private fun Panels(vm: IdeViewModel) {
-    val problems = vm.tabs.flatMap { it.problems }
+    val problems = vm.tabs.flatMap { it.problems } + vm.otherProblems
     Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer)) {
         vm.panel?.let { p ->
             HorizontalDivider()
             Row(verticalAlignment = Alignment.CenterVertically) { Text(p.label, Modifier.weight(1f).padding(start = 12.dp), style = MaterialTheme.typography.titleSmall); IconButton(onClick = { vm.panel = null }) { Icon(Icons.Default.ExpandMore, "Fechar painel") } }
             Box(Modifier.fillMaxWidth().height(240.dp)) {
                 when (p) {
-                    Panel.PROBLEMS -> ProblemList(vm, problems, "Sem problemas nos ficheiros abertos.")
+                    Panel.PROBLEMS -> Column { Text(vm.analyzer.state.label, Modifier.padding(horizontal = 12.dp, vertical = 4.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant); ProblemList(vm, problems.sortedBy { it.severity }, "Sem problemas.") }
                     Panel.SEARCH -> SearchPanel(vm)
                     Panel.STRUCTURE -> LazyColumn { items(vm.structure) { s -> Column(Modifier.fillMaxWidth().clickable { vm.goTo(s.file, s.pos) }.padding(start = (12 + s.depth * 16).dp, top = 6.dp, bottom = 6.dp, end = 12.dp)) { Text(s.name, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodyMedium); Text("${s.kind} ${s.detail}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) } } }
                     Panel.BUILD -> BuildPanel(vm)
@@ -389,9 +404,9 @@ private fun ProblemList(vm: IdeViewModel, l: List<Problem>, empty: String) {
                     Text(p.message, style = MaterialTheme.typography.bodyMedium, color = if (p.severity == Severity.ERROR) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.secondary)
                     if (p.file.isNotEmpty()) Text("${p.file.substringAfterLast('/')}, linha ${p.line}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                val fq = p.importFix
                 val f = vm.tabs.firstOrNull { it.path == p.file }
-                if (fq != null && f != null) TextButton(onClick = { vm.apply(f) { e -> val t = Editing.addImport(e.text, fq); e.copy(text = t, start = e.start + t.length - e.text.length, end = e.end + t.length - e.text.length) } }) { Text("Importar") }
+                val x = if (f == null) null else vm.fixesOf(p).firstOrNull()
+                if (f != null && x != null) TextButton(onClick = { vm.applyFix(f, x) }, modifier = Modifier.widthIn(max = 150.dp)) { Text(if (x.title.startsWith("Importar ")) "Importar" else x.title, maxLines = 2) }
             }
         }
     }

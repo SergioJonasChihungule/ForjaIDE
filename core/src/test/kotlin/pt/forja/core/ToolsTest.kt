@@ -124,4 +124,26 @@ class ToolsTest {
         sh.run("sleep 60"); Thread.sleep(300); sh.interrupt(); assertTrue(done()!!.first != 0)
         sh.run("echo vivo"); assertEquals(0, done()!!.first); sh.close()
     }
+
+    @Test fun variaveisEmStrings() {
+        val ix = ProjectIndex()
+        fun c(s: String): List<Completion> { val i = s.indexOf('|'); val t = s.replace("|", ""); ix.update(mapOf("A.kt" to t)); return ix.complete("A.kt", t, i) }
+        val d = "$"
+        assertEquals(listOf("idade", "nome"), c("fun f(nome: String) { val idade = 3; print(\"Olá, $d|!\") }").map { it.label })
+        assertEquals(listOf("nome"), c("fun f(nome: String) { print(\"Olá, ${d}no|!\") }").map { it.label })
+        assertEquals("{nome}|", c("fun f(nome: String) { print(\"$d|abc\") }")[0].insert)
+        assertTrue(c("fun f(nome: String) { print(\"custa no|\") }").isEmpty())
+    }
+    @Test fun refatorar() {
+        fun sel(s: String): Edit { val a = s.indexOf('<'); val b = s.indexOf('>'); return Edit(s.removeRange(b, b + 1).removeRange(a, a + 1), a, b - 1) }
+        assertEquals("    if () {\n        a()\n        b()\n    }\nc", Editing.surround(sel("    <a()\n    b()>\nc"), Editing.SURROUND[0].second).text)
+        assertEquals("fun f() {\n    val total = lista.total()\n    print(total)\n}", Editing.extractVariable(sel("fun f() {\n    print(<lista.total()>)\n}")).text)
+        var e = Edit("f(ab + c)", 3); val r = ArrayList<String>(); repeat(3) { e = Editing.expand(e); r.add(e.text.substring(e.start, e.end)) }; assertEquals(listOf("ab", "ab + c", "(ab + c)"), r)
+        assertEquals("package a\n\nimport b.A\nimport b.C\n\nval x = C + \"$\\{A}\"".replace("$\\", "$"), Editing.optimizeImports("package a\n\nimport b.C\nimport b.D\nimport b.A\n\nval x = C + \"$\\{A}\"".replace("$\\", "$")))
+        assertEquals("aXc", QuickFix("", listOf(Change(1, 2, "X"))).apply("abc"))
+    }
+    @Test fun classeR() {
+        val d = Files.createTempDirectory("r").toFile(); val p = Templates.create(d, "X", "a.b", "vazio")
+        val r = p.resourceClass(); assertTrue(r, r.contains("object string") && r.contains("`app_name`") && r.contains("`ic_launcher`")); assertEquals(0, Parser(r).parseFile().errors.size); d.deleteRecursively()
+    }
 }

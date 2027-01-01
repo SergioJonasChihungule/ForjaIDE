@@ -66,6 +66,39 @@ class Tools(private val context: Context) {
     private fun info(print: (String) -> Unit, s: String) = print("\u001B[90m[${SimpleDateFormat("HH:mm:ss", Locale.ROOT).format(Date())}]$RESET $GREEN[INFO]$RESET $s\n")
     private fun step(print: (String) -> Unit, s: String) = print("$CYAN==>$RESET $BOLD$s$RESET\n")
 
+    /** O compilador e a análise vêm no APK, para evoluírem sem nova descarga; as bibliotecas grandes estão nas ferramentas. */
+    private fun engine(): List<File> {
+        val stamp = context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime.toString()
+        val dir = File(context.filesDir, "motor")
+        synchronized(LOCK) {
+            if (File(dir, "versao").takeIf { it.exists() }?.readText() != stamp) {
+                dir.deleteRecursively(); dir.mkdirs()
+                context.assets.list("motor").orEmpty().forEach { n -> context.assets.open("motor/$n").use { i -> File(dir, n).outputStream().use { i.copyTo(it) } } }
+                File(dir, "versao").writeText(stamp)
+            }
+        }
+        return dir.listFiles().orEmpty().filter { it.extension == "jar" }.sortedBy { it.name }
+    }
+
+    /** Prepara um processo Java com as ferramentas de [kit]. */
+    fun java(kit: File, heap: Long, main: String, vararg args: String): ProcessBuilder {
+        val jre = File(kit, "jre")
+        val tmp = File(context.cacheDir, "tmp").apply { mkdirs() }
+        val cp = engine() + File(kit, "tools").listFiles().orEmpty().sortedBy { it.name }
+        val cmd = listOf(
+            File(jre, "bin/java").path, "-Xmx${heap}m", "-Xss4m", "-XX:+UseSerialGC", "-XX:-UsePerfData", "-XX:TieredStopAtLevel=1",
+            "-Djava.io.tmpdir=${tmp.path}", "-Duser.home=${tmp.path}", "-Djdk.lang.Process.launchMechanism=VFORK", "-Dfile.encoding=UTF-8", "-Dstdout.encoding=UTF-8", "-Djava.awt.headless=true",
+            "-cp", cp.joinToString(":") { it.path }, main
+        ) + args
+        return ProcessBuilder(cmd).directory(context.cacheDir).apply {
+            environment().apply {
+                remove("LD_PRELOAD")
+                put("LD_LIBRARY_PATH", listOf(File(jre, "lib"), File(jre, "lib/server"), File(kit, "native")).joinToString(":") { it.path })
+                put("HOME", tmp.path); put("TMPDIR", tmp.path); put("LANG", "C.UTF-8")
+            }
+        }
+    }
+
     private fun check(tool: String, arg: String, print: (String) -> Unit) {
         val p = ProcessBuilder(File(bin, tool).path, arg).redirectErrorStream(true).start()
         val o = p.inputStream.bufferedReader().readText().lines().filter { it.isNotBlank() && !it.contains("linker") }.joinToString("\n")
@@ -169,6 +202,7 @@ class Tools(private val context: Context) {
 
     companion object {
         const val VERSION = 1
+        private val LOCK = Any()
         private const val NEEDED = 900_000_000L
         private const val BOLD = "\u001B[1m"; private const val RESET = "\u001B[0m"; private const val GREEN = "\u001B[32m"; private const val RED = "\u001B[31m"; private const val CYAN = "\u001B[36m"
         private const val BANNER = "\u001B[1;32m" +
