@@ -34,6 +34,7 @@ Um assistente pede o acesso a todos os ficheiros (opcional) e descarrega as ferr
 | Variantes | Cada combinação de `productFlavors` e `buildTypes`, com identificador, versão, `BuildConfig`, código, recursos e manifesto próprios. Escolhe-se no menu lateral, onde também se cria um tipo de testes ou um sabor |
 | Assistente | Perguntas a um modelo Claude sobre o projeto, com a tua chave da API, e aplicação das alterações propostas |
 | Compilação | No próprio telemóvel, com vários módulos, saída em direto, tarefas reaproveitadas quando nada mudou, código novo aplicado sem reinstalar (Android 8.1 ou superior), erros clicáveis, instalação e abertura automática. GitHub Actions como alternativa |
+| Segundo plano | A compilação continua com a Forja fora do ecrã, com o ecrã apagado ou depois de a tirares dos recentes. Uma notificação mostra o passo, o progresso e o botão *Parar*; no fim diz se está instalado, se falta confirmares ou quantos erros há e onde, e um toque abre a app ou a linha do erro |
 | Ferramentas | Procurar em todo o lado, substituir no projeto, inspeção de código, TODO, marcadores, recursos, ícones vetoriais e ícone da app, seletor de cor com contraste, extrair texto para recurso, estrutura do projeto e permissões, analisador de APK |
 | Criar | "+" em cada pasta: propõe os ficheiros e pastas que fazem sentido ali, com nome e estrutura prontos. 23 modelos Kotlin, recursos Android, JSON para data classes com leitura, tema Material 3 claro e escuro a partir de uma cor |
 | Publicar | Traduções com o que falta, análise de stack traces com explicação e salto para o código, chave própria, APK e `.aab` para o Google Play, com R8 |
@@ -46,6 +47,7 @@ Um assistente pede o acesso a todos os ficheiros (opcional) e descarrega as ferr
 - O terminal não é um pseudo-terminal: programas de ecrã inteiro, como `vi` ou `top`, não funcionam. Não há `apt` nem `git`.
 - A análise completa precisa das ferramentas instaladas e usa até 640 MB de memória; para durante a compilação e quando sais da app. Sem ela, há uma análise rápida só de texto.
 - Não há dobragem de código.
+- Fora do ecrã, o Android não deixa abrir o instalador nem outra app: a Forja avisa e continua quando tocares na notificação. Alguns fabricantes fecham apps mesmo com um serviço ativo; nesses, tira a Forja da poupança de bateria.
 - O compilador offline só existe para ARM de 64 bits. Ocupa cerca de 320 MB depois de instalado.
 - As bibliotecas que vêm com a Forja (Compose, Material 3, Activity, Lifecycle, Navigation, corrotinas) usam sempre a versão dela, mesmo que peças outra; a compilação avisa. As outras precisam de Internet na primeira vez.
 - O compilador é o Kotlin 2.0.21 e o SDK 35: bibliotecas feitas para versões mais novas podem não compilar.

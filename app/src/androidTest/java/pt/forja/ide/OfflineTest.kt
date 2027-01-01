@@ -223,6 +223,46 @@ class OfflineTest {
         ide { a -> a.vm.breakpoints.remove(a.vm.breakpoints.list[0]) }
     }
 
+    /** Fora do ecrã a compilação continua, a notificação conta cada estado e um toque leva ao sítio certo. Nem fechar a Forja a para. */
+    @Test fun de_compilaEmSegundoPlano() {
+        val m = ctx.getSystemService(android.app.NotificationManager::class.java)
+        fun title(id: Int) = m.activeNotifications.firstOrNull { it.id == id }?.notification?.extras?.getCharSequence("android.title")?.toString()
+        fun wait(what: String, ms: Long, f: () -> Boolean) { val end = System.currentTimeMillis() + ms; while (!f()) { if (System.currentTimeMillis() > end) { shot("falhou"); throw AssertionError("$what. Em curso: ${title(BuildService.RUNNING)}. Resultado: ${title(BuildService.RESULT)}") }; Thread.sleep(50) } }
+        fun result(s: String) { wait("Faltou o resultado '$s'", 180_000) { title(BuildService.RESULT)?.contains(s) == true }; wait("A notificação de progresso devia sumir", 10_000) { title(BuildService.RUNNING) == null } }
+        fun follow(s: String) { d.openNotification(); see(By.textContains(s)); shot("7f-notificacao"); tap(By.textContains(s)) }
+        fun write(s: String) = ide { x -> x.vm.apply(x.vm.current!!) { Edit(s, 0) } }
+        start(); tap(By.text("Minha app")); see(By.clazz("android.widget.EditText")); Thread.sleep(1500)
+        val before = ide { it.vm.current!!.value.text }
+
+        // sai-se a meio: o código novo fica à espera e o toque recomeça a app
+        write("$before\nprivate val fora = 1\n"); ide { it.vm.build() }
+        wait("Não avisou que está a compilar", 20_000) { title(BuildService.RUNNING) == "A compilar Minha app" }
+        d.pressHome(); result("Código novo pronto"); follow("Toca para recomeçar")
+        see(By.pkg("com.exemplo.minhaapp").textContains("Olá"), 30_000); Thread.sleep(2500)
+
+        // com um erro, diz onde está e o toque abre essa linha
+        ctx.startActivity(ctx.packageManager.getLaunchIntentForPackage(ctx.packageName)!!.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); see(By.desc("Painel inferior"))
+        write("$before\nval errado: Int = \"texto\"\n"); ide { it.vm.build() }; d.pressHome()
+        result("A compilação falhou"); follow("MainActivity.kt:")
+        see(By.desc("Painel inferior")); Thread.sleep(1000)
+        assertEquals(before.lines().size + 1, ide { a -> val f = a.vm.current!!; Editing.lineOf(f.value.text, f.value.selection.start) })
+        assertEquals("Ao voltar, a notificação sai", null, title(BuildService.RESULT))
+
+        // tirar a Forja dos recentes não para a compilação, e o projeto continua aberto
+        write(before); ide { it.vm.build() }
+        wait("Não voltou a avisar", 20_000) { title(BuildService.RUNNING) != null }
+        ide { it.finishAndRemoveTask() }; result("Código novo pronto")
+        start(); see(By.desc("Painel inferior")); assertEquals("Minha app", ide { it.vm.project?.name }); assertEquals(BuildPhase.OK, ide { it.vm.phase })
+
+        // parar a partir da notificação
+        write("$before\nprivate val parar = 1\n"); ide { it.vm.build() }
+        wait("Não avisou antes de parar", 20_000) { title(BuildService.RUNNING) != null }
+        m.activeNotifications.first { it.id == BuildService.RUNNING }.notification.actions[0].actionIntent.send()
+        await("parar pela notificação", 10_000) { it.phase == BuildPhase.IDLE && it.buildStatus == "Compilação parada" }
+        wait("Parada, a notificação devia sumir", 10_000) { title(BuildService.RUNNING) == null }
+        write(before); Thread.sleep(1500)
+    }
+
     private fun cursor(what: String) {
         Thread.sleep(1500); d.waitForIdle()
         val s = ide { a ->

@@ -12,6 +12,10 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
     <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
+    <!-- Compilar com a Forja fora do ecrã ou com ele apagado; ver Background.kt -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Só fica ativa se for concedida por adb; ver README -->
     <uses-permission
         android:name="android.permission.READ_LOGS"
@@ -34,6 +38,9 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <service
+            android:name=".BuildService"
+            android:exported="false" />
         <!-- Recebe os registos das apps em desenvolvimento; só aceita a última instalada pelo IDE -->
         <provider
             android:name=".AppLogProvider"

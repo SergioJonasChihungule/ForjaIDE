@@ -11,6 +11,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
@@ -26,6 +27,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import pt.forja.core.AppConfig
+import pt.forja.core.BuildNotice
 import pt.forja.core.BuildResult
 import pt.forja.core.BuildStep
 import pt.forja.core.Completion
@@ -299,7 +301,7 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
 
     fun open(p: Project) {
         output.clear(); AppLog.lines.clear(); AppLog.open = true; AppLog.expected = p.applicationId()
-        restored = false; project = p; wanted = Variants.chosen(p.root); tabs.clear(); current = null; mode = Mode.CODE; panel = null; hits = emptyList()
+        forget(); restored = false; project = p; wanted = Variants.chosen(p.root); tabs.clear(); current = null; mode = Mode.CODE; panel = null; hits = emptyList()
         phase = BuildPhase.IDLE; finish(null); steps = emptyList(); buildStatus = ""
         terminal.open(p.root); otherProblems = emptyList()
         studio.opened(); breakpoints.opened()
@@ -321,7 +323,7 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
     }
     fun close() {
         analyzer.stop(); saveAll(); keepTabs(); offline?.cancel(); offline = null; buildJob?.cancel(); github?.cancelled = true
-        AppLog.open = false; DebugLink.release()
+        AppLog.open = false; DebugLink.release(); forget()
         project = null; tabs.clear(); current = null; preview.clear(); refreshProjects()
     }
 
@@ -861,7 +863,7 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
                 buildStatus = if (fast) "Código pronto em $secs s" else if (r.success) "APK pronto em $secs s" else "A compilação falhou"
                 if (echo) terminal.print((if (r.success) "" else r.log.trimEnd() + "\n") + "\u001B[${if (r.success) 32 else 31}m$buildStatus\u001B[0m\n")
                 say(""); say(if (r.success) "COMPILADO COM SUCESSO em $secs s" else "A COMPILAÇÃO FALHOU em $secs s"); say("$executed tarefas executadas, $reused sem alterações")
-                if (fast) swap(id!!, b.code) else if (r.success) install(b.marker)
+                if (fast) swap(id!!, b.code) else if (r.success) install(b.marker) else tellFailed()
             } catch (e: CancellationException) { throw e } catch (e: Exception) { if (offline === b) { failed(e); say("ERRO: ${e.message}") }; if (echo) terminal.print("\u001B[31m${e.message}\u001B[0m\n") } finally { if (echo) terminal.busy = false; if (active) startAnalyzer() }
         }
     }
@@ -916,6 +918,7 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
             if (!r.success && !tested) { finish(r); panel = Panel.BUILD }
             steps = emptyList(); phase = if (r.success || tested) BuildPhase.IDLE else BuildPhase.FAILED
             buildStatus = if (r.success) done else if (tested) "Há testes que falharam" else "A compilação falhou"; say(""); say(buildStatus)
+            if (r.success || tested) tell(BuildNotice.done(p.name, buildStatus, "Toca para voltar à Forja")) else tellFailed()
             return if (each != null && !tested) null else r
         } catch (e: CancellationException) { b.cancel(); if (offline === b) phase = BuildPhase.IDLE; throw e } catch (e: Exception) { if (offline === b) failed(e); throw e } finally { if (active) startAnalyzer() }
     }
@@ -955,7 +958,7 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
                 }
                 saveLink(Link(repo, sha, sha))
                 await(g, store.login, repo, sha); saveLink(Link(repo, sha, null))
-            } catch (e: RemoteChanged) { phase = BuildPhase.IDLE; askOverwrite = e.repo } catch (e: CancellationException) { throw e } catch (e: Exception) { failed(e) }
+            } catch (e: RemoteChanged) { phase = BuildPhase.IDLE; askOverwrite = e.repo; tell(BuildNotice.confirm(p.name, "O repositório no GitHub mudou. Toca para decidires o que fazer")) } catch (e: CancellationException) { throw e } catch (e: Exception) { failed(e) }
         }
     }
     private fun watch(sha: String) {
@@ -971,7 +974,7 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
         val r = withContext(Dispatchers.IO) { g.await(owner, repo, sha, out) { s -> viewModelScope.launch { if (phase == BuildPhase.RUNNING) { steps = s; buildStatus = s.firstOrNull { it.status == "in_progress" }?.name ?: buildStatus } } } }
         finish(r); phase = if (r.success) BuildPhase.OK else BuildPhase.FAILED
         buildStatus = if (r.success) "APK pronto" else "A compilação falhou"
-        if (!r.success) panel = Panel.BUILD
+        if (!r.success) { panel = Panel.BUILD; tellFailed() }
         if (r.success) install()
     }
     /** Instala o APK que o GitHub Actions fez do commit atual, no repositório do projeto. Sem repositório, envia o projeto como em [buildOnline]. */
@@ -992,7 +995,7 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
             buildJob = viewModelScope.launch { try { await(g, sent.owner, sent.repo, sent.id) } catch (e: CancellationException) { throw e } catch (e: Exception) { failed(e) } }
         }
     }
-    private fun failed(e: Exception) { phase = BuildPhase.FAILED; buildStatus = e.message ?: "Erro desconhecido" }
+    private fun failed(e: Exception) { phase = BuildPhase.FAILED; buildStatus = e.message ?: "Erro desconhecido"; tellFailed() }
     fun cancelBuild() {
         offline?.let { b ->
             offline = null; b.cancel(); buildJob?.cancel()
@@ -1044,9 +1047,12 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
 
     /** Só mudou código: a app instalada recebe-o e recomeça, sem instalador. */
     private suspend fun swap(id: String, dex: List<File>) {
-        withContext(Dispatchers.IO) { Patch.put(app, id, dex) }
+        deploying = true
+        try { withContext(Dispatchers.IO) { Patch.put(app, id, dex) } } finally { deploying = false }
         say("> Tarefa :app:aplicarCodigo"); say("Aplicado a $id sem reinstalar"); buildStatus = "Código aplicado"
-        if (store.openAfter) DebugLink.restart(id) { launchApp() } else message = "O código novo entra quando abrires a app"
+        // a app pode estar a ser usada: fora da Forja só recomeça quando a pessoa tocar na notificação
+        if (away) tell(BuildNotice.done(project?.name ?: id, "Código novo pronto", "Toca para recomeçar a app com ele")) { DebugLink.restart(id) { launchApp() } }
+        else if (store.openAfter) DebugLink.restart(id) { launchApp() } else message = "O código novo entra quando abrires a app"
     }
     fun install(marker: String? = null) {
         val f = result?.apk ?: return
@@ -1056,26 +1062,34 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
             // fica escrito no painel: um aviso que desaparece deixava a ideia de que a instalação tinha falhado sem motivo
             noEngine = true; buildStatus = "APK pronto, mas não instalado"; panel = Panel.BUILD
             say(""); say("NÃO INSTALADO: este APK é da própria Forja e, feito no telemóvel, sai sem o motor de compilação. Instalado por cima desta, deixavas de poder compilar."); say("O APK do GitHub vem completo: usa o botão em baixo.")
+            tell(BuildNotice.done(project?.name ?: "Forja", "APK pronto, mas não instalado", "Toca para ver porquê"))
             return
         }
         if (!app.packageManager.canRequestPackageInstalls()) {
+            if (away) { later = { install(marker) }; tell(BuildNotice.confirm(project?.name ?: "", "Toca para autorizares a Forja a instalar apps")); return }
             message = "Autoriza a Forja a instalar apps e volta a compilar"
             try { app.startActivity(Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + app.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: android.content.ActivityNotFoundException) { }
             return
         }
+        val name = project?.name ?: id ?: ""
+        confirming = false; waiting = false
         deploying = true; installed = 0; buildStatus = "A instalar APK…"; say("> Tarefa :app:instalar")
         AppLog.expected = id
         viewModelScope.launch {
             try {
                 withContext(Dispatchers.IO) {
-                    installer.install(f, { viewModelScope.launch { installed = it } }) { error ->
-                        deploying = false
+                    installer.install(f, { viewModelScope.launch { installed = it } }, { screen ->
+                        if (away) { waiting = true; buildStatus = "Falta confirmar a instalação"; later = { confirm(screen) }; tell(BuildNotice.confirm(name, "Toca para confirmares a instalação")) } else confirm(screen)
+                    }) { error ->
+                        val gone = away
+                        deploying = false; waiting = false; confirming = false; later = null
                         say(error ?: "Instalado: $id")
                         if (error == null && id != null && marker != null) Patch.installed(app, id, marker)
-                        if (error != null) { buildStatus = error; message = error } else { buildStatus = "Instalado"; if (store.openAfter) launchApp() else message = "App instalada" }
+                        if (error != null) { buildStatus = error; message = error; if (gone) tell(BuildNotice.failed(name, error, emptyList()).copy(title = "$name · Não foi instalado")) }
+                        else { buildStatus = "Instalado"; if (gone) tell(BuildNotice.done(name, "Instalado", "Toca para abrir a app")) { launchApp() } else if (store.openAfter) launchApp() else message = "App instalada" }
                     }
                 }
-            } catch (e: Exception) { deploying = false; buildStatus = "Não foi possível instalar: ${e.message}"; say(buildStatus) }
+            } catch (e: Exception) { deploying = false; buildStatus = "Não foi possível instalar: ${e.message}"; say(buildStatus); tell(BuildNotice.failed(name, buildStatus, emptyList()).copy(title = "$name · Não foi instalado")) }
         }
     }
     fun launchApp() {
@@ -1101,5 +1115,57 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
         val p = tree.firstOrNull { it == m.groupValues[1] } ?: tree.firstOrNull { it.endsWith("/" + m.groupValues[1].substringAfterLast('/')) } ?: return null
         return m.groupValues[2].toIntOrNull()?.let { p to it }
     }
+
+    // ---- em segundo plano ----
+
+    /** O ecrã de confirmação do Android está à frente, aberto por nós: a pessoa não saiu. */
+    private var confirming = false
+    /** O instalador espera que a pessoa volte à Forja. */
+    private var waiting by mutableStateOf(false)
+    /** Há uma notificação com o resultado que ainda não foi visto. */
+    private var unseen by mutableStateOf(false)
+    /** O que ficou por fazer até a Forja voltar ao ecrã. */
+    private var later: (() -> Unit)? = null
+    /** O que fazer só se a pessoa voltar pela notificação. */
+    private var tapped: (() -> Unit)? = null
+    private val away get() = !active && !confirming
+    /** Fechar o ecrã não pode deitar isto fora; ver [Keep]. */
+    val working get() = phase == BuildPhase.RUNNING || deploying || unseen || studio.extras.busy
+
+    private fun confirm(screen: Intent) { waiting = false; confirming = true; buildStatus = "A instalar APK…"; app.startActivity(screen) }
+    /** Com a Forja à vista não se avisa de nada: está tudo no ecrã. */
+    private fun tell(n: BuildNotice, tap: (() -> Unit)? = null) {
+        if (!away) return
+        unseen = true; tapped = tap
+        BuildService.result(app, n)
+    }
+    private fun tellFailed() {
+        val first = buildProblems.firstOrNull { it.severity == Severity.ERROR && it.file in texts }
+        tell(BuildNotice.failed(project?.name ?: "Forja", buildStatus, buildProblems), first?.let { e -> { openFile(e.file, e.line) } })
+    }
+    private fun forget() { later = null; tapped = null; unseen = false; waiting = false; BuildService.clear(app) }
+    /** A Forja está outra vez no ecrã. [followed]: por um toque na notificação. */
+    fun arrive(followed: Boolean) {
+        val l = later; val t = tapped
+        later = null; tapped = null; unseen = false; BuildService.clear(app)
+        if (l != null) l() else if (followed) t?.invoke()
+    }
+    private val notice: BuildNotice? get() {
+        val name = project?.name ?: return null
+        return if (phase == BuildPhase.RUNNING) BuildNotice.building(name, buildStatus, progress) else if (deploying && !waiting) BuildNotice.installing(name, progress) else null
+    }
+    override fun onCleared() { BuildService.show(app, null, false) }
+    // no fim da classe: lê estado declarado mais acima
+    init {
+        viewModelScope.launch {
+            snapshotFlow { notice to working }.collect { (n, busy) ->
+                BuildService.show(app, n, active)
+                if (!busy) Keep.release()
+                // o Android deita fora atualizações demasiado seguidas
+                delay(300)
+            }
+        }
+    }
+
     fun ideLog(): String = File(app.cacheDir, "analise.log").takeIf { it.exists() }?.readText()?.takeLast(20_000) ?: ""
 }

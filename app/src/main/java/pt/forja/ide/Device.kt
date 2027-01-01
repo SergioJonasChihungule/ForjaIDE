@@ -65,8 +65,8 @@ class Installer(private val app: Application) {
     private val action = app.packageName + ".INSTALADO"
     private var receiver: BroadcastReceiver? = null
 
-    /** [done] recebe null quando correu bem, ou a mensagem de erro. Chamar fora da thread principal. */
-    fun install(apk: File, onProgress: (Int) -> Unit, done: (String?) -> Unit) {
+    /** [ask] recebe o ecrã de confirmação do sistema. [done] recebe null quando correu bem, ou a mensagem de erro. Chamar fora da thread principal. */
+    fun install(apk: File, onProgress: (Int) -> Unit, ask: (Intent) -> Unit, done: (String?) -> Unit) {
         val pi = app.packageManager.packageInstaller
         val p = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
         p.setSize(apk.length())
@@ -82,22 +82,22 @@ class Installer(private val app: Application) {
                     }
                     s.fsync(o)
                 }
-                register(id, done)
+                register(id, ask, done)
                 val flags = PendingIntent.FLAG_UPDATE_CURRENT or if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
                 s.commit(PendingIntent.getBroadcast(app, id, Intent(action).setPackage(app.packageName), flags).intentSender)
             }
         } catch (e: IOException) { pi.abandonSession(id); throw e }
     }
 
-    private fun register(id: Int, done: (String?) -> Unit) {
+    private fun register(id: Int, ask: (Intent) -> Unit, done: (String?) -> Unit) {
         receiver?.let { try { app.unregisterReceiver(it) } catch (_: IllegalArgumentException) { } }
         val r = object : BroadcastReceiver() {
             override fun onReceive(c: Context, i: Intent) {
                 if (i.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1) != id) return
                 val st = i.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
                 if (st == PackageInstaller.STATUS_PENDING_USER_ACTION) {
-                    @Suppress("DEPRECATION") val ask = i.getParcelableExtra<Intent>(Intent.EXTRA_INTENT) ?: return
-                    app.startActivity(ask.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return
+                    @Suppress("DEPRECATION") val screen = i.getParcelableExtra<Intent>(Intent.EXTRA_INTENT) ?: return
+                    ask(screen.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return
                 }
                 receiver = null
                 try { app.unregisterReceiver(this) } catch (_: IllegalArgumentException) { }

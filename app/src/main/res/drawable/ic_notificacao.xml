@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A bigorna do ícone. O Android só usa a transparência e pinta-a de uma cor -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="52"
+    android:viewportHeight="52">
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M2,12h48v8c-10,0 -16,5 -16,12h6v8h-28v-8h6c0,-7 -4,-12 -16,-14z" />
+</vector>
