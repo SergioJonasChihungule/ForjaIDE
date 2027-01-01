@@ -198,7 +198,6 @@ internal object XmlSchema {
             transition>animated-selector: AnimatedStateListDrawableTransition
             animated-selector: AnimatedStateListDrawable
             animation-list: AnimationDrawable
-            level-list: LevelListDrawable
             item>selector: StateListDrawableItem DrawableStates
             item>animated-selector: AnimatedStateListDrawableItem DrawableStates
             item>layer-list: LayerDrawableItem
@@ -236,7 +235,6 @@ internal object XmlSchema {
             gradient: GradientColor
         """),
         XmlKind.MENU to table("""
-            menu: Menu
             group: MenuGroup
             item: MenuItem
         """),

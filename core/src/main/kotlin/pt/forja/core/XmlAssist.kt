@@ -138,7 +138,7 @@ class XmlAssist(private val android: XmlCatalog) {
         fun body(tag: String): String {
             if (!fresh) return "$tag|"
             val attrs = ArrayList<String>()
-            if (parent == null && w.kind != XmlKind.VALUES && XmlSchema.groups(w.kind, tag, null).isNotEmpty() || parent == null && w.kind == XmlKind.LAYOUT || parent == null && tag == "adaptive-icon") attrs.add("xmlns:android=\"${XmlSchema.ANDROID}\"")
+            if (parent == null && w.kind != XmlKind.VALUES && (w.kind != XmlKind.XML || XmlSchema.groups(w.kind, tag, null).isNotEmpty())) attrs.add("xmlns:android=\"${XmlSchema.ANDROID}\"")
             val need = XmlSchema.required(w.kind, tag, parent)
             need.forEachIndexed { i, a -> attrs.add("$a=\"${if (i == 0) "|" else ""}\"") }
             if (attrs.isEmpty()) return if (w.kind == XmlKind.VALUES && tag == "resources") "$tag>\n$base    |\n$base</$tag>" else "$tag|"
@@ -229,9 +229,20 @@ class XmlAssist(private val android: XmlCatalog) {
         }
         XmlSchema.plain(w.kind, node.name, p.stack.lastOrNull()?.name).keys.forEachIndexed { i, n -> if (n !in has) out.add(Item(n, if (named) "$n|" else "$n=\"|\"", kind = "attr", rank = i - 20)) }
         if (p.stack.isEmpty()) XmlSchema.SPACES.forEach { (k, uri) -> if (spaces[k] == null && (k != "app" || w.kind != XmlKind.VALUES)) out.add(Item("xmlns:$k", if (named) "xmlns:$k|" else "xmlns:$k=\"$uri\"|", kind = "attr", rank = if (q.startsWith("x")) 0 else 700)) }
-        if (w.kind != XmlKind.VALUES || p.stack.isNotEmpty()) (if (w.kind == XmlKind.MANIFEST) XmlSchema.TOOLS_MANIFEST else XmlSchema.TOOLS).keys.forEach { n ->
-            if (n == "context" && p.stack.isNotEmpty() || n in setOf("listitem", "itemCount", "listheader", "listfooter") && w.chain(node.name).none { it.simple in setOf("AdapterView", "RecyclerView", "ViewPager2") } || n == "parentTag" && node.name != "merge" || n == "openDrawer" && node.name.substringAfterLast('.') != "DrawerLayout") return@forEach
-            if (n == "shrinkMode" || n == "keep" || n == "discard") return@forEach
+        (if (w.kind == XmlKind.MANIFEST) XmlSchema.TOOLS_MANIFEST else XmlSchema.TOOLS).keys.forEach { n ->
+            val tag = node.name.substringAfterLast('.')
+            val fits = when (n) {
+                "ignore", "targetApi" -> true
+                "shrinkMode", "keep", "discard" -> w.kind == XmlKind.XML && p.stack.isEmpty()
+                "node", "replace", "remove", "strict", "overrideLibrary", "selector" -> true
+                "context", "menu", "showIn", "viewBindingIgnore" -> w.kind == XmlKind.LAYOUT && p.stack.isEmpty()
+                "locale" -> p.stack.isEmpty() && node.name == "resources"
+                "listitem", "itemCount", "listheader", "listfooter" -> w.chain(node.name).any { it.simple in setOf("AdapterView", "RecyclerView", "ViewPager2") }
+                "parentTag" -> node.name == "merge"; "openDrawer" -> tag == "DrawerLayout"; "layout" -> tag == "fragment" || tag == "FragmentContainerView"; "composableName" -> tag == "ComposeView"
+                "viewBindingType" -> w.kind == XmlKind.LAYOUT && "android:id" in node.attrs
+                else -> false
+            }
+            if (!fits) return@forEach
             add("tools", n, null, 600)
         }
         // `tools:` aceita também qualquer atributo da vista, só para a pré-visualização
@@ -297,6 +308,7 @@ class XmlAssist(private val android: XmlCatalog) {
         if (name == "name" && w.kind == XmlKind.NAVIGATION && node.name == "activity") return classes("Activity")
         if (name == "onClick") return w.classes.filter { w.extends(it, "Activity") }.flatMap { c -> c.handlers.map { Item(it, kind = "fun", type = c.simple) } }
         if (name == "parentTag") return android.views.values.plus(lib.views.values).filter { !it.abstract && w.isGroup(it.name) }.map { Item(if (it.name.startsWith("android.widget.")) it.simple else it.name, kind = "class") }
+        if (name == "autofillHints") return HINTS.mapIndexed { i, x -> Item(x, rank = i) }
         if (name == "targetApi") return (21..37).reversed().map { Item(it.toString(), rank = -it) }
         XmlSchema.LIBRARY_CLASSES[name]?.let { l -> if (w.lib(name) != null) return l.map { Item(it, kind = "class") } + if (name == "layout_behavior") classes("Behavior") else classes("LayoutManager") }
         return null
@@ -338,10 +350,12 @@ class XmlAssist(private val android: XmlCatalog) {
             if (q.isNotEmpty() && !q.startsWith("?")) android.lists[t].orEmpty().forEach { out.add(Item("@android:$t/$it", kind = "res", type = "Android", rank = 800)) }
         }
         if (types.isNotEmpty() && q.startsWith("?")) {
-            fun fits(x: XmlAttr) = x.formats.isEmpty() || (x.formats intersect a.formats).isNotEmpty()
+            // quase todos aceitam `reference`: o que decide é o tipo de recurso que cada um guarda
+            fun fits(x: XmlAttr) = XmlSchema.references(x.name)?.let { it.first() in types } ?: x.formats.any { FORMAT_TYPES[it] in types }
             (lib.attrs.values + w.own.attrs.values).filter { fits(it) && ':' !in it.name && (it.name in themed || w.own.attrs.containsKey(it.name)) }.forEach { out.add(Item("?attr/${it.name}", kind = "res", rank = 200)) }
             android.groups["Theme"].orEmpty().mapNotNull { android.attrs[it] }.filter { fits(it) && !it.old }.forEach { out.add(Item("?android:attr/${it.name}", kind = "res", rank = 300)) }
         }
+        if ("reference" in a.formats && !ids) out.add(Item("@null", kind = "res", rank = 950))
         return pick(out, q, start, end - at)
     }
     private val themed: Set<String> get() = lib.groups.filterKeys { it.endsWith("Theme") }.values.flatten().toSet() + lib.attrs.keys.filter { it.startsWith("color") || it.startsWith("textAppearance") || it.startsWith("shapeAppearance") }
@@ -368,7 +382,8 @@ class XmlAssist(private val android: XmlCatalog) {
     }
 
     companion object {
-        private const val LIMIT = 150
+        private const val LIMIT = 400
+        private val HINTS = "emailAddress username password name phone postalAddress postalCode creditCardNumber creditCardSecurityCode creditCardExpirationDate creditCardExpirationMonth creditCardExpirationYear creditCardExpirationDay".split(' ')
         private val INFLATED = listOf("android.widget.", "android.view.", "android.webkit.")
         private val IDS = Regex("@\\+id/(\\w+)")
         private val USED = Regex("@id/(\\w+)")

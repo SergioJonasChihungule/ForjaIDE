@@ -61,6 +61,7 @@ class XmlTest {
         assertEquals("solid", labels("<shape><so|</shape>", "$app/drawable/x.xml").first())
         assertTrue(labels("<manifest><|</manifest>", manifest).containsAll(listOf("application", "uses-permission")))
         assertEquals("o nome do outro lado acompanha", inside("<FrameLayout|></FrameLayout>"), take(inside("<Fra|></Fra>"), "FrameLayout"))
+        assertEquals("<menu xmlns:android=\"${XmlSchema.ANDROID}\"|", take("<me|", "menu", "$app/menu/x.xml"))
         assertTrue(labels("<a><|", "app/src/main/res/raw/x.xml").isEmpty())
     }
 
@@ -82,7 +83,9 @@ class XmlTest {
         assertEquals("só troca o nome", inside("<TextView android:textSize|=\"2sp\"/>"), take(inside("<TextView android:tex|=\"2sp\"/>"), "android:textSize"))
         assertEquals("obsoleto", ask(inside("<TextView android:paddingL|/>")).first().type)
         assertTrue("encostado às aspas ainda não há atributo", labels(inside("<TextView a=\"x\"|/>")).isEmpty())
-        assertTrue(labels("<shape |>", "$app/drawable/x.xml").contains("android:shape"))
+        assertEquals("sem ruído de tools", listOf("android:shape", "tools:ignore", "tools:targetApi"), labels("<shape |>", "$app/drawable/x.xml").filter { "xmlns" !in it })
+        assertTrue(labels("<LinearLayout |/>").contains("tools:context"))
+        assertFalse(labels(inside("<TextView |/>")).contains("tools:context"))
         assertTrue(labels("<selector><item |/></selector>", "$app/drawable/x.xml").containsAll(listOf("android:state_pressed", "android:drawable")))
         assertTrue(labels("<manifest><application><activity |/></application></manifest>", manifest).containsAll(listOf("android:exported", "tools:node")))
         assertEquals(listOf("name", "translatable", "formatted"), labels("<resources><string |></string></resources>", "$app/values/x.xml").take(3))
@@ -125,7 +128,8 @@ class XmlTest {
         assertEquals("@color/marca color #FF474FB8", "${c.label} ${c.kind} ${c.type}")
         assertEquals("@drawable/ic_casa", labels(v("android:src", "|", "ImageView")).first())
         assertTrue(labels(v("android:textColor", "@android:|")).contains("@android:color/black"))
-        assertTrue(labels(v("android:textColor", "?|")).contains("?android:attr/colorPrimary"))
+        assertEquals("só os que guardam cores", listOf("?android:attr/colorPrimary"), labels(v("android:textColor", "?|")))
+        assertEquals(listOf("?android:attr/selectableItemBackground"), labels(v("android:background", "?sel|")))
         val s = "<RelativeLayout xmlns:android=\"${XmlSchema.ANDROID}\"><Button android:id=\"@+id/ok\"/><TextView android:id=\"@+id/eu\" android:layout_below=\"|\" android:background=\"@id/falta\"/></RelativeLayout>"
         assertEquals(listOf("@id/ok"), labels(s))
         assertEquals(listOf("@+id/falta", "@+id/"), labels(s.replace("|", "").replace("@+id/eu", "|")).take(2))
