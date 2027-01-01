@@ -49,17 +49,20 @@ import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.flow.filterNotNull
 import pt.forja.core.Editing
 import pt.forja.core.Highlighter
 import pt.forja.core.Lexer
 import pt.forja.core.Severity
 import pt.forja.core.Span
 import pt.forja.core.Style
+import kotlin.math.ceil
 
 private const val MARGIN = 60
 private const val MAX_HIGHLIGHT = 300_000
@@ -69,7 +72,7 @@ fun Editor(vm: IdeViewModel, f: OpenFile, modifier: Modifier = Modifier) {
     Column(modifier) {
         if (vm.finding) FindBar(vm, f)
         CodeArea(vm, f, Modifier.weight(1f).fillMaxWidth())
-        FixBar(vm, f)
+        LineFixes(vm, f)
         SymbolBar(vm, f)
     }
 }
@@ -82,17 +85,16 @@ private fun CodeArea(vm: IdeViewModel, f: OpenFile, modifier: Modifier) {
     val colors = LocalCode.current
     val cs = MaterialTheme.colorScheme
     val lineSp = (vm.fontSize * 1.5f).sp
-    val linePx = with(density) { lineSp.toPx() }
+    val guess = with(density) { lineSp.toPx() }
+    val linePx by remember(f, guess) { derivedStateOf { f.layout?.let { (it.getLineBottom(it.lineCount - 1) - it.getLineTop(0)) / it.lineCount }?.takeIf { it > 0 } ?: guess } }
     val height = f.window.height
-    var layout by remember(f) { mutableStateOf<TextLayoutResult?>(null) }
-    f.lineHeight = linePx
     val text = f.value.text
     val style = TextStyle(fontFamily = FontFamily.Monospace, fontSize = vm.fontSize.sp, lineHeight = lineSp, color = cs.onSurface)
     val lines = remember(text) { text.count { it == '\n' } + 1 }
     val spans = remember(text, f.path) { if (text.length > MAX_HIGHLIGHT) emptyList() else Highlighter.highlight(f.path, text) }
     val starts = remember(text) { IntArray(lines).also { a -> var k = 1; text.forEachIndexed { i, c -> if (c == '\n') a[k++] = i + 1 } } }
     // Só se colorem as linhas perto do ecrã: milhares de spans tornariam a escrita lenta
-    val first by remember(f, linePx) { derivedStateOf { (vs.value / linePx).toInt() / 30 * 30 } }
+    val first by remember(f) { derivedStateOf { (vs.value / linePx).toInt() / 30 * 30 } }
     val shown = (height / linePx).toInt() + 30
     val from = starts[(first - MARGIN).coerceIn(0, lines - 1)]
     val to = (first + shown + MARGIN).let { if (it < lines) starts[it] else text.length }
@@ -106,11 +108,12 @@ private fun CodeArea(vm: IdeViewModel, f: OpenFile, modifier: Modifier) {
     val line = remember(text, f.value.selection) { Editing.lineOf(text, f.value.selection.start) }
     val pair = remember(text, f.value.selection) { matching(text, f.value.selection.start) }
 
-    LaunchedEffect(f.jump, height) {
-        if (f.jump > 0 && height > 0) { vs.animateScrollTo(((f.jump - 1) * linePx - height / 3f).toInt().coerceAtLeast(0)); f.jump = 0 }
+    LaunchedEffect(f.jump, height, f.layout != null) {
+        val l = f.layout
+        if (f.jump > 0 && height > 0 && l != null) { vs.animateScrollTo((l.getLineTop((f.jump - 1).coerceIn(0, l.lineCount - 1)) - height / 3f).toInt().coerceAtLeast(0)); f.jump = 0 }
     }
 
-    FollowCursor(f, { layout }, density)
+    FollowCursor(f, density)
 
     // o Compose tentaria mostrar o campo de texto inteiro e mexia o ecrã sozinho; quem segue o cursor é FollowCursor
     CompositionLocalProvider(LocalBringIntoViewSpec provides STILL) {
@@ -131,15 +134,19 @@ private fun CodeArea(vm: IdeViewModel, f: OpenFile, modifier: Modifier) {
                 swatches.forEach { (l, c) -> drawRect(c, Offset(2.dp.toPx(), 8.dp.toPx() + (l - 0.5f) * linePx - 4.dp.toPx()), Size(6.dp.toPx(), 8.dp.toPx())) }
             }.padding(start = 10.dp, end = 8.dp, top = 8.dp, bottom = 200.dp), style = style.copy(textAlign = TextAlign.End), softWrap = false
         )
-        Box(Modifier.weight(1f).drawBehind { drawRect(cs.surfaceContainer, Offset(0f, 8.dp.toPx() + (line - 1) * linePx), Size(size.width, linePx)) }.horizontalScroll(hs)) {
+        Box(Modifier.weight(1f).drawBehind {
+            val l = f.layout ?: return@drawBehind
+            val i = (line - 1).coerceAtMost(l.lineCount - 1)
+            drawRect(cs.surfaceContainer, Offset(0f, 8.dp.toPx() + l.getLineTop(i)), Size(size.width, l.getLineBottom(i) - l.getLineTop(i)))
+        }.horizontalScroll(hs)) {
             BasicTextField(
-                value = f.value, onValueChange = { vm.onEdit(f, it) }, textStyle = style, cursorBrush = SolidColor(cs.primary), visualTransformation = transform, onTextLayout = { layout = it },
+                value = f.value, onValueChange = { vm.onEdit(f, it) }, textStyle = style, cursorBrush = SolidColor(cs.primary), visualTransformation = transform, onTextLayout = { f.layout = it },
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = KeyboardType.Ascii),
                 modifier = Modifier.onFocusChanged { f.focused = it.isFocused }.widthIn(min = 1200.dp).padding(start = 8.dp, end = 80.dp, top = 8.dp, bottom = 200.dp).onPreviewKeyEvent { k -> shortcut(vm, f, k) }
             )
         }
     }
-        Popups(vm, f, { layout }, gutter, line, linePx)
+        Popups(vm, f, gutter, line, linePx)
     }
     }
     if (pair != null) Text("Fecha na linha ${Editing.lineOf(text, pair)}", Modifier.fillMaxWidth().background(cs.surfaceContainerLow).clickable { vm.goTo(f.path, pair) }.padding(horizontal = 12.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
@@ -150,37 +157,41 @@ private val STILL = object : BringIntoViewSpec {
     override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float) = 0f
 }
 
-private class Look(val window: IntSize, val start: Int, val end: Int, val text: String)
+private class Look(val window: IntSize, val start: Int, val end: Int, val text: String, val layout: TextLayoutResult)
 
 /**
  * Mantém o cursor à vista quando se escreve, se toca noutro sítio ou a janela encolhe (teclado, sugestões, painéis).
  * Quem está a ler outra parte do ficheiro não é puxado para o cursor quando a janela muda.
  */
 @Composable
-private fun FollowCursor(f: OpenFile, layout: () -> TextLayoutResult?, density: Density) {
+private fun FollowCursor(f: OpenFile, density: Density) {
     LaunchedEffect(f, density) {
         val pad = with(density) { 8.dp.toPx() }
         var old: Look? = null
-        snapshotFlow { Look(f.window, f.value.selection.start, f.value.selection.end, f.value.text) }.collect { now ->
+        snapshotFlow {
+            // logo a seguir a escrever, o texto medido ainda é o anterior: espera pelo novo
+            val l = f.layout
+            val v = f.value
+            if (l == null || l.layoutInput.text.text != v.text) null else Look(f.window, v.selection.start, v.selection.end, v.text, l)
+        }.filterNotNull().collect { now ->
             val before = old
             old = now
             if (now.window.height == 0 || before == null || f.jump > 0) return@collect
             val moved = before.start != now.start || before.end != now.end || before.text != now.text
             val at = if (before.start != now.start && before.end == now.end) now.start else now.end
-            val top = (pad + (Editing.lineOf(now.text, at) - 1) * f.lineHeight).toInt()
-            val bottom = (top + f.lineHeight).toInt()
+            val l = now.layout
+            val row = l.getLineForOffset(at)
+            val top = (pad + l.getLineTop(row)).toInt()
+            val bottom = ceil(pad + l.getLineBottom(row)).toInt()
+            val line = bottom - top
             val seen = bottom > f.vertical.value && top < f.vertical.value + before.window.height
             if (!moved && !(f.focused && seen)) return@collect
-            val y = Editing.reveal(f.vertical.value, now.window.height, top, bottom, f.lineHeight.toInt())
+            val y = Editing.reveal(f.vertical.value, now.window.height, top, bottom, line)
             if (y != f.vertical.value) f.vertical.scrollTo(y)
             if (!moved) return@collect
-            // espera pelo texto já medido, para saber a coluna certa
-            withFrameNanos { }
-            val l = layout() ?: return@collect
-            if (at > l.layoutInput.text.length) return@collect
             val x = (l.getCursorRect(at).left + pad).toInt()
             val width = (now.window.width - with(density) { 56.dp.toPx() }).toInt().coerceAtLeast(1)
-            val edge = (f.lineHeight * 1.5f).toInt()
+            val edge = (line * 1.5f).toInt()
             // se a coluna cabe a partir do início da linha, volta ao início
             val to = if (x + edge < width) 0 else Editing.reveal(f.horizontal.value, width, x, x, edge)
             if (to != f.horizontal.value) f.horizontal.scrollTo(to)
@@ -201,17 +212,18 @@ private fun paint(t: String, spans: List<Span>, from: Int, to: Int, c: CodeColor
 
 /** Sugestões por baixo do cursor (ou por cima, se lá houver mais espaço) e parâmetros da chamada do outro lado. */
 @Composable
-private fun BoxScope.Popups(vm: IdeViewModel, f: OpenFile, layout: () -> TextLayoutResult?, gutter: Int, line: Int, linePx: Float) {
+private fun BoxScope.Popups(vm: IdeViewModel, f: OpenFile, gutter: Int, line: Int, linePx: Float) {
     val info = f.info
     if (f.completions.isEmpty() && info == null || f.window.height == 0) return
     val d = LocalDensity.current
     val pad = with(d) { 8.dp.toPx() }
     val at = f.value.selection.start
-    val l = layout()
+    val l = f.layout
     val left = if (l != null && at <= l.layoutInput.text.length) l.getCursorRect(at).left else 0f
     val x = (gutter + pad + left - f.horizontal.value).toInt()
-    val top = (pad + (line - 1) * linePx - f.vertical.value).toInt()
-    val bottom = (top + linePx).toInt()
+    val row = l?.takeIf { it.lineCount > 0 }?.let { (line - 1).coerceIn(0, it.lineCount - 1) }
+    val top = (pad + (if (row != null) l.getLineTop(row) else (line - 1) * linePx) - f.vertical.value).toInt()
+    val bottom = (pad + (if (row != null) l.getLineBottom(row) else line * linePx) - f.vertical.value).toInt()
     val below = f.window.height - bottom; val above = top
     val under = below >= above || below > with(d) { 160.dp.toPx() }
     if (f.completions.isNotEmpty()) {
@@ -282,8 +294,7 @@ private fun shortcut(vm: IdeViewModel, f: OpenFile, k: androidx.compose.ui.input
     }
     if (k.key == Key.F2) { vm.nextProblem(f); return true }
     if (k.isAltPressed && k.key == Key.Enter) {
-        val p = f.problems.firstOrNull { f.value.selection.start in it.start..it.end } ?: f.problems.firstOrNull { it.line == Editing.lineOf(f.value.text, f.value.selection.start) }
-        p?.let { vm.fixesOf(it).firstOrNull() }?.let { vm.applyFix(f, it) }
+        vm.fixesAt(f, Editing.lineOf(f.value.text, f.value.selection.start)).firstOrNull()?.let { (p, x) -> vm.fix(p, x) }
         return true
     }
     if (k.key == Key.Tab) { if (f.completions.isNotEmpty() && !k.isShiftPressed) vm.accept(f, f.completions[f.chosen.coerceIn(f.completions.indices)]) else vm.apply(f) { if (k.isShiftPressed) Editing.outdent(it) else Editing.indent(it) }; return true }
@@ -303,6 +314,19 @@ private fun shortcut(vm: IdeViewModel, f: OpenFile, k: androidx.compose.ui.input
         else -> return false
     }
     return true
+}
+
+/** O problema da linha do cursor e como resolvê-lo, sem sair do editor. */
+@Composable
+private fun LineFixes(vm: IdeViewModel, f: OpenFile) {
+    val at = f.value.selection.start
+    val line = remember(f.value.text, at) { Editing.lineOf(f.value.text, at) }
+    val l = vm.fixesAt(f, line)
+    val p = l.firstOrNull()?.first ?: f.problems.filter { it.line == line }.minByOrNull { if (at in it.start..it.end) it.end - it.start else 100_000 } ?: return
+    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(vertical = if (l.isEmpty()) 6.dp else 0.dp)) {
+        Text(p.message, Modifier.padding(start = 12.dp, end = 12.dp, top = if (l.isEmpty()) 0.dp else 6.dp), style = MaterialTheme.typography.bodySmall, color = if (p.severity == Severity.ERROR) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.secondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        if (l.isNotEmpty()) FixChips(l, vm::fix)
+    }
 }
 
 private val SYMBOLS = listOf("{", "}", "(", ")", "\"", ".", ",", "=", ":", "<", ">", "@", "$", "?", "!", "&", "|", "[", "]", "+", "-", "*", "/", "_", ";")

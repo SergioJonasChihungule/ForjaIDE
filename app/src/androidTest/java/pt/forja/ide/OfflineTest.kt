@@ -15,6 +15,7 @@ import org.junit.FixMethodOrder
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.junit.runners.MethodSorters
+import pt.forja.core.Edit
 import pt.forja.core.Editing
 import pt.forja.core.Templates
 import java.io.File
@@ -118,34 +119,62 @@ class OfflineTest {
         inst.runOnMainSync { r = f(ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED).filterIsInstance<MainActivity>().first()) }
         return r!!
     }
+    /** Um import a mais: o painel propõe a correção e um toque resolve. */
+    @Test fun da_corrigeComUmToque() {
+        start()
+        tap(By.text("Minha app")); see(By.clazz("android.widget.EditText")); Thread.sleep(1500)
+        val before = ide { it.vm.current!!.value.text }
+        ide { a -> a.vm.apply(a.vm.current!!) { Edit(it.text.replaceFirst("import ", "import android.util.Log\nimport "), 0) } }
+        Thread.sleep(3000)
+        println("FORJA sugestão " + ide { a -> val f = a.vm.current!!; "aba=${f.problems.map { it.message }} direto=${a.vm.index.problems(f.path, f.value.text).map { it.message }} abas=${a.vm.tabs.size} mensagem=${a.vm.message}" } + " início=" + ide { it.vm.current!!.value.text.take(90) }.replace('\n', '|'))
+        tap(By.text("Problemas 1")); see(By.text("Import não utilizado")); see(By.text("Corrigir tudo")); shot("7b-sugestao")
+        tap(By.text("Remover import")); see(By.text("Sem problemas."))
+        assertEquals(before, ide { it.vm.current!!.value.text })
+    }
+
     private fun cursor(what: String) {
         Thread.sleep(1500); d.waitForIdle()
         val s = ide { a ->
             val f = a.vm.current!!
             val line = Editing.lineOf(f.value.text, f.value.selection.start)
-            val y = (line - 1) * f.lineHeight
-            val ok = y >= f.vertical.value && y + f.lineHeight <= f.vertical.value + f.window.height
+            // posição no texto desenhado, não calculada: foi a conta que falhou com a letra do sistema aumentada
+            val r = f.layout!!.getCursorRect(f.value.selection.start)
+            val pad = 8 * a.resources.displayMetrics.density
+            val y = r.top + pad
+            val ok = y >= f.vertical.value && r.bottom + pad <= f.vertical.value + f.window.height
+            val sp = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, a.vm.fontSize * 1.5f, a.resources.displayMetrics)
             val ime = a.window.decorView.rootWindowInsets.isVisible(android.view.WindowInsets.Type.ime())
-            Triple(ok && ime, line, "$what: linha $line, y $y, deslocado ${f.vertical.value}, janela ${f.window}, teclado $ime, sugestões ${f.completions.take(3).map { it.label + "/" + it.kind }}, foco ${f.focused}")
+            Triple(ok && ime, line, "$what: linha $line, y $y, deslocado ${f.vertical.value}, janela ${f.window}, teclado $ime, letra ${a.resources.configuration.fontScale}, linha real ${f.layout!!.getLineTop(2) - f.layout!!.getLineTop(1)}, em sp $sp")
         }
         println("FORJA cursor ${s.third}"); shot("8-$what")
         assertTrue(s.third, s.first)
     }
 
     /** O cursor tem de continuar à vista com o teclado aberto, ao escrever e em linhas compridas. */
-    @Test fun e_cursorComTeclado() {
+    @Test fun e_cursorComTeclado() = cursorComTeclado("")
+
+    @Test fun f_cursorComLetraGrande() {
+        d.executeShellCommand("settings put system font_scale 1.3"); Thread.sleep(2000)
+        try { cursorComTeclado("-letra-grande") } finally { d.executeShellCommand("settings put system font_scale 1.0") }
+    }
+
+    private fun cursorComTeclado(s: String) {
         d.executeShellCommand("settings put secure show_ime_with_hard_keyboard 1")
         start()
         tap(By.text("Minha app")); see(By.clazz("android.widget.EditText")); Thread.sleep(2000)
         val b = d.findObject(By.clazz("android.widget.EditText")).visibleBounds
         d.click(b.centerX(), b.bottom - 30)
-        cursor("tocar-em-baixo")
+        cursor("tocar-em-baixo$s")
         assertTrue("O toque devia ter ido para uma linha baixa", ide { Editing.lineOf(it.vm.current!!.value.text, it.vm.current!!.value.selection.start) } > 8)
-        repeat(30) { d.pressEnter() }; cursor("trinta-linhas")
-        inst.sendStringSync("x".repeat(90)); cursor("linha-comprida")
+        repeat(30) { d.pressEnter() }; cursor("trinta-linhas$s")
+        inst.sendStringSync("x".repeat(90)); cursor("linha-comprida$s")
         assertTrue("Devia deslizar para o lado", ide { it.vm.current!!.horizontal.value } > 0)
-        d.pressEnter(); cursor("linha-nova")
+        d.pressEnter(); cursor("linha-nova$s")
         assertEquals("Devia voltar ao início da linha", 0, ide { it.vm.current!!.horizontal.value })
+        // fechar o teclado e tocar por baixo da última linha: ao reabrir, o teclado não pode tapar o cursor
+        d.pressBack(); Thread.sleep(1500)
+        val c = d.findObject(By.clazz("android.widget.EditText")).visibleBounds
+        d.click(c.centerX(), c.bottom - 30); cursor("reabrir$s")
     }
 
     private fun type(text: String) { inst.sendStringSync(text); Thread.sleep(300) }
@@ -157,7 +186,7 @@ class OfflineTest {
     }
 
     /** Erros de tipos, sugestões do compilador e correções, tal como se usam no editor. */
-    @Test fun f_editorComCompilador() {
+    @Test fun g_editorComCompilador() {
         start(); tap(By.text("Minha app"))
         await("a análise não arrancou") { it.analyzer.state == AnalysisState.READY }
         val end = ide { a -> a.vm.current!!.value.text.length }

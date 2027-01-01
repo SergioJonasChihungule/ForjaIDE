@@ -119,7 +119,7 @@ class ToolsTest {
         assertEquals(0 to "/tmp", done())
         sh.run("echo \"olá \$X 'a'\"; Y=3"); assertEquals(0 to "/tmp", done()); assertEquals("olá val 'a'\n", t.text() + "\n")
         sh.run("cd / && echo \$Y"); assertEquals(0 to "/", done()); assertTrue(t.text().endsWith("3"))
-        sh.run("read a; echo li \$a"); sh.type("isto\n"); done(); assertTrue(t.text().endsWith("li isto"))
+        sh.run("read a; echo li \$a"); Thread.sleep(300); sh.type("isto\n"); done(); assertTrue(t.text().endsWith("li isto"))
         sh.run("naoexiste"); assertEquals(127, done()!!.first)
         sh.run("sleep 60"); Thread.sleep(1000); sh.interrupt(); assertTrue(done()!!.first != 0)
         sh.run("echo vivo"); assertEquals(0, done()!!.first); sh.close()
@@ -140,7 +140,7 @@ class ToolsTest {
         assertEquals("fun f() {\n    val total = lista.total()\n    print(total)\n}", Editing.extractVariable(sel("fun f() {\n    print(<lista.total()>)\n}")).text)
         var e = Edit("f(ab + c)", 3); val r = ArrayList<String>(); repeat(3) { e = Editing.expand(e); r.add(e.text.substring(e.start, e.end)) }; assertEquals(listOf("ab", "ab + c", "(ab + c)"), r)
         assertEquals("package a\n\nimport b.A\nimport b.C\n\nval x = C + \"$\\{A}\"".replace("$\\", "$"), Editing.optimizeImports("package a\n\nimport b.C\nimport b.D\nimport b.A\n\nval x = C + \"$\\{A}\"".replace("$\\", "$")))
-        assertEquals("aXc", QuickFix("", listOf(Change(1, 2, "X"))).apply("abc"))
+        assertEquals("aXc", Fix("", "abc", listOf(Change(1, 2, "X"))).apply(Edit("abc", 0)).text)
     }
     @Test fun classeR() {
         val d = Files.createTempDirectory("r").toFile(); val p = Templates.create(d, "X", "a.b", "vazio")

@@ -179,7 +179,7 @@ object BuildLog {
     fun problems(log: String): List<Problem> {
         val out = ArrayList<Problem>()
         for (l in log.lines()) {
-            KT.find(l)?.let { m -> val (k, f, ln, _, msg) = m.destructured; out.add(Problem(rel(f), 0, 0, ln.toInt(), msg, if (k == "e") Severity.ERROR else Severity.WARNING)) }
+            KT.find(l)?.let { m -> val (k, f, ln, c, msg) = m.destructured; out.add(Problem(rel(f), 0, 0, ln.toInt(), msg, if (k == "e") Severity.ERROR else Severity.WARNING, col = c.toInt())) }
                 ?: JAVA.find(l)?.let { m -> val (f, ln, k, msg) = m.destructured; if ('/' in f) out.add(Problem(rel(f), 0, 0, ln.toInt(), msg, if (k == "warning") Severity.WARNING else Severity.ERROR)) }
         }
         if (out.none { it.severity == Severity.ERROR }) {

@@ -18,7 +18,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -37,8 +36,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import pt.forja.core.Completion
 import pt.forja.core.Editing
-import pt.forja.core.Problem
-import pt.forja.core.Severity
 import pt.forja.core.Style
 
 /** Letra e cor do ícone de cada tipo de sugestão. */
@@ -108,24 +105,6 @@ fun ParameterHint(i: CursorInfo, modifier: Modifier) {
             },
             Modifier.horizontalScroll(scroll).padding(horizontal = 10.dp, vertical = 5.dp), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, maxLines = 1
         )
-    }
-}
-
-/** Problema no cursor e as correções possíveis, à distância de um toque. */
-@Composable
-fun FixBar(vm: IdeViewModel, f: OpenFile) {
-    val at = f.value.selection.start
-    val line = remember(f.value.text, at) { Editing.lineOf(f.value.text, at) }
-    val here = f.problems.filter { it.line == line }
-    val p: Problem = here.filter { at in it.start..it.end }.minByOrNull { it.end - it.start } ?: here.firstOrNull { it.severity == Severity.ERROR } ?: here.firstOrNull() ?: return
-    val fixes = remember(p) { vm.fixesOf(p) }
-    val color = if (p.severity == Severity.ERROR) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.secondary
-    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow).padding(top = 6.dp)) {
-        Text(p.message, Modifier.padding(horizontal = 12.dp), color = color, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        if (fixes.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Default.Lightbulb, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.secondary)
-            fixes.forEach { x -> AssistChip(onClick = { vm.applyFix(f, x) }, label = { Text(x.title.replace(Regex("^Importar (.*)\\.(\\w+)$"), "Importar $2 ($1)"), maxLines = 1) }) }
-        } else Spacer(Modifier.height(6.dp))
     }
 }
 

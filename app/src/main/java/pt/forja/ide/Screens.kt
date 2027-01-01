@@ -21,6 +21,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FileDownload
+import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
@@ -51,6 +52,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import pt.forja.core.Editing
+import pt.forja.core.Fix
 import pt.forja.core.Problem
 import pt.forja.core.Project
 import pt.forja.core.Severity
@@ -389,7 +391,9 @@ private fun NameDialog(title: String, initial: String, confirm: String, onClose:
 
 @Composable
 private fun Panels(vm: IdeViewModel) {
-    val problems = vm.tabs.flatMap { it.problems } + vm.otherProblems
+    val editor = vm.tabs.flatMap { it.problems } + vm.otherProblems
+    // os da última compilação só contam onde o editor ainda não diz o mesmo
+    val problems = editor + vm.buildProblems.filter { b -> editor.none { it.file == b.file && it.line == b.line && it.severity == b.severity } }
     var height by remember { mutableFloatStateOf(260f) }
     val density = LocalDensity.current
     if (vm.phase == BuildPhase.RUNNING || vm.deploying) Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh) {
@@ -416,7 +420,7 @@ private fun Panels(vm: IdeViewModel) {
             HorizontalDivider()
             Box(Modifier.fillMaxWidth().height(height.dp)) {
                 when (p) {
-                    Panel.PROBLEMS -> Column { Text(vm.analyzer.state.label, Modifier.padding(horizontal = 12.dp, vertical = 4.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant); ProblemList(vm, problems.sortedBy { it.severity }, "Sem problemas.") }
+                    Panel.PROBLEMS -> Column { Text(vm.analyzer.state.label, Modifier.padding(horizontal = 12.dp, vertical = 4.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant); if (fixable(problems)) TextButton(onClick = { vm.fixAll() }) { Text("Corrigir tudo") }; ProblemList(vm, problems.sortedBy { it.severity }, "Sem problemas.") }
                     Panel.SEARCH -> SearchPanel(vm)
                     Panel.STRUCTURE -> LazyColumn { items(vm.structure) { s -> Column(Modifier.fillMaxWidth().clickable { vm.goTo(s.file, s.pos) }.padding(start = (12 + s.depth * 16).dp, top = 6.dp, bottom = 6.dp, end = 12.dp)) { Text(s.name, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodyMedium); Text("${s.kind} ${s.detail}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) } } }
                     Panel.BUILD -> BuildPanel(vm)
@@ -435,16 +439,24 @@ private fun ProblemList(vm: IdeViewModel, l: List<Problem>, empty: String) {
     if (l.isEmpty()) { Text(empty, Modifier.padding(12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant); return }
     LazyColumn {
         items(l) { p ->
-            Row(Modifier.fillMaxWidth().clickable(enabled = p.file.isNotEmpty()) { vm.openFile(p.file, p.line) }.padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
+            Column(Modifier.fillMaxWidth().clickable(enabled = p.file.isNotEmpty()) { vm.openFile(p.file, p.line) }.padding(vertical = 4.dp)) {
+                Column(Modifier.padding(horizontal = 12.dp)) {
                     Text(p.message, style = MaterialTheme.typography.bodyMedium, color = if (p.severity == Severity.ERROR) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.secondary)
                     if (p.file.isNotEmpty()) Text("${p.file.substringAfterLast('/')}, linha ${p.line}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                val f = vm.tabs.firstOrNull { it.path == p.file }
-                val x = if (f == null) null else vm.fixesOf(p).firstOrNull()
-                if (f != null && x != null) TextButton(onClick = { vm.applyFix(f, x) }, modifier = Modifier.widthIn(max = 150.dp)) { Text(if (x.title.startsWith("Importar ")) "Importar" else x.title, maxLines = 2) }
+                if (p.fixes.isNotEmpty()) FixChips(p.fixes.map { p to it }, vm::fix)
             }
         }
+    }
+}
+
+private fun fixable(l: List<Problem>) = l.any { p -> p.fixes.any { it.auto } }
+
+/** Uma correção por botão; tocar aplica-a. */
+@Composable
+fun FixChips(l: List<Pair<Problem, Fix>>, onFix: (Problem, Fix) -> Unit) {
+    Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        l.forEach { (p, x) -> AssistChip(onClick = { onFix(p, x) }, label = { Text(x.label, maxLines = 1) }, leadingIcon = { Icon(Icons.Default.Lightbulb, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary) }) }
     }
 }
 
