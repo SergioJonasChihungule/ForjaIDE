@@ -31,6 +31,8 @@ import pt.forja.core.Edit
 import pt.forja.core.Editing
 import pt.forja.core.GitHub
 import pt.forja.core.Hit
+import pt.forja.core.Intention
+import pt.forja.core.Intentions
 import pt.forja.core.Json
 import pt.forja.core.Problem
 import pt.forja.core.Project
@@ -49,6 +51,7 @@ class OpenFile(val path: String, text: String) {
     var completions by mutableStateOf<List<Completion>>(emptyList())
     var chosen by mutableIntStateOf(0)
     var info by mutableStateOf<CursorInfo?>(null)
+    val bulb = Bulb()
     /** Resultado do compilador, com as posições ajustadas enquanto se escreve, e da análise rápida. */
     private var remote: List<Problem> = emptyList()
     private var local: List<Problem> = emptyList()
@@ -338,9 +341,45 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
         val t = tabs.firstOrNull { it.path == p.file }?.value?.text ?: return emptyList()
         val fq = p.importFix
         when {
-            fq != null -> { val n = Editing.addImport(t, fq); if (n == t) emptyList() else listOf(QuickFix("Importar $fq", listOf(Change(0, t.length, n)))) }
-            p.message == "Import não utilizado" -> listOf(QuickFix("Apagar o import", listOf(Change(p.start, minOf(t.length, p.end + 1), ""))), QuickFix("Organizar os imports", listOf(Change(0, t.length, Editing.optimizeImports(t)))))
+            fq != null -> { val n = Editing.addImport(t, fq); if (n == t) emptyList() else listOfNotNull(Intentions.diff(t, n)?.let { QuickFix("Importar $fq", listOf(it)) }) }
+            p.message == "Import não utilizado" -> listOf(QuickFix("Apagar o import", listOf(Change(p.start, minOf(t.length, p.end + 1), ""))), QuickFix("Organizar os imports", listOfNotNull(Intentions.diff(t, Editing.optimizeImports(t)))))
+            p.message.endsWith("' a mais") -> listOf(QuickFix("Apagar " + p.message.removeSuffix(" a mais"), listOf(Change(p.start, p.end, ""))))
+            p.message == "String por fechar" && t.startsWith("\"\"\"", p.start) -> listOf(QuickFix("Fechar a string", listOf(Change(p.end, p.end, "\"\"\""))))
+            p.message == "String por fechar" -> listOf(QuickFix("Fechar a string", listOf(Change(p.end, p.end, "\""))))
             else -> emptyList()
+        }
+    }
+
+    // ---- lâmpada ----
+
+    /** Junta o que se pode fazer na linha do cursor: primeiro as correções de erros, depois as de avisos e por fim as outras ações. */
+    suspend fun lookAround(f: OpenFile) {
+        val v = f.value
+        val at = v.selection.start
+        val line = Editing.lineOf(v.text, at)
+        val fixes = f.problems.filter { it.line == line && it.end <= v.text.length }.sortedWith(compareBy({ it.severity }, { at !in it.start..it.end }, { it.start })).flatMap { p ->
+            fixesOf(p).map { x -> BulbItem(x.title, if (p.severity == Severity.ERROR) BulbKind.ERROR else BulbKind.WARNING) { applyFix(f, x) } }
+        }.distinctBy { it.title }
+        val missing = f.problems.mapNotNull { p -> p.importFix ?: p.fixes.firstOrNull { it.title.startsWith("Importar ") }?.title }.distinct().size
+        val all = if (missing > 1 && fixes.any { it.title.startsWith("Importar ") }) listOf(BulbItem("Importar tudo o que falta ($missing)", BulbKind.ERROR) { fixImports(f) }) else emptyList()
+        val files = texts
+        val more = withContext(Dispatchers.Default) { index.intentions(f.path, v.text, v.selection.min, v.selection.max, files) }
+        if (f.value.text != v.text || f.value.selection != v.selection) return
+        fun item(x: Intention): BulbItem = BulbItem(x.title, BulbKind.INTENTION, x.children.map { item(it) }) { applyIntention(f, x) }
+        val seen = fixes.map { it.title }.toSet()
+        f.bulb.set(fixes + all + more.filter { it.title !in seen }.map { item(it) }, f)
+    }
+    private fun applyIntention(f: OpenFile, x: Intention) {
+        val at = f.value.selection.min
+        replace(f, Edit(x.apply(f.value.text), x.caretAfter(at)))
+        val others = x.applyOthers(texts)
+        if (others.isEmpty()) return
+        io {
+            val p = project ?: return@io
+            for ((path, t) in others) { val o = tabs.firstOrNull { it.path == path }; if (o != null) replace(o, Edit(t, minOf(o.value.selection.start, t.length))) else withContext(Dispatchers.IO) { p.write(path, t) } }
+            texts = texts + others
+            saveNow(); analyze(0)
+            message = "Também mudou " + others.keys.joinToString { it.substringAfterLast('/') }
         }
     }
     fun nextProblem(f: OpenFile) {

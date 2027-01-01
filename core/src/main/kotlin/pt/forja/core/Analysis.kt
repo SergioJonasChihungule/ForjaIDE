@@ -152,6 +152,9 @@ class ProjectIndex {
         return out
     }
 
+    /** As ações da 💡 para a posição ou seleção dada, além das correções de erros. */
+    fun intentions(path: String, text: String, from: Int, to: Int, files: Map<String, String>): List<Intention> = Intentions(path, text, from, to, files, symbols()).find()
+
     // ---- navegação e pesquisa ----
 
     fun wordAt(s: String, i: Int): Pair<Int, Int>? {

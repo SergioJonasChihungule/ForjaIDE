@@ -18,6 +18,7 @@ Um assistente pede o acesso a todos os ficheiros (opcional) e descarrega as ferr
 |---|---|
 | Editor | Realce de Kotlin, XML, JSON, YAML e TOML, separadores, fecho automático, indentação, anular e refazer, formatação, atalhos de teclado físico |
 | Assistência | Autocompletar com imports automáticos, modelos rápidos (`comp`, `prev`, `state`, `vm`), erros de sintaxe, imports em falta ou a mais |
+| 💡 Ações | Lâmpada na linha do cursor (ou `Alt+Enter`): corrigir erros, envolver com Box/Column/Row, retirar o widget de fora, extrair textos para `strings.xml`, criar `@Preview`, juntar `modifier`, `remember`, converter `if` em `when`, nomes nos argumentos e mais |
 | Navegação | Ir para a definição, procurar utilizações, mudar nomes no projeto, estrutura, pesquisa com regex |
 | Pré-visualização | Interativa e com estado, vários `@Preview`, tema escuro, rotação, quatro tamanhos de ecrã, escala de texto, inspeção de elementos com salto para o código |
 | Projeto | Três modelos, importar e exportar ZIP, histórico local de cada ficheiro |
