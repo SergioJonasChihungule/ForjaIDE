@@ -82,7 +82,7 @@ class Terminal(private val scope: CoroutineScope, private val home: File, privat
     }
     /** Corre um programa e avisa quando acaba. O que estiver a correr é parado primeiro. */
     suspend fun launch(label: String, command: String, onEnd: (Int) -> Unit) {
-        for (i in 1..50) { if (!busy) break; if (i % 20 == 1) interrupt(); kotlinx.coroutines.delay(100) }
+        for (i in 1..50) { if (!busy) break; when (i) { 1 -> shell?.interrupt(); 15 -> shell?.interrupt("TERM"); 30 -> shell?.interrupt("KILL") }; kotlinx.coroutines.delay(100) }
         if (busy) throw IOException("Há um programa no terminal que não parou. Usa CTRL+C e tenta de novo.")
         print("\u001B[32m▶ $label\u001B[0m\n")
         val sh = session() ?: return

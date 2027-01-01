@@ -122,6 +122,7 @@ class ToolsTest {
         sh.run("read a; echo li \$a"); Thread.sleep(300); sh.type("isto\n"); done(); assertTrue(t.text().endsWith("li isto"))
         sh.run("naoexiste"); assertEquals(127, done()!!.first)
         sh.run("sleep 60"); Thread.sleep(1000); sh.interrupt(); assertTrue(done()!!.first != 0)
+        sh.run("(cd / && exec sh -c 'trap \"\" INT; sleep 60; sleep 60')"); Thread.sleep(1000); sh.interrupt(); Thread.sleep(300); sh.interrupt("KILL"); assertEquals(137, done()!!.first)
         sh.run("echo vivo"); assertEquals(0, done()!!.first); sh.close()
     }
 

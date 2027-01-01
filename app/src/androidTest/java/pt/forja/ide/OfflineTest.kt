@@ -437,7 +437,7 @@ class OfflineTest {
         val end = System.currentTimeMillis() + ms
         while (System.currentTimeMillis() < end) { if (ide { f(it.vm) }) return; Thread.sleep(200) }
         shot("falhou")
-        throw AssertionError("$what: " + ide { a -> a.vm.analyzer.state.name + " | " + a.vm.current!!.problems.joinToString { it.message } + " | " + a.vm.current!!.completions.take(8).joinToString { it.label } + " | " + a.vm.current!!.value.text.takeLast(160) } + " | " + File(ctx.cacheDir, "analise.log").takeIf { it.exists() }?.readText()?.takeLast(1500))
+        throw AssertionError("$what: " + ide { a -> a.vm.analyzer.state.name + " | " + a.vm.buildStatus + " | " + a.vm.terminal.lines.takeLast(6).joinToString("/") { l -> l.joinToString("") { it.text } } + " | " + a.vm.current!!.problems.joinToString { it.message } + " | " + a.vm.current!!.completions.take(8).joinToString { it.label } + " | " + a.vm.current!!.value.text.takeLast(160) } + " | " + File(ctx.cacheDir, "analise.log").takeIf { it.exists() }?.readText()?.takeLast(1500))
     }
 
     /** Erros de tipos, sugestões do compilador e correções, tal como se usam no editor. */

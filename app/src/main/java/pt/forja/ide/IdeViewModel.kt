@@ -804,8 +804,8 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
                 fun quote(s: String) = "'" + s.replace("'", "'\\''") + "'"
                 // dentro de ( ), a pasta do terminal não muda
                 terminal.launch(main.ifEmpty { p.name }, "(cd ${quote(p.root.path)} && exec java ${quote("@" + out.path)})") { c ->
-                    // 130 e 143: foi parado com CTRL+C ou para dar lugar a outro
-                    buildStatus = when (c) { 0 -> "O programa terminou"; 130, 143 -> "Programa parado"; else -> "O programa terminou com o código $c" }
+                    // 130, 137 e 143: foi parado com CTRL+C ou para dar lugar a outro
+                    buildStatus = when (c) { 0 -> "O programa terminou"; 130, 137, 143 -> "Programa parado"; else -> "O programa terminou com o código $c" }
                     if (c != 0) terminal.print("\u001B[31m$buildStatus\u001B[0m\n")
                 }
                 buildStatus = "A correr o programa"

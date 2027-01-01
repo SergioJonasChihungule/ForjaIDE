@@ -94,7 +94,19 @@ class ShellSession(
     fun run(command: String) = write("eval '" + command.replace("'", "'\\''") + "'; $MARK\n")
     /** Texto para o programa que está a correr. */
     fun type(text: String) = write(text)
-    fun interrupt() { if (pid.isNotEmpty()) try { ProcessBuilder(shell, "-c", "pkill -INT -P $pid").start() } catch (_: IOException) { } }
+    /** Para o que estiver a correr e os processos que isso abriu, mas não a shell. O `pkill` do Android nem sempre o faz, por isso procuram-se aqui. */
+    fun interrupt(signal: String = "INT") {
+        val l = children(pid.toIntOrNull() ?: return)
+        if (l.isNotEmpty()) try { ProcessBuilder(shell, "-c", "kill -$signal ${l.joinToString(" ")}").start() } catch (_: IOException) { }
+    }
+    private fun children(of: Int): List<Int> {
+        val parents = File("/proc").list().orEmpty().mapNotNull { it.toIntOrNull() }.mapNotNull { p ->
+            try { File("/proc/$p/status").useLines { l -> l.firstOrNull { it.startsWith("PPid:") }?.substringAfter(':')?.trim()?.toIntOrNull() }?.let { p to it } } catch (_: IOException) { null }
+        }
+        val out = ArrayList<Int>(); var level = listOf(of)
+        while (level.isNotEmpty()) { level = parents.filter { it.second in level && it.first !in out }.map { it.first }; out += level }
+        return out
+    }
     fun close() { interrupt(); process.destroy() }
 
     private fun read() {
