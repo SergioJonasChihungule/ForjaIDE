@@ -38,6 +38,7 @@ import pt.forja.core.Hit
 import pt.forja.core.Intention
 import pt.forja.core.Json
 import pt.forja.core.Kind
+import pt.forja.core.Libraries
 import pt.forja.core.NewFile
 import pt.forja.core.Problem
 import pt.forja.core.Project
@@ -46,9 +47,13 @@ import pt.forja.core.RemoteChanged
 import pt.forja.core.Severity
 import pt.forja.core.Symbol
 import pt.forja.core.Templates
+import pt.forja.core.XmlAssist
+import pt.forja.core.XmlCatalog
+import pt.forja.core.XmlText
 import java.io.File
 
 class OpenFile(val path: String, text: String) {
+    val xml = path.endsWith(".xml")
     var value by mutableStateOf(TextFieldValue(text))
     var dirty by mutableStateOf(false)
     var problems by mutableStateOf<List<Problem>>(emptyList())
@@ -351,7 +356,7 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
             return
         }
         val new = Edit(v.text, v.selection.start, v.selection.end)
-        val e = Editing.onType(old, new)
+        val e = if (f.xml) XmlText.onType(old, new) else Editing.onType(old, new)
         f.shift(old.text, e.text)
         f.push(old, force = e.text.getOrNull(e.start - 1)?.isWhitespace() == true)
         f.value = if (e == new) v else TextFieldValue(e.text, TextRange(e.start, e.end))
@@ -375,6 +380,7 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
     }
     fun accept(f: OpenFile, c: Completion) {
         replace(f, index.apply(f.value.text, f.value.selection.start, c))
+        if (c.start >= 0) { if (XmlAssist.again(f.value.text, f.value.selection.start)) suggest(f); return }
         // `Nome.` aberto pela sugestão pede logo a seguinte
         if (f.value.text.getOrNull(f.value.selection.start - 1) == '.') suggest(f)
     }
@@ -492,7 +498,7 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
         texts = texts + (f.path to f.value.text)
         if (!complete) f.completions = emptyList() else {
             val c = f.value.text.getOrNull(f.value.selection.start - 1)
-            if (c != null && (c.isLetterOrDigit() || c == '_' || c == '.' || c == '$')) suggest(f) else f.completions = emptyList()
+            if (c != null && (if (f.xml) XmlAssist.triggers(c) else c.isLetterOrDigit() || c == '_' || c == '.' || c == '$')) suggest(f) else f.completions = emptyList()
         }
         cursorMoved(f)
         analyze(350)
@@ -557,13 +563,29 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
         val n = ++turn
         fun still() = n == turn && f.value.text == v.text && f.value.selection == v.selection
         viewModelScope.launch {
-            val quick = withContext(Dispatchers.Default) { index.complete(f.path, v.text, at) }
+            val quick = if (f.xml) { val all = texts; val paths = tree; withContext(Dispatchers.IO) { xmlAssist().complete(f.path, v.text, at, all, paths) } } else withContext(Dispatchers.Default) { index.complete(f.path, v.text, at) }
             if (!still()) return@launch
             f.chosen = 0; f.completions = quick
             if (!f.path.endsWith(".kt") || analyzer.state != AnalysisState.READY) return@launch
             val r = one.withLock { if (!still()) null else analyzer.complete(sources(), f.path, v.text, at) } ?: return@launch
             if (still() && r.isNotEmpty()) { f.chosen = 0; f.completions = quick.filter { q -> q.detail in LIVE && v.text.substring(0, at).endsWith(q.label) } + r + quick.filter { q -> q.detail in LIVE && !v.text.substring(0, at).endsWith(q.label) }.take(3) }
         }
+    }
+
+    private val xmlLock = Mutex()
+    private var xml: XmlAssist? = null
+    private var xmlFrom = ""
+    /** O catálogo do Android vem na app; o das bibliotecas sai dos .aar do projeto e é lido de novo quando a lista delas muda. */
+    private suspend fun xmlAssist(): XmlAssist = xmlLock.withLock {
+        val x = xml ?: XmlAssist(XmlCatalog.parse(app.assets.open("xml/android.txt").use { it.readBytes().decodeToString() })).also { xml = it }
+        val root = project?.root
+        val list = root?.let { Libraries.listFile(it) }
+        val now = "$root ${list?.lastModified()}"
+        if (now != xmlFrom) {
+            x.libraries(try { root?.let { r -> Libraries.read(r).filter { it.role == Libraries.LIB }.mapNotNull { it.dir }.distinct().filter { it.isDirectory }.map { XmlCatalog.library(it) } }.orEmpty() } catch (_: java.io.IOException) { emptyList() })
+            xmlFrom = now
+        }
+        x
     }
 
     private var hint: Job? = null

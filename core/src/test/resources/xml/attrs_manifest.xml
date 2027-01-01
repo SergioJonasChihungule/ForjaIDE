@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <attr name="exported" format="boolean" />
+    <attr name="theme" format="reference" />
+    <attr name="screenOrientation"><enum name="portrait" value="1" /><enum name="landscape" value="0" /></attr>
+    <declare-styleable name="AndroidManifestApplication" parent="AndroidManifest"><attr name="name" /><attr name="label" /><attr name="theme" /></declare-styleable>
+    <declare-styleable name="AndroidManifestActivity" parent="AndroidManifestApplication"><attr name="name" /><attr name="label" /><attr name="theme" /><attr name="exported" /><attr name="screenOrientation" /></declare-styleable>
+    <declare-styleable name="AndroidManifestUsesPermission" parent="AndroidManifest"><attr name="name" /></declare-styleable>
+    <declare-styleable name="AndroidManifestAction" parent="AndroidManifestIntentFilter"><attr name="name" /></declare-styleable>
+</resources>

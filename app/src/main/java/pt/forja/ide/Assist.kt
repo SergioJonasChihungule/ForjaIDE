@@ -51,6 +51,10 @@ private fun badge(c: Completion): Pair<String, Color> {
         "var", "param" -> "v" to k[Style.PROPERTY]
         "prop" -> "p" to k[Style.PROPERTY]
         "arg" -> "=" to k[Style.KEYWORD]
+        "tag" -> "<" to k[Style.TAG]
+        "attr" -> "a" to k[Style.ATTR]
+        "value" -> "=" to k[Style.STRING]
+        "res" -> "@" to k[Style.PROPERTY]
         "package" -> "·" to MaterialTheme.colorScheme.outline
         else -> "›" to MaterialTheme.colorScheme.outline
     }
@@ -70,7 +74,9 @@ fun CompletionList(vm: IdeViewModel, f: OpenFile, modifier: Modifier) {
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     val (letter, color) = badge(c)
-                    Text(letter, Modifier.width(14.dp), color = color, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
+                    val swatch = if (c.kind == "color") pt.forja.core.ColorCode.parse(c.type) else null
+                    if (swatch != null) Box(Modifier.size(14.dp).clip(RoundedCornerShape(3.dp)).background(Color(swatch)).border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(3.dp)))
+                    else Text(letter, Modifier.width(14.dp), color = color, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
                     Text(
                         buildAnnotatedString {
                             append(c.label)

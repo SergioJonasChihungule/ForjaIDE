@@ -481,6 +481,25 @@ class OfflineTest {
         assertTrue(code(), code().contains("import androidx.compose.foundation.layout.Spacer") && code().contains("import androidx.compose.ui.Modifier"))
     }
 
+    /** Um layout escrito no teclado, só com as sugestões, e outro com o que já há no projeto. */
+    @Test fun g_xmlComSugestoes() {
+        start(); tap(By.text("Minha app")); await("o ficheiro não abriu", 20_000) { it.current != null }
+        ide { a -> a.vm.studio.extras.create("app/src/main/res/layout/prova.xml", "<LinearLayout xmlns:android=\"http://schemas.android.com/apk/res/android\"\n    android:layout_width=\"match_parent\"\n    android:layout_height=\"match_parent\">\n    \n</LinearLayout>\n") }
+        await("o layout não abriu", 20_000) { it.current!!.path.endsWith("prova.xml") }
+        fun text() = ide { it.vm.current!!.value.text }
+        fun offers(l: String) = await("não sugeriu $l em ${text()}", 20_000) { v -> v.current!!.completions.any { it.label == l } }
+        tap(By.clazz("android.widget.EditText"))
+        ide { a -> val f = a.vm.current!!; f.value = f.value.copy(selection = androidx.compose.ui.text.TextRange(f.value.text.indexOf("\n</Linear"))) }; Thread.sleep(500)
+        type("<Butt"); offers("Button"); Thread.sleep(500); shot("11-xml-elemento"); see(By.text("Sugerir")); tap(By.text("Button"))
+        // largura e altura: cada escolha salta para a seguinte
+        offers("wrap_content"); tap(By.text("wrap_content")); Thread.sleep(700); offers("match_parent"); tap(By.text("wrap_content")); Thread.sleep(500)
+        type(" tex"); offers("android:text"); shot("11-xml-atributo"); tap(By.text("android:text"))
+        type("@app"); offers("@string/app_name"); shot("11-xml-recurso"); tap(By.textStartsWith("@string/app_name")); Thread.sleep(500)
+        type(" /"); Thread.sleep(700)
+        assertTrue(text(), text().contains("    <Button\n        android:layout_width=\"wrap_content\"\n        android:layout_height=\"wrap_content\" android:text=\"@string/app_name\" />\n</LinearLayout>"))
+        File("/sdcard/ForjaProjetos/Minha app/app/src/main/res/layout/prova.xml").let { f -> ide { it.vm.deleteFile("app/src/main/res/layout/prova.xml") }; Thread.sleep(1500); assertTrue("O ficheiro de prova ficou no projeto", !f.exists()) }
+    }
+
     /** Git sem rede e mudanças feitas na pré-visualização. */
     @Test fun k_gitEEdicaoVisual() {
         start()

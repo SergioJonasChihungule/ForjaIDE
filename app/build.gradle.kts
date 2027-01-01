@@ -70,6 +70,7 @@ evaluationDependsOn(":builder")
 
 abstract class CopyEngine : DefaultTask() {
     @get:InputFiles abstract val jars: ConfigurableFileCollection
+    @get:InputFiles abstract val catalog: ConfigurableFileCollection
     @get:OutputDirectory abstract val out: DirectoryProperty
 
     @TaskAction fun copy() {
@@ -77,11 +78,13 @@ abstract class CopyEngine : DefaultTask() {
         dir.deleteRecursively()
         dir.mkdirs()
         jars.forEach { it.copyTo(dir.resolve("forja-${it.name}")) }
+        catalog.forEach { it.copyTo(out.get().asFile.resolve("xml/${it.name}"), overwrite = true) }
     }
 }
 
 val copyEngine = tasks.register<CopyEngine>("copyEngine") {
     jars.from(project(":core").tasks.named("jar"), project(":builder").tasks.named("jar"), project(":builder").tasks.named("sqlJar"))
+    catalog.from(project(":core").tasks.named("xmlCatalog"))
 }
 
 androidComponents {

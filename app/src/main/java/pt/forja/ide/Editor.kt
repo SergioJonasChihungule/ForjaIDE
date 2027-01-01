@@ -347,6 +347,8 @@ fun LineFixes(vm: IdeViewModel, f: OpenFile) {
 
 private val SYMBOLS = listOf("{", "}", "(", ")", "\"", ".", ",", "=", ":", "<", ">", "@", "$", "?", "!", "&", "|", "[", "]", "+", "-", "*", "/", "_", ";")
 
+private val XML_SYMBOLS = listOf("<", "/", ">", "\"", "=", ":", "@", "?", "+", "_", "|", "#", ".", "!", "-", "{", "}", "&", ";")
+
 /** Símbolos à mão enquanto o teclado está aberto. Ocupa o lugar da barra de estado. */
 @Composable
 fun SymbolBar(vm: IdeViewModel, f: OpenFile) {
@@ -358,7 +360,9 @@ fun SymbolBar(vm: IdeViewModel, f: OpenFile) {
                 IconButton(onClick = { vm.step(f, false) }, enabled = f.canRedo) { Icon(Icons.AutoMirrored.Filled.Redo, "Refazer") }
                 LazyRow(Modifier.weight(1f)) {
                     item { SymbolKey("Tab") { vm.apply(f, Editing::indent) } }
-                    items(SYMBOLS) { s -> SymbolKey(s) { vm.insert(f, s) } }
+                    // num telemóvel não há Ctrl+Espaço
+                    if (f.xml) item { SymbolKey("Sugerir") { vm.suggest(f) } }
+                    items(if (f.xml) XML_SYMBOLS else SYMBOLS) { s -> SymbolKey(s) { vm.insert(f, s) } }
                 }
             }
         }

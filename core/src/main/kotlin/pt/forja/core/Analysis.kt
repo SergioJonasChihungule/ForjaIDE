@@ -12,7 +12,8 @@ class Problem(
     fun at(line: Int, col: Int) = Problem(file, start, end, line, message, severity, importFix, kind, name, ref, col)
 }
 class Symbol(val name: String, val kind: String, val file: String, val pos: Int, val detail: String, val pkg: String, val depth: Int = 0)
-class Completion(val label: String, val detail: String, val insert: String, val import: String? = null, val kind: String = "", val type: String = "")
+/** Em XML, [start] é onde começa o que se substitui, [tail] o que se apaga depois do cursor e [also] o que muda antes dele, como um `xmlns`. */
+class Completion(val label: String, val detail: String, val insert: String, val import: String? = null, val kind: String = "", val type: String = "", val start: Int = -1, val tail: Int = 0, val also: List<Change> = emptyList())
 class Hit(val file: String, val start: Int, val end: Int, val line: Int, val preview: String)
 
 /** Índice do projeto: símbolos, diagnósticos, pesquisa e autocompletar. */
@@ -307,6 +308,7 @@ class ProjectIndex {
     }
 
     fun apply(s: String, at: Int, c: Completion): Edit {
+        if (c.start >= 0) return XmlAssist.apply(s, at, c)
         var a = at
         while (a > 0 && (s[a - 1].isLetterOrDigit() || s[a - 1] == '_')) a--
         val cur = c.insert.indexOf('|').let { if (it < 0) c.insert.length else it }
