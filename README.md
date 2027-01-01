@@ -27,7 +27,7 @@ Um assistente pede o acesso a todos os ficheiros (opcional) e descarrega as ferr
 | Bibliotecas | Room, Hilt, Retrofit, Ktor, Coil e outras com um toque, ou qualquer uma do Maven Central, da Google ou do JitPack. Descarregadas uma vez, servem para todos os projetos e funcionam sem Internet. KSP, serialização e parcelize incluídos |
 | Depurar | Pontos de paragem no número da linha, variáveis, avanço linha a linha, entrar e sair de funções, contagem de recomposições |
 | Testes | Testes unitários JUnit 4 no telemóvel, um a um ou todos, com salto para a linha que falhou |
-| Git | Commits, diferenças, histórico, ramos, clonar, enviar e receber, sem o programa `git` |
+| Git | Preparar ficheiros, commits e refazer o último, diferenças, histórico do projeto e de cada ficheiro, autores de cada linha, ramos, juntar e reaplicar, conflitos, anular e copiar commits, guardar de lado, etiquetas, vários remotos, clonar, enviar e receber, sem o programa `git` |
 | Assistente | Perguntas a um modelo Claude sobre o projeto, com a tua chave da API, e aplicação das alterações propostas |
 | Compilação | No próprio telemóvel, com vários módulos, saída em direto, tarefas reaproveitadas quando nada mudou, código novo aplicado sem reinstalar (Android 8.1 ou superior), erros clicáveis, instalação e abertura automática. GitHub Actions como alternativa |
 | Ferramentas | Procurar em todo o lado, substituir no projeto, inspeção de código, TODO, marcadores, recursos, ícones vetoriais e ícone da app, seletor de cor com contraste, extrair texto para recurso, estrutura do projeto e permissões, analisador de APK |

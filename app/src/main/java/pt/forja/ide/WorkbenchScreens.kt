@@ -22,7 +22,6 @@ import androidx.compose.material.icons.filled.AccountTree
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.TaskAlt
@@ -34,25 +33,20 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import pt.forja.core.AppConfig
 import pt.forja.core.Assistant
-import pt.forja.core.Git
 import pt.forja.core.Gradle
 import pt.forja.core.Library
 import pt.forja.core.Recipe
 import pt.forja.core.UiNode
 import pt.forja.core.Visual
-import java.text.DateFormat
-import java.util.Date
 
 internal fun workIcon(t: Tool): ImageVector = when (t) { Tool.LIBRARIES -> Icons.AutoMirrored.Filled.LibraryBooks; Tool.TESTS -> Icons.Default.TaskAlt; Tool.GIT -> Icons.Default.AccountTree; else -> Icons.Default.AutoAwesome }
-private val GREEN = Color(0xFF4CAF7A)
+internal val GREEN = Color(0xFF4CAF7A)
 
 @Composable private fun Head(s: String) = Text(s, Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-@Composable private fun Progress(w: Workbench) { if (w.busy && w.progress.isNotEmpty()) Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) { Small(w.progress) } }
+@Composable internal fun Progress(w: Workbench) { if (w.busy && w.progress.isNotEmpty()) Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) { Small(w.progress) } }
 
 // ---- bibliotecas ----
 
@@ -112,88 +106,6 @@ internal fun TestsPage(vm: IdeViewModel) {
         }
     }
 }
-
-// ---- git ----
-
-@Composable
-internal fun GitPage(vm: IdeViewModel) {
-    val w = vm.studio.work; val s = w.status
-    var tab by remember { mutableIntStateOf(0) }
-    var message by remember { mutableStateOf("") }
-    var skip by remember { mutableStateOf<Set<String>>(emptySet()) }
-    var branch by remember { mutableStateOf(false) }
-    var remote by remember { mutableStateOf(false) }
-    var discard by remember { mutableStateOf<Git.Change?>(null) }
-    if (!w.hasGit || s == null) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (w.busy) Small(w.progress.ifEmpty { "A ler o repositório" }) else { Text("Este projeto ainda não tem histórico no Git. Com ele podes voltar atrás, comparar versões e trabalhar com o GitHub."); Button(onClick = { w.start() }) { Text("Criar repositório") } }
-        }
-        return
-    }
-    Column(Modifier.fillMaxSize().imePadding()) {
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            AssistChip(onClick = { branch = true }, label = { Text(s.branch) }, leadingIcon = { Icon(Icons.Default.AccountTree, null, Modifier.size(16.dp)) })
-            AssistChip(onClick = { if (s.remote == null) remote = true else w.pull() }, enabled = !w.busy, label = { Text("Receber" + if (s.behind > 0) " ${s.behind}" else "") })
-            AssistChip(onClick = { if (s.remote == null) remote = true else w.push() }, enabled = !w.busy, label = { Text("Enviar" + if (s.ahead > 0) " ${s.ahead}" else "") })
-            IconButton(onClick = { w.refresh() }, enabled = !w.busy) { Icon(Icons.Default.Refresh, "Atualizar") }
-        }
-        Progress(w)
-        TabRow(tab) { Tab(tab == 0, { tab = 0 }, text = { Text("Alterações (${s.changes.size})") }); Tab(tab == 1, { tab = 1 }, text = { Text("Histórico") }) }
-        if (tab == 0) {
-            if (s.merging) Box(Modifier.padding(16.dp)) { Small("Junção a meio: resolve os conflitos e faz commit para a terminar.", MaterialTheme.colorScheme.error) }
-            LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
-                if (s.changes.isEmpty()) item { Box(Modifier.padding(16.dp)) { Small("Nada mudou desde o último commit.") } }
-                items(s.changes, key = { it.path }) { c ->
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(c.path !in skip, { on -> skip = if (on) skip - c.path else skip + c.path })
-                        Box(Modifier.weight(1f)) { Line(c.path.substringAfterLast('/'), c.state.label + " · " + c.path.substringBeforeLast('/', ""), if (c.state == Git.State.CONFLICT) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface, end = { TextButton(onClick = { discard = c }, enabled = !w.busy) { Text("Desfazer") } }) { w.compare(c.path) } }
-                    }
-                }
-            }
-            val chosen = s.changes.map { it.path }.filter { it !in skip }
-            Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(value = message, onValueChange = { message = it }, modifier = Modifier.weight(1f), label = { Text("O que mudou") }, maxLines = 4)
-                Button(onClick = { w.commit(message, chosen); message = "" }, enabled = !w.busy && message.isNotBlank() && (chosen.isNotEmpty() || s.merging)) { Text("Commit") }
-            }
-        } else LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
-            items(w.commits, key = { it.id }) { c -> Line(c.message.lines().first(), "${c.id.take(7)} · ${c.author} · ${DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(c.time))}") { w.show(c) } }
-        }
-    }
-    w.diff?.let { (title, text) -> DiffDialog(title, text) { w.diff = null } }
-    discard?.let { c ->
-        AlertDialog(
-            onDismissRequest = { discard = null }, title = { Text("Desfazer ${c.path.substringAfterLast('/')}?") }, text = { Text(if (c.state == Git.State.NEW) "O ficheiro é novo e vai ser apagado." else "Volta à versão do último commit. O que mudaste desde então perde-se.") },
-            confirmButton = { TextButton(onClick = { discard = null; w.discard(c.path) }) { Text("Desfazer") } }, dismissButton = { TextButton(onClick = { discard = null }) { Text("Cancelar") } }
-        )
-    }
-    if (branch) {
-        var n by remember { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = { branch = false }, title = { Text("Ramos") },
-            text = { Column(Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState())) { w.branches.forEach { b -> Text(b + if (b == s.branch) " (atual)" else "", Modifier.fillMaxWidth().clickable(enabled = b != s.branch) { branch = false; w.checkout(b, false) }.padding(vertical = 12.dp)) }; OutlinedTextField(value = n, onValueChange = { n = it }, singleLine = true, label = { Text("Ramo novo") }) } },
-            confirmButton = { TextButton(onClick = { branch = false; w.checkout(n.trim(), true) }, enabled = n.isNotBlank()) { Text("Criar") } }, dismissButton = { TextButton(onClick = { branch = false }) { Text("Fechar") } }
-        )
-    }
-    if (remote) {
-        var u by remember { mutableStateOf("https://github.com/" + vm.store.login.ifEmpty { "dono" } + "/") }
-        AlertDialog(
-            onDismissRequest = { remote = false }, title = { Text("Repositório remoto") },
-            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { OutlinedTextField(value = u, onValueChange = { u = it }, singleLine = true, label = { Text("Endereço https") }); Small(if (vm.store.login.isEmpty()) "Liga também o GitHub nas Definições, para poderes enviar." else "Cria primeiro um repositório vazio no GitHub, sem README.") } },
-            confirmButton = { TextButton(onClick = { remote = false; w.remote(u) }) { Text("Guardar") } }, dismissButton = { TextButton(onClick = { remote = false }) { Text("Cancelar") } }
-        )
-    }
-}
-
-@Composable
-private fun DiffDialog(title: String, text: String, close: () -> Unit) = AlertDialog(
-    onDismissRequest = close, title = { Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis) }, confirmButton = { TextButton(onClick = close) { Text("Fechar") } },
-    text = {
-        val l = remember(text) { text.lines().filterNot { it.startsWith("index ") || it.startsWith("--- ") || it.startsWith("+++ ") } }
-        if (text.isBlank()) Text("Sem diferenças no texto.") else LazyColumn(Modifier.heightIn(max = 480.dp).horizontalScroll(rememberScrollState())) {
-            items(l) { x -> Text(x.ifEmpty { " " }, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, softWrap = false, color = when { x.startsWith("+") -> GREEN; x.startsWith("-") -> MaterialTheme.colorScheme.error; x.startsWith("@@") || x.startsWith("diff ") -> MaterialTheme.colorScheme.primary; else -> MaterialTheme.colorScheme.onSurface }) }
-        }
-    }
-)
 
 // ---- assistente ----
 

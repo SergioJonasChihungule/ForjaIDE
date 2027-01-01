@@ -499,6 +499,15 @@ class OfflineTest {
         assertEquals(listOf(path), ide { a -> a.vm.studio.work.status!!.changes.map { it.path } })
         ide { it.vm.studio.work.compare(path) }; idle("comparar"); see(By.textContains("31.sp")); shot("12-diferencas"); ide { it.vm.studio.work.diff = null }
         ide { it.vm.studio.work.discard(path) }; idle("desfazer"); assertTrue("O editor tem de mostrar o ficheiro reposto", ide { "31.sp" !in it.vm.current!!.value.text })
+        // preparar, gravar, ramos e guardar de lado, com os botões do ecrã
+        ide { a -> a.vm.studio.extras.create("notas.txt", "uma\n") }; Thread.sleep(1500); ide { it.vm.studio.show(Tool.GIT) }; idle("ler o ficheiro novo")
+        tap(By.text("Adicionar tudo")); idle("adicionar tudo"); assertEquals(listOf("notas.txt"), ide { a -> a.vm.studio.work.status!!.staged.map { it.path } }); see(By.textContains("Preparado")); shot("12-git-preparado")
+        ide { it.vm.studio.work.commitStaged("Notas", false, false) {} }; idle("gravar o preparado"); assertEquals(listOf("Notas", "Início"), ide { a -> a.vm.studio.work.commits.map { it.message } })
+        ide { it.vm.studio.work.checkout("teste", true) }; idle("criar ramo")
+        tap(By.text("Histórico")); see(By.text("Notas")); shot("12-git-historico"); tap(By.text("Ramos")); see(By.text("Criar ramo")); see(By.text("teste")); shot("12-git-ramos")
+        tap(By.text("Remotos")); see(By.text("Ligar repositório")); shot("12-git-remotos"); tap(By.text("Definições")); see(By.text("Quem assina os commits")); shot("12-git-definicoes")
+        ide { a -> a.vm.studio.extras.create("lado.txt", "x") }; Thread.sleep(1500); ide { it.vm.studio.show(Tool.GIT); }; idle("ler"); ide { it.vm.studio.work.stash("meio") }; idle("guardar de lado"); assertEquals("" + ide { it.vm.message }, listOf("meio"), ide { a -> a.vm.studio.work.stashes.map { it.message } }); assertTrue(ide { it.vm.studio.work.status!!.changes.isEmpty() })
+        ide { it.vm.studio.work.unstash(0, true) }; idle("repor"); assertEquals(listOf("lado.txt"), ide { a -> a.vm.studio.work.status!!.changes.map { it.path } })
         ide { it.vm.studio.show(Tool.ASSISTANT) }; see(By.text("Chave da API")); shot("12-assistente"); ide { it.vm.studio.hide() }
     }
 

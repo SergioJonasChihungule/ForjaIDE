@@ -39,6 +39,10 @@ class Store(context: Context) {
     var gitEmail: String
         get() = p.getString("gitEmail", "")!!.ifEmpty { if (login.isEmpty()) "" else "$login@users.noreply.github.com" }
         set(v) { p.edit().putString("gitEmail", v.trim()).apply() }
+    /** Ao receber, põe os commits daqui por cima em vez de criar uma junção. */
+    var gitRebase: Boolean
+        get() = p.getBoolean("gitRebase", false)
+        set(v) { p.edit().putBoolean("gitRebase", v).apply() }
     var model: String
         get() = p.getString("model", "")!!.ifEmpty { pt.forja.core.Assistant.MODELS[0].first }
         set(v) { p.edit().putString("model", v).apply() }

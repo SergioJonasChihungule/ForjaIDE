@@ -45,4 +45,100 @@ class GitTest {
         assertThrows(IllegalArgumentException::class.java) { ga.setRemote("https://eu:segredo@github.com/x/y") }
         d.deleteRecursively()
     }
+
+    private fun repo(d: File, n: String = "a") = File(d, n).apply { mkdirs() }.let { it to Git(it, "Ana", "ana@x.y").apply { init(); File(it, "f.txt").writeText("1\n"); stageAll(); commitStaged("um") } }
+    private fun Git.save(r: File, f: String, t: String, m: String = t.trim()): String { File(r, f).writeText(t); stageAll(); return commitStaged(m) }
+    private fun letters(l: List<Git.Change>) = l.joinToString(" ") { it.path + ":" + it.state.letter }
+
+    @Test fun preparar() {
+        val d = tmp(); val a = File(d, "a").apply { mkdirs() }; val g = Git(a, "Ana", "ana@x.y"); g.init()
+        // antes do primeiro commit também se prepara e se tira
+        File(a, "f.txt").writeText("1\n"); File(a, "x.txt").writeText("x"); g.stageAll(); assertEquals(".gitignore:N f.txt:N x.txt:N", letters(g.status().staged)); g.unstage(listOf("x.txt")); assertEquals("x.txt:N", letters(g.status().unstaged)); assertTrue(File(a, "x.txt").exists())
+        g.commitStaged("um"); assertEquals(listOf("x.txt"), g.status().changes.map { it.path }); g.stageAll(); g.commitStaged("dois")
+        assertThrows(IllegalArgumentException::class.java) { g.commitStaged("vazio") }
+        // o mesmo ficheiro, metade preparado e metade não
+        File(a, "f.txt").writeText("2\n"); g.stage(listOf("f.txt")); File(a, "f.txt").writeText("3\n"); File(a, "x.txt").delete(); File(a, "n.txt").writeText("n")
+        g.status().let { assertEquals("f.txt:M", letters(it.staged)); assertEquals("f.txt:M n.txt:N x.txt:A", letters(it.unstaged)) }
+        g.diff("f.txt", true).let { assertTrue(it, "+2" in it && "+3" !in it) }; g.diff("f.txt", false).let { assertTrue(it, "-2" in it && "+3" in it) }
+        assertEquals(3, g.stageAll()); assertEquals("f.txt:M n.txt:N x.txt:A", letters(g.status().staged)); g.unstage(listOf("f.txt", "x.txt")); assertEquals("f.txt:M x.txt:A", letters(g.status().unstaged)); assertEquals("3\n", File(a, "f.txt").readText())
+        g.commitStaged("três"); g.stageAll(); g.commitStaged("três, refeito", amend = true); assertEquals(listOf("três, refeito", "dois", "um"), g.log().map { it.message }); assertTrue(g.status().changes.isEmpty()); assertEquals("Ana", g.log()[0].author)
+        g.undo(); assertEquals("dois", g.log()[0].message); assertEquals("f.txt:M n.txt:N x.txt:A", letters(g.status().staged)); g.discardAll(); assertTrue(g.status().changes.isEmpty()); assertEquals("1\n", File(a, "f.txt").readText()); assertFalse(File(a, "n.txt").exists()); assertTrue(File(a, "x.txt").exists())
+        File(a, "s[1].txt").writeText(""); g.ignore("s[1].txt"); g.ignore("s[1].txt"); assertEquals(".gitignore:M", letters(g.status().changes)); assertEquals(1, File(a, ".gitignore").readLines().count { "s" in it && "1" in it })
+        d.deleteRecursively()
+    }
+
+    @Test fun ramosJuntarEReaplicar() {
+        val d = tmp(); val (a, g) = repo(d)
+        g.checkout("nova", true); g.save(a, "n.txt", "n\n"); g.checkout("main"); g.save(a, "m.txt", "m\n")
+        g.allBranches().let { l -> assertEquals(listOf("main", "nova"), l.map { it.name }); assertTrue(l[0].current && !l[1].merged) }
+        assertThrows(IllegalStateException::class.java) { g.deleteBranch("nova") }; assertThrows(IllegalArgumentException::class.java) { g.deleteBranch("main") }
+        File(a, "m.txt").writeText("por gravar"); assertThrows(IllegalStateException::class.java) { g.merge("nova") }; g.discard("m.txt")
+        assertEquals("nova junto a main", g.merge("nova")); assertEquals("Ana", g.log()[0].author); assertEquals(2, g.log()[0].parents); assertTrue(File(a, "n.txt").exists()); assertEquals("Já estava tudo atualizado", g.merge("nova"))
+        g.renameBranch("nova", "velha"); g.deleteBranch("velha"); assertEquals(listOf("main"), g.branches())
+        // reaplicar com conflito: o nome do ramo mantém-se, e "a minha" é mesmo a minha
+        g.checkout("r", true); g.save(a, "f.txt", "r\n"); g.save(a, "r2.txt", "r2\n"); g.checkout("main"); g.save(a, "f.txt", "main\n"); g.checkout("r")
+        assertTrue(g.rebase("main").startsWith("Há conflitos")); g.status().let { assertEquals(Git.Doing.REBASE, it.doing); assertEquals("r", it.branch); assertEquals("f.txt:!", letters(it.unstaged)) }
+        assertThrows(IllegalArgumentException::class.java) { g.stageAll() }; assertThrows(IllegalArgumentException::class.java) { g.proceed() }
+        g.abort(); assertNull(g.status().doing); assertEquals("r\n", File(a, "f.txt").readText())
+        g.rebase("main"); g.resolve("f.txt", true); assertEquals("r\n", File(a, "f.txt").readText()); assertEquals("Commits reaplicados", g.proceed()); assertEquals(listOf("r2", "r", "main"), g.log().take(3).map { it.message }); assertEquals("r", g.status().branch); assertNull(g.status().doing)
+        g.checkout("main"); assertEquals(listOf("r2", "r"), g.log(2, from = "r").map { it.message }); g.checkout("r")
+        // ficar com a versão de baixo deixa o commit vazio: salta-se
+        g.checkout("s", true); g.save(a, "f.txt", "s\n"); g.checkout("main"); g.save(a, "f.txt", "main2\n"); g.checkout("s"); g.rebase("main"); g.status(); 
+        while (g.status().doing != null) { g.status().unstaged.filter { it.state == Git.State.CONFLICT }.forEach { g.resolve(it.path, false) }; g.proceed() }
+        assertEquals("main2\n", File(a, "f.txt").readText()); assertEquals("s", g.status().branch)
+        d.deleteRecursively()
+    }
+
+    @Test fun conflitosEMexerNoHistorico() {
+        val d = tmp(); val (a, g) = repo(d); g.save(a, "outro.txt", "o\n")
+        g.checkout("b", true); val b = g.save(a, "f.txt", "b\n"); g.checkout("main"); g.save(a, "f.txt", "m\n")
+        g.merge("b"); assertEquals(Git.Doing.MERGE, g.status().doing); assertTrue("<<<<<<<" in g.diff("f.txt", false))
+        File(a, "outro.txt").writeText("mudado a meio"); g.abort(); assertNull(g.status().doing); assertEquals("m\n", File(a, "f.txt").readText()); assertEquals("mudado a meio", File(a, "outro.txt").readText()); g.discard("outro.txt")
+        g.merge("b"); g.resolve("f.txt", false); assertEquals("b\n", File(a, "f.txt").readText()); g.commitStaged("Junta"); assertEquals(2, g.log()[0].parents); assertNull(g.status().doing)
+        assertThrows(IllegalArgumentException::class.java) { g.revert(g.log()[0].id) }
+        // apagado de um lado, mudado do outro
+        g.checkout("c", true); File(a, "outro.txt").delete(); g.stageAll(); g.commitStaged("apaga"); g.checkout("main"); g.save(a, "outro.txt", "novo\n"); g.merge("c"); g.resolve("outro.txt", false); assertFalse(File(a, "outro.txt").exists()); g.commitStaged("Junta c"); assertTrue(g.status().changes.isEmpty())
+        // anular, copiar, voltar atrás
+        val x = g.save(a, "f.txt", "x\n"); assertEquals("Commit anulado com um novo", g.revert(x)); assertEquals("b\n", File(a, "f.txt").readText())
+        g.branchAt("velho", g.log().last().id); assertEquals("1\n", File(a, "f.txt").readText()); assertEquals("Commit copiado para velho", g.pick(b)); assertEquals("b\n", File(a, "f.txt").readText())
+        g.save(a, "f.txt", "z\n"); assertTrue(g.pick(x).startsWith("Há conflitos")); assertEquals(Git.Doing.PICK, g.status().doing); g.abort(); assertNull(g.status().doing); assertEquals("z\n", File(a, "f.txt").readText())
+        g.pick(x); g.resolve("f.txt", false); g.commitStaged("copiado"); assertNull(g.status().doing); assertEquals("x\n", File(a, "f.txt").readText())
+        val first = g.log().last().id; g.reset(first, Git.Reset.MIXED); assertEquals("f.txt:M", letters(g.status().unstaged)); g.reset(first, Git.Reset.HARD); assertEquals("1\n", File(a, "f.txt").readText()); assertEquals(1, g.log().size)
+        assertThrows(IllegalArgumentException::class.java) { g.undo() }
+        d.deleteRecursively()
+    }
+
+    @Test fun guardarEtiquetasEAutores() {
+        val d = tmp(); val (a, g) = repo(d)
+        File(a, "f.txt").writeText("meio\n"); File(a, "n.txt").writeText("novo"); g.stash("o botão d'água {0}"); assertTrue(g.status().changes.isEmpty()); assertFalse(File(a, "n.txt").exists()); assertEquals(listOf("o botão d'água {0}"), g.stashes().map { it.message }); assertTrue("+meio" in g.showStash(0))
+        assertThrows(IllegalStateException::class.java) { g.stash("") }
+        g.unstash(0, false); assertEquals("meio\n", File(a, "f.txt").readText()); assertTrue(File(a, "n.txt").exists()); assertEquals(1, g.stashes().size); g.discardAll(); g.unstash(0, true); assertEquals(0, g.stashes().size); g.discardAll()
+        // não encaixa: nada se estraga e continua guardado
+        File(a, "f.txt").writeText("meio\n"); g.stash(""); assertEquals("Trabalho em main", g.stashes()[0].message); g.save(a, "f.txt", "outro\n"); assertThrows(IllegalStateException::class.java) { g.unstash(0, true) }; assertTrue(g.status().changes.isEmpty()); assertEquals("outro\n", File(a, "f.txt").readText()); assertEquals(1, g.stashes().size); g.dropStash(0); assertEquals(0, g.stashes().size)
+        File(a, "n.txt").writeText("guardado"); File(a, "f.txt").writeText("guardado"); g.stash("x"); File(a, "n.txt").writeText("outro novo"); assertThrows(IllegalStateException::class.java) { g.unstash(0, true) }
+        assertEquals("outro novo", File(a, "n.txt").readText()); assertEquals("outro\n", File(a, "f.txt").readText()); assertEquals(1, g.stashes().size); g.dropStash(0); g.discardAll()
+        g.tag("v1", g.log()[1].id); g.tag("v2", message = "Dois"); assertEquals(listOf("v1", "v2"), g.tags().map { it.name }); assertEquals(g.log()[1].id, g.tags()[0].commit); assertEquals(listOf("main", "v2"), g.log()[0].refs); assertThrows(IllegalArgumentException::class.java) { g.tag("v1") }; g.deleteTag("v1"); assertEquals(listOf("v2"), g.tags().map { it.name })
+        g.save(a, "f.txt", "outro\nmais\n", "mais"); g.save(a, "g.txt", "g"); assertEquals(listOf("mais", "outro", "um"), g.log(path = "f.txt").map { it.message })
+        File(a, "f.txt").appendText("solta\n"); g.blame("f.txt").let { l -> assertEquals(listOf("outro", "mais", "solta"), l.map { it.text }); assertEquals(listOf(g.log()[2].id, g.log()[1].id, null), l.map { it.commit }) }
+        d.deleteRecursively()
+    }
+
+    @Test fun remotos() {
+        val d = tmp(); fun bare(n: String) = File(d, n).also { org.eclipse.jgit.api.Git.init().setBare(true).setInitialBranch("main").setDirectory(it).call().close() }.toURI().toString()
+        val u = bare("r.git"); val (a, ga) = repo(d); ga.setRemote("https://github.com/x/y"); ga.setRemote("https://github.com/x/z", "copia"); assertEquals(listOf("copia", "origin"), ga.remotes().map { it.name })
+        org.eclipse.jgit.api.Git.open(a).use { g -> g.repository.config.apply { setString("remote", "origin", "url", u); setString("remote", "copia", "url", bare("c.git")); save() } }
+        ga.push(null); assertTrue(ga.status().tracked); ga.tag("v1"); ga.pushTags(null)
+        val b = File(d, "b"); Git.clone(u, b, null); val gb = Git(b, "Bia", "bia@x.y"); assertEquals(listOf("v1"), gb.tags().map { it.name })
+        gb.save(b, "b.txt", "b\n"); gb.push(null); gb.checkout("extra", true); gb.push(null)
+        // ver o que há sem mexer nos ficheiros
+        assertEquals("2 ramos ou etiquetas atualizados", ga.fetch(null)); assertEquals(1, ga.status().behind); assertFalse(File(a, "b.txt").exists()); assertEquals("Nada de novo", ga.fetch(null)); assertEquals(listOf("main", "origin/extra", "origin/main"), ga.allBranches().map { it.name }.sorted())
+        ga.save(a, "a.txt", "a\n"); assertEquals("Commits reaplicados", ga.pull(null, rebase = true)); assertEquals(listOf(1, 1, 0), ga.log().map { it.parents }); ga.push(null)
+        // refazer um commit já enviado: só passa à força, e nunca por cima do que não se viu
+        ga.commitStaged("a refeito", amend = true); assertThrows(IllegalStateException::class.java) { ga.push(null) }; ga.push(null, force = true); assertEquals(0, ga.status().ahead)
+        gb.checkout("main"); assertThrows(IllegalStateException::class.java) { gb.save(b, "b.txt", "bb\n"); gb.push(null, force = true) }; gb.pull(null); gb.push(null)
+        ga.save(a, "a.txt", "aa\n"); assertTrue(assertThrows(IllegalStateException::class.java) { ga.push(null, force = true) }.message!!.contains("ainda não viste"))
+        ga.deleteRemoteBranch("origin/extra", null); gb.fetch(null); assertTrue(gb.allBranches().none { it.name == "origin/extra" })
+        ga.removeRemote("origin"); assertEquals(listOf("copia"), ga.remotes().map { it.name }); assertFalse(ga.status().tracked); assertTrue(ga.allBranches().none { it.name.startsWith("origin/") }); ga.push(null); assertEquals(0, ga.status().ahead)
+        d.deleteRecursively()
+    }
 }

@@ -38,7 +38,7 @@ class Workbench(private val vm: IdeViewModel, private val app: Application, priv
     private fun say(s: String) { scope.launch { if (busy) progress = s } }
 
     fun opened() {
-        tests.clear(); status = null; commits = emptyList(); branches = emptyList(); diff = null; missing = false
+        tests.clear(); forgetGit(); missing = false
         chat?.cancel(); turns.clear(); found = null
     }
 
@@ -88,20 +88,46 @@ class Workbench(private val vm: IdeViewModel, private val app: Application, priv
 
     // ---- git ----
 
-    private val git get() = vm.project?.let { Git(it.root) }
+    private val git get() = vm.project?.let { Git(it.root, vm.store.gitName, vm.store.gitEmail) }
     var hasGit by mutableStateOf(false); private set
     var status by mutableStateOf<Git.Status?>(null); private set
     var commits by mutableStateOf<List<Git.Commit>>(emptyList()); private set
-    var branches by mutableStateOf<List<String>>(emptyList()); private set
+    /** O histórico de [onlyPath] ou de [onlyBranch], quando se escolheu um. */
+    private var narrow by mutableStateOf<List<Git.Commit>?>(null)
+    val shown get() = narrow ?: commits
+    var onlyPath by mutableStateOf<String?>(null); private set
+    var onlyBranch by mutableStateOf<String?>(null); private set
+    private var limit by mutableStateOf(PAGE)
+    val more get() = shown.size >= limit
+    var branches by mutableStateOf<List<Git.Branch>>(emptyList()); private set
+    var stashes by mutableStateOf<List<Git.Stash>>(emptyList()); private set
+    var tags by mutableStateOf<List<Git.Tag>>(emptyList()); private set
+    var remotes by mutableStateOf<List<Git.Remote>>(emptyList()); private set
     /** Título e texto da comparação aberta. */
     var diff by mutableStateOf<Pair<String, String>?>(null)
+    var blame by mutableStateOf<Pair<String, List<Git.Blame>>?>(null)
+    /** Nome do remoto novo, à espera do endereço. */
+    var naming by mutableStateOf<String?>(null)
 
+    private fun forgetGit() {
+        hasGit = false; status = null; commits = emptyList(); narrow = null; onlyPath = null; onlyBranch = null; limit = PAGE
+        branches = emptyList(); stashes = emptyList(); tags = emptyList(); remotes = emptyList(); diff = null; blame = null; naming = null
+    }
+    private class Loaded(val status: Git.Status, val commits: List<Git.Commit>, val narrow: List<Git.Commit>?, val branches: List<Git.Branch>, val stashes: List<Git.Stash>, val tags: List<Git.Tag>, val remotes: List<Git.Remote>)
     fun refresh() = go { load() }
     private suspend fun load() {
         val g = git ?: return
         vm.saveAll()
-        val r = withContext(Dispatchers.IO) { if (!g.exists) null else Triple(g.status(), g.log(), g.branches()) }
-        hasGit = r != null; status = r?.first; commits = r?.second.orEmpty(); branches = r?.third.orEmpty()
+        val n = limit; val path = onlyPath
+        val r = withContext(Dispatchers.IO) {
+            if (!g.exists) null else {
+                val b = g.allBranches(); val from = onlyBranch?.takeIf { x -> b.any { it.name == x && !it.current } }
+                Loaded(g.status(), g.log(n), if (path == null && from == null) null else g.log(n, path, from), b, g.stashes(), g.tags(), g.remotes())
+            }
+        }
+        if (r == null) { forgetGit(); return }
+        if (onlyBranch != null && r.branches.none { it.name == onlyBranch && !it.current }) onlyBranch = null
+        hasGit = true; status = r.status; commits = r.commits; narrow = r.narrow; branches = r.branches; stashes = r.stashes; tags = r.tags; remotes = r.remotes
     }
     /** [files] se a operação mexe nos ficheiros do projeto: o editor volta a lê-los. */
     private fun git(files: Boolean = false, f: (Git) -> String?) = go(files) {
@@ -109,15 +135,68 @@ class Workbench(private val vm: IdeViewModel, private val app: Application, priv
         vm.saveAll()
         try { withContext(Dispatchers.IO) { f(g) }?.let { vm.message = it } } finally { if (files) vm.sync(false).join(); load() }
     }
+    /** Preparar não muda o histórico: só se volta a ler o estado. */
+    private fun prepare(f: (Git) -> String?) = go {
+        val g = git ?: return@go
+        vm.saveAll()
+        try { withContext(Dispatchers.IO) { f(g) }?.let { vm.message = it } } finally { status = withContext(Dispatchers.IO) { g.status() } }
+    }
     fun start() = git { it.init(); "Repositório criado neste telemóvel" }
+
+    fun stage(paths: List<String>) = prepare { it.stage(paths); null }
+    fun stageAll() = prepare { val n = it.stageAll(); if (n == 1) "1 ficheiro preparado" else "$n ficheiros preparados" }
+    fun unstage(paths: List<String>) = prepare { it.unstage(paths); null }
+    fun ignore(path: String) = git(true) { it.ignore(path); "${path.substringAfterLast('/')} passa a ser ignorado" }
     fun commit(message: String, paths: Collection<String>) = git { it.commit(message, paths, vm.store.gitName, vm.store.gitEmail); "Commit feito" }
+    /** [done] só corre se o commit ficou feito: assim a mensagem escrita nunca se perde. */
+    fun commitStaged(message: String, amend: Boolean, push: Boolean, done: () -> Unit) = git {
+        it.commitStaged(message, amend); scope.launch { done() }
+        if (push) { it.push(vm.store.token, progress = ::say); "Commit feito e enviado" } else if (amend) "Commit refeito" else "Commit feito"
+    }
     fun discard(path: String) = git(true) { it.discard(path); null }
+    fun discardAll() = git(true) { it.discardAll(); "Tudo como no último commit" }
+    fun stash(message: String) = git(true) { it.stash(message); "Guardado de lado" }
+    fun unstash(index: Int, drop: Boolean) = git(true) { it.unstash(index, drop); "Mudanças repostas" }
+    fun dropStash(index: Int) = git { it.dropStash(index); null }
+
+    fun resolve(path: String, mine: Boolean) = git(true) { it.resolve(path, mine); null }
+    fun proceed(skip: Boolean) = git(true) { it.proceed(skip) }
+    fun abort() = git(true) { it.abort(); "Operação cancelada" }
+
+    /** Escolhe que histórico se vê: o de um ficheiro, o de um ramo ou, sem nada, o do ramo atual. */
+    fun look(path: String? = null, branch: String? = null) {
+        if (busy) { vm.message = "Espera que a operação anterior termine"; return }
+        onlyPath = path; onlyBranch = branch?.takeIf { b -> branches.none { it.name == b && it.current } }; limit = PAGE; refresh()
+    }
+    fun older() { if (!busy) { limit += PAGE; refresh() } }
+    fun revert(id: String) = git(true) { it.revert(id) }
+    fun pick(id: String) = git(true) { it.pick(id) }
+    fun undo() = git { it.undo(); "As mudanças desse commit ficaram preparadas" }
+    fun reset(id: String, mode: Git.Reset) = git(true) { it.reset(id, mode); "Ramo em ${id.take(7)}" }
+    fun tag(name: String, id: String) = git { it.tag(name, id); "Etiqueta $name criada" }
+    fun deleteTag(name: String) = git { it.deleteTag(name); null }
+    fun pushTags() = git { it.pushTags(vm.store.token, ::say); "Etiquetas enviadas" }
+
     fun checkout(name: String, create: Boolean) = git(!create) { it.checkout(name, create); "Ramo $name" }
-    fun pull() = git(true) { it.pull(vm.store.token, ::say) }
-    fun push() = git { it.push(vm.store.token, ::say); "Enviado" }
-    fun remote(url: String) = git { it.setRemote(url.trim()); null }
-    fun compare(path: String) = go { diff = path to withContext(Dispatchers.IO) { git!!.diff(path) } }
+    fun branchAt(name: String, id: String) = git(true) { it.branchAt(name, id); "Ramo $name" }
+    fun merge(name: String) = git(true) { it.merge(name) }
+    fun rebase(name: String) = git(true) { it.rebase(name) }
+    fun renameBranch(old: String, new: String) = git { it.renameBranch(old, new); null }
+    fun deleteBranch(name: String, force: Boolean) = git { it.deleteBranch(name, force); "Ramo $name apagado" }
+    fun deleteRemoteBranch(name: String) = git { it.deleteRemoteBranch(name, vm.store.token); "$name apagado do servidor" }
+
+    fun pull(rebase: Boolean) = git(true) { it.pull(vm.store.token, rebase, ::say) }
+    fun push(force: Boolean) = git { it.push(vm.store.token, force, ::say); "Enviado" }
+    fun news() = git { it.fetch(vm.store.token, ::say) }
+    fun remote(url: String, name: String) = git { it.setRemote(url, name); null }
+    fun removeRemote(name: String) = git { it.removeRemote(name); null }
+
+    fun compare(path: String, staged: Boolean? = null) = go { diff = path to withContext(Dispatchers.IO) { git!!.let { if (staged == null) it.diff(path) else it.diff(path, staged) } } }
     fun show(c: Git.Commit) = go { diff = c.message.lines().first() to withContext(Dispatchers.IO) { git!!.show(c.id) } }
+    fun show(t: Git.Tag) = go { diff = t.name to withContext(Dispatchers.IO) { git!!.show(t.commit) } }
+    fun show(s: Git.Stash) = go { diff = s.message to withContext(Dispatchers.IO) { git!!.showStash(s.index) } }
+    fun blame(path: String) = go { blame = path to withContext(Dispatchers.IO) { git!!.blame(path) } }
+    fun openIgnore() { vm.studio.hide(); vm.openFile(".gitignore") }
 
     // ---- assistente ----
 
@@ -147,4 +226,6 @@ class Workbench(private val vm: IdeViewModel, private val app: Application, priv
         vm.rewrite(l.associate { it.path to it.code })
         vm.message = if (l.size == 1) "${l[0].path.substringAfterLast('/')} alterado. Dá para anular se estava aberto; senão, está no histórico." else "${l.size} ficheiros alterados"
     }
+
+    private companion object { const val PAGE = 100 }
 }

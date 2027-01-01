@@ -53,7 +53,7 @@ enum class Tool(val label: String, val about: String) {
     CRASH("Analisar erro", "Explica um stack trace e abre a linha do teu código"),
     LIBRARIES("Bibliotecas", "Room, Hilt, Retrofit e qualquer outra do Maven, com um toque"),
     TESTS("Testes", "Corre os testes unitários e abre os que falham"),
-    GIT("Git", "Commits, diferenças, ramos, enviar e receber"),
+    GIT("Git", "Commits, histórico, ramos, conflitos e GitHub"),
     ASSISTANT("Assistente", "Pergunta a um modelo Claude sobre este projeto e aplica o que ele propõe"),
     SIGN("Assinar APK ou AAB", "Chave própria e versão de publicação, sem modo de testes")
 }
