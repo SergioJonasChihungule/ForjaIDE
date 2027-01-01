@@ -705,6 +705,8 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
         DebugLink.order(order)
         // a app volta para a frente; passo a passo fica-se no IDE
         if (order == "continuar") appId?.let { installer.front(it) }
+        // no fim de uma função chamada pelo Android não há linha seguinte: a app continua e volta para a frente
+        else viewModelScope.launch { delay(900); if (DebugLink.stop == null && project != null) appId?.let { installer.front(it) } }
     }
     /** A app parou: mostra a linha e as variáveis. */
     fun stopped() { val s = DebugLink.stop ?: return; s.file?.let { openFile(it, s.line) }; ask(Panel.DEBUG) }

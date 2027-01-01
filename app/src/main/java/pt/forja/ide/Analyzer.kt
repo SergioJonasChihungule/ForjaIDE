@@ -84,7 +84,8 @@ class Analyzer(private val context: Context, private val scope: CoroutineScope, 
         sent = files
         val d = CompletableDeferred<Map<String, Any?>?>()
         waiting[id] = d
-        withContext(Dispatchers.IO) {
+        // `sent` já conta com isto: se uma análise nova cancelasse o envio, o compilador ficava com o texto antigo para sempre
+        withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
             val s = Json.write(mapOf("id" to id, "op" to op, "files" to changed) + extra) + "\n"
             try { synchronized(writing) { p.outputStream.write(s.toByteArray()); p.outputStream.flush() } } catch (_: IOException) { d.complete(null) }
         }

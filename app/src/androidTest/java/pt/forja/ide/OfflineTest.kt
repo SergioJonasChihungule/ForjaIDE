@@ -80,7 +80,9 @@ class OfflineTest {
         fun type(c: String) {
             see(By.clazz("android.widget.EditText"))
             d.findObject(By.clazz("android.widget.EditText")).apply { click(); text = c }
-            assertTrue(d.wait(Until.hasObject(By.clazz("android.widget.EditText").text(c)), 10_000)); d.pressEnter()
+            assertTrue(d.wait(Until.hasObject(By.clazz("android.widget.EditText").text(c)), 10_000)); Thread.sleep(700); d.pressEnter()
+            // num emulador lento o Enter pode chegar antes de o campo estar pronto
+            if (!d.wait(Until.gone(By.clazz("android.widget.EditText").text(c)), 3000)) d.pressEnter()
         }
         type("java -version 2>&1 | head -1; echo soma $((20 + 22))"); see(By.textContains("openjdk version")); see(By.text("soma 42"))
         type("cd /system; pwd"); see(By.text("/system")); see(By.text("CTRL+C")); shot("5-terminal")
@@ -196,7 +198,7 @@ class OfflineTest {
         ctx.startActivity(ctx.packageManager.getLaunchIntentForPackage(ctx.packageName)!!.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); see(By.desc("Painel inferior"))
 
         edit("onClick = { count++ }", "onClick = {\n                val antes = count * 10\n                count = antes / 10 + 1\n            }")
-        val line = ide { a -> val f = a.vm.current!!; (Editing.lineOf(f.value.text, f.value.text.indexOf("count = antes"))).also { a.vm.breakpoints.toggle(f, it); a.vm.output.clear(); a.vm.build() } }
+        val line = ide { a -> val f = a.vm.current!!; (Editing.lineOf(f.value.text, f.value.text.indexOf("val antes"))).also { a.vm.breakpoints.toggle(f, it); a.vm.output.clear(); a.vm.build() } }
         assertEquals(1, ide { it.vm.breakpoints.list.size })
         await("preparar a depuração", 120_000) { it.phase == BuildPhase.FAILED || it.output.any { l -> "sem reinstalar" in l } }
         for (i in 1..2) {
@@ -204,9 +206,9 @@ class OfflineTest {
             await("parar na linha", 30_000) { DebugLink.stop != null }
             val s = ide { DebugLink.stop!! }
             assertEquals(line, s.line); assertEquals(ide { it.vm.current!!.path }, s.file)
-            assertEquals("" + s.variables.map { it.name + "=" + it.value }, "${(i - 1) * 10}", s.variables.first { it.name == "antes" }.value)
             see(By.text("Linha seguinte"), 20_000); shot("7e-parado")
-            if (i == 1) { ide { it.vm.debug("seguinte") }; await("avançar uma linha", 20_000) { DebugLink.stop != null && DebugLink.stop !== s }; assertEquals("continua no mesmo ficheiro ou sai dele", true, ide { DebugLink.stop!!.line != line }) }
+            ide { it.vm.debug("seguinte") }; await("avançar uma linha", 20_000) { DebugLink.stop != null && DebugLink.stop !== s }
+            val n = ide { DebugLink.stop!! }; assertEquals(line + 1, n.line); assertEquals("" + n.variables.map { it.name + "=" + it.value }, "${(i - 1) * 10}", n.variables.first { it.name == "antes" }.value)
             ide { it.vm.debug("continuar") }; see(By.pkg("com.exemplo.minhaapp").text("Tocaste $i vezes"), 20_000)
         }
         ctx.startActivity(ctx.packageManager.getLaunchIntentForPackage(ctx.packageName)!!.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); see(By.desc("Painel inferior"))
