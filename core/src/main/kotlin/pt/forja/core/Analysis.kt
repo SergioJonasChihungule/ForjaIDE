@@ -238,7 +238,7 @@ class ProjectIndex {
             }
         } else {
             Library.LIVE.forEach { (k, v) -> if (k.startsWith(pre)) out.add(Completion(k, v.first, v.second)) }
-            Lexer.lex(s).filter { it.type == T.IDENT && it.text.length > 2 && it.end != at }.map { it.text }.distinct().filter { n -> n !in Library.importable && syms.none { it.name == n } }.forEach { out.add(Completion(it, "", "$it|")) }
+            Lexer.lex(s).filter { it.type == T.IDENT && it.text.length > 2 && at !in it.start..it.end }.map { it.text }.distinct().filter { n -> n !in Library.importable && syms.none { it.name == n } }.forEach { out.add(Completion(it, "", "$it|")) }
             val pkg = cache[path]?.file?.pkg
             syms.filter { it.depth == 0 }.forEach {
                 val callable = it.kind in setOf("fun", "composable", "class") && it.detail.isNotEmpty()

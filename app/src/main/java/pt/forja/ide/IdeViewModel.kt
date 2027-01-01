@@ -13,7 +13,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.IntSize
-import androidx.core.content.FileProvider
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
@@ -112,7 +111,7 @@ class OpenFile(val path: String, text: String) {
 }
 
 enum class Mode { CODE, SPLIT, DESIGN }
-enum class Panel(val label: String) { PROBLEMS("Problemas"), SEARCH("Pesquisa"), STRUCTURE("Estrutura"), BUILD("Compilação"), TERMINAL("Terminal"), LOGCAT("Logcat"), HISTORY("Histórico") }
+enum class Panel(val label: String) { BUILD("Saída de compilação"), LOGCAT("Registos da app"), PROBLEMS("Problemas"), SEARCH("Pesquisa"), STRUCTURE("Estrutura"), TERMINAL("Terminal"), HISTORY("Histórico"), IDE("Registos do IDE") }
 enum class BuildPhase { IDLE, RUNNING, OK, FAILED }
 
 class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
@@ -222,6 +221,7 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
     fun deleteProject(p: Project) = io { withContext(Dispatchers.IO) { p.root.deleteRecursively() }; refreshProjects() }
 
     fun open(p: Project) {
+        output.clear(); AppLog.lines.clear(); AppLog.open = true; AppLog.expected = p.applicationId()
         project = p; tabs.clear(); current = null; mode = Mode.CODE; panel = null; hits = emptyList()
         phase = BuildPhase.IDLE; result = null; steps = emptyList(); buildStatus = ""
         terminal.open(p.root); otherProblems = emptyList()
@@ -237,6 +237,7 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
     }
     fun close() {
         analyzer.stop(); saveAll(); offline?.cancel(); offline = null; buildJob?.cancel(); github?.cancelled = true
+        AppLog.open = false
         project = null; tabs.clear(); current = null; preview.clear(); refreshProjects()
     }
 
@@ -554,26 +555,36 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
         analyzer.stop() // liberta memória para o compilador
         panel = Panel.BUILD
         phase = BuildPhase.RUNNING; result = null; steps = emptyList(); buildStatus = "A arrancar o compilador"
+        output.clear(); executed = 0; reused = 0; say("Executar tarefas: [:app:assembleDebug]"); say("")
         val b = OfflineBuilder(app).also { offline = it }
         val t0 = System.currentTimeMillis()
         buildJob = viewModelScope.launch {
             try {
                 saveNow()
                 val out = File(app.cacheDir, "apk/${p.name}/app-debug.apk")
-                val r = withContext(Dispatchers.IO) { b.build(p.root, out) { s -> viewModelScope.launch { if (offline === b && phase == BuildPhase.RUNNING) localStep(s) }; if (echo) terminal.print("  $s\n") } }
+                val r = withContext(Dispatchers.IO) { b.build(p.root, out, { s, run -> viewModelScope.launch { if (offline === b && phase == BuildPhase.RUNNING) localStep(s, run) }; if (echo) terminal.print("  $s${if (run) "" else ": sem alterações"}\n") }, { l -> viewModelScope.launch { say(l) } }) }
                 val secs = (System.currentTimeMillis() - t0) / 1000
                 result = r; phase = if (r.success) BuildPhase.OK else BuildPhase.FAILED
                 steps = steps.map { BuildStep(it.name, "completed", if (r.success || it !== steps.last()) "success" else "failure") }
                 buildStatus = if (r.success) "APK pronto em $secs s" else "A compilação falhou"
                 if (echo) terminal.print((if (r.success) "" else r.log.trimEnd() + "\n") + "\u001B[${if (r.success) 32 else 31}m$buildStatus\u001B[0m\n")
+                say(""); say(if (r.success) "COMPILADO COM SUCESSO em $secs s" else "A COMPILAÇÃO FALHOU em $secs s"); say("$executed tarefas executadas, $reused sem alterações")
                 if (r.success) install()
-            } catch (e: CancellationException) { throw e } catch (e: Exception) { if (offline === b) failed(e); if (echo) terminal.print("\u001B[31m${e.message}\u001B[0m\n") } finally { if (echo) terminal.busy = false; if (active) startAnalyzer() }
+            } catch (e: CancellationException) { throw e } catch (e: Exception) { if (offline === b) { failed(e); say("ERRO: ${e.message}") }; if (echo) terminal.print("\u001B[31m${e.message}\u001B[0m\n") } finally { if (echo) terminal.busy = false; if (active) startAnalyzer() }
         }
     }
-    private fun localStep(s: String) {
-        buildStatus = s
-        if (s in LOCAL_STEPS) steps = steps.map { BuildStep(it.name, "completed", "success") } + BuildStep(s, "in_progress", null)
+    private fun localStep(s: String, run: Boolean) {
+        say("> Tarefa :app:$s" + if (run) "" else " SEM ALTERAÇÕES")
+        if (run) executed++ else reused++
+        buildStatus = TASKS[s] ?: s
+        steps = steps.map { BuildStep(it.name, "completed", "success") } + BuildStep(s, "in_progress", null)
     }
+    /** Saída de compilação, linha a linha, como aparece no painel. */
+    val output = mutableStateListOf<String>()
+    private var executed = 0
+    private var reused = 0
+    private fun say(l: String) { output.add(l); if (output.size > 5000) output.removeRange(0, 1000) }
+    val progress: Float get() = when { deploying -> 0.85f + installed * 0.0015f; phase == BuildPhase.RUNNING -> (steps.size / (TASKS.size + 1f)).coerceIn(0.03f, 0.8f); else -> 0f }
 
     fun buildOnline(force: Boolean = false) {
         if (phase == BuildPhase.RUNNING) return
@@ -627,14 +638,57 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
     }
     private companion object {
         val LIVE = pt.forja.core.Library.LIVE.values.map { it.first }.toSet()
-        val LOCAL_STEPS = setOf("Recursos", "Kotlin", "Java", "DEX", "APK", "Assinatura")
+        val TASKS = mapOf("recursos" to "A juntar recursos", "compilarKotlin" to "A compilar Kotlin", "compilarJava" to "A compilar Java", "dex" to "A converter para DEX", "empacotar" to "A empacotar o APK", "assinar" to "A assinar o APK")
     }
+
+    // ---- app no telemóvel ----
+
+    private val installer = Installer(app)
+    var deploying by mutableStateOf(false); private set
+    private var installed by mutableIntStateOf(0)
+    val appId: String? get() = project?.applicationId()
 
     fun install() {
         val f = result?.apk ?: return
-        try {
-            val uri = FileProvider.getUriForFile(app, app.packageName + ".files", f)
-            app.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK))
-        } catch (e: Exception) { message = "Não foi possível abrir o instalador: ${e.message}" }
+        val id = appId
+        if (!app.packageManager.canRequestPackageInstalls()) {
+            message = "Autoriza a Forja a instalar apps e volta a compilar"
+            try { app.startActivity(Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + app.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: android.content.ActivityNotFoundException) { }
+            return
+        }
+        deploying = true; installed = 0; buildStatus = "A instalar APK…"; say("> Tarefa :app:instalar")
+        AppLog.expected = id
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    installer.install(f, { viewModelScope.launch { installed = it } }) { error ->
+                        deploying = false
+                        say(error ?: "Instalado: $id")
+                        if (error != null) { buildStatus = error; message = error } else { buildStatus = "Instalado"; if (store.openAfter) launchApp() else message = "App instalada" }
+                    }
+                }
+            } catch (e: Exception) { deploying = false; buildStatus = "Não foi possível instalar: ${e.message}"; say(buildStatus) }
+        }
     }
+    fun launchApp() {
+        val id = appId ?: return
+        AppLog.expected = id; AppLog.crash = null
+        if (!installer.launch(id)) message = "A app ainda não está instalada. Carrega em compilar." else panel = Panel.LOGCAT
+    }
+    fun appDetails() { appId?.let { if (installer.installed(it)) installer.details(it) else message = "A app ainda não está instalada" } }
+    fun uninstallApp() { appId?.let { if (installer.installed(it)) installer.uninstall(it) else message = "A app ainda não está instalada" } }
+
+    /** Volta a ler o projeto do disco e reinicia a análise. */
+    fun sync() = io {
+        saveNow(); loadTexts()
+        for (f in tabs.toList()) { val t = texts[f.path]; if (t == null) closeQuiet(f) else if (!f.dirty && t != f.value.text) { f.value = TextFieldValue(t); f.forgetCompiler() } }
+        startAnalyzer(); analyze(0); message = "Projeto sincronizado"
+    }
+    /** Abre o ficheiro de uma linha de erro: `MainActivity.kt:42` num registo, ou `app/…/X.kt:3:5` na compilação. */
+    fun openFromLog(l: String): Boolean {
+        val m = Regex("([\\w/.\\-]+\\.(?:kt|java|xml)):(\\d+)").find(l) ?: return false
+        val p = tree.firstOrNull { it == m.groupValues[1] } ?: tree.firstOrNull { it.endsWith("/" + m.groupValues[1].substringAfterLast('/')) } ?: return false
+        openFile(p, m.groupValues[2].toInt()); return true
+    }
+    fun ideLog(): String = File(app.cacheDir, "analise.log").takeIf { it.exists() }?.readText()?.takeLast(20_000) ?: ""
 }

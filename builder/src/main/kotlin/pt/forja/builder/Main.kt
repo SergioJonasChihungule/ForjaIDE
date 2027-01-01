@@ -32,6 +32,7 @@ import kotlin.system.exitProcess
 
 private const val ANDROID = "http://schemas.android.com/apk/res/android"
 private const val MIN_SDK = 24
+private const val FORMAT = "2"
 
 class Failure(message: String) : Exception(message)
 
@@ -74,32 +75,49 @@ class Build(private val project: File, private val kit: File, private val work: 
     private val libs = File(kit, "libs").listFiles()!!.filter { it.extension == "jar" }.sortedBy { it.name }
     private val localJars = File(project, "app/libs").listFiles()?.filter { it.extension == "jar" } ?: emptyList()
 
-    private fun step(s: String) { println("@@ $s"); System.out.flush() }
+    private val stamps = File(work, "estado.txt")
+    private val done = HashMap<String, String>().apply { if (stamps.exists()) stamps.readLines().forEach { l -> put(l.substringBefore('='), l.substringAfter('=')) } }
+
+    /** Corre uma tarefa só se as entradas mudaram desde a última compilação com sucesso. */
+    private fun task(name: String, key: String, output: File, run: () -> Unit) {
+        if (done[name] == key && output.exists()) { println("@= $name"); System.out.flush(); return }
+        println("@@ $name"); System.out.flush()
+        done.remove(name); save()
+        run()
+        done[name] = key; save()
+    }
+    private fun save() = stamps.writeText(done.entries.joinToString("\n") { it.key + "=" + it.value })
+
+    /** Resumo do conteúdo dos ficheiros. Os grandes, como vídeos em assets, contam pelo tamanho e data. */
+    private fun hash(vararg parts: Any?): String {
+        val d = java.security.MessageDigest.getInstance("SHA-256")
+        fun add(x: Any?) { when (x) {
+            is File -> x.walkTopDown().filter { it.isFile }.sortedBy { it.path }.forEach { f -> d.update(f.path.toByteArray()); if (f.length() > 2_000_000) d.update("${f.length()} ${f.lastModified()}".toByteArray()) else d.update(f.readBytes()) }
+            is Collection<*> -> x.forEach { add(it) }
+            else -> d.update((x.toString() + "\u0000").toByteArray())
+        } }
+        parts.forEach { add(it) }
+        return d.digest().joinToString("") { "%02x".format(it) }
+    }
     private fun rel(s: String) = s.replace("file://" + project.path + "/", "").replace(project.path + "/", "")
 
     fun run() {
-        work.deleteRecursively(); work.mkdirs()
+        work.mkdirs()
         val gradle = File(project, "app/build.gradle.kts").takeIf { it.exists() } ?: wrong("Só são suportados projetos com app/build.gradle.kts")
         val cfg = Config(gradle.readText(), File(kit, "coordinates.txt").readLines().toSet())
         if (cfg.missing.isNotEmpty()) wrong("Estas bibliotecas não vêm com a Forja e não podem ser usadas sem Internet:\n" + cfg.missing.joinToString("\n") { "  $it" } + "\nRemove-as de app/build.gradle.kts ou compila no GitHub.")
         val min = maxOf(cfg.minSdk, MIN_SDK)
-        step("Recursos")
-        val base = File(work, "base.apk"); val gen = File(work, "gen").apply { mkdirs() }
-        resources(cfg, min, base, gen)
-        val classes = File(work, "classes").apply { mkdirs() }
-        step("Kotlin")
-        kotlin(cfg, gen, classes)
-        step("Java")
-        java(gen, classes)
-        step("DEX")
-        val dex = File(work, "dex").apply { mkdirs() }
-        dex(classes, dex, min)
-        step("APK")
-        val raw = File(work, "raw.apk")
-        pack(base, dex, raw)
-        step("Assinatura")
-        sign(raw, min)
-        step("Concluído")
+        val base = File(work, "base.apk"); val gen = File(work, "gen"); val classes = File(work, "classes"); val dex = File(work, "dex"); val raw = File(work, "raw.apk")
+        val version = hash(FORMAT, kit.path, gradle, File(javaClass.protectionDomain.codeSource.location.toURI()).let { "${it.length()}" })
+        val k1 = hash(version, File(main, "AndroidManifest.xml"), File(main, "res"), File(main, "assets"))
+        task("recursos", k1, base) { gen.deleteRecursively(); gen.mkdirs(); resources(cfg, min, base, gen); File(gen, "pt/forja/registo/Registo.java").apply { parentFile.mkdirs(); writeText(Registo.SOURCE) } }
+        val k2 = hash(version, sources, gen, localJars)
+        task("compilarKotlin", k2, classes) { done.remove("compilarJava"); classes.deleteRecursively(); classes.mkdirs(); kotlin(cfg, gen, classes) }
+        task("compilarJava", k2, classes) { java(gen, classes) }
+        task("dex", k2 + min, dex) { dex.deleteRecursively(); dex.mkdirs(); dex(classes, dex, min) }
+        val k3 = hash(k1, k2, min, File(main, "jniLibs"), File(project, "app/debug.keystore"))
+        task("empacotar", k3, out) { pack(base, dex, raw) }
+        task("assinar", k3, out) { if (!raw.exists()) pack(base, dex, raw); sign(raw, min) }
     }
 
     // ---- recursos ----
@@ -146,7 +164,12 @@ class Build(private val project: File, private val kit: File, private val work: 
         val doc = try { parse(vars(f.readText())) } catch (e: org.xml.sax.SAXParseException) { throw Failure("app/src/main/AndroidManifest.xml:${e.lineNumber}: error: ${e.message}") }
         val root = doc.documentElement
         root.setAttribute("package", cfg.namespace)
+        // só nas compilações da Forja: envia os registos desta app para o IDE
+        root.appendChild(doc.createElement("queries").apply { appendChild(doc.createElement("package").apply { setAttributeNS(ANDROID, "android:name", "pt.forja.ide") }) })
         val app = children(root).firstOrNull { it.tagName == "application" } ?: wrong("Falta <application> no manifesto")
+        app.appendChild(doc.createElement("provider").apply {
+            setAttributeNS(ANDROID, "android:name", "pt.forja.registo.Registo"); setAttributeNS(ANDROID, "android:authorities", cfg.applicationId + ".forja-registo"); setAttributeNS(ANDROID, "android:exported", "false"); setAttributeNS(ANDROID, "android:initOrder", "1000")
+        })
         val extra = parse(vars(File(kit, "manifest.xml").readText())).documentElement
         fun key(e: Element) = e.tagName + e.getAttributeNS(ANDROID, "name")
         fun merge(from: Element, into: Element) {

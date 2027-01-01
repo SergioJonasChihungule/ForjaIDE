@@ -32,7 +32,7 @@ class OfflineTest {
         for (t in Templates.ALL) {
             val p = Templates.create(dir, t.id, "com.exemplo." + t.id, t.id)
             val t0 = System.currentTimeMillis()
-            val r = OfflineBuilder(ctx).build(p.root, File(shots, t.id + ".apk")) { println("FORJA ${t.id} $it") }
+            val r = OfflineBuilder(ctx).build(p.root, File(shots, t.id + ".apk"), { s, run -> println("FORJA ${t.id} $s $run") })
             println("FORJA ${t.id} ${System.currentTimeMillis() - t0} ms")
             assertTrue(r.log, r.success)
         }
@@ -43,7 +43,7 @@ class OfflineTest {
         val p = Templates.create(dir, "x", "com.exemplo.x", "vazio")
         val f = p.file("app/src/main/java/com/exemplo/x/MainActivity.kt")
         f.appendText("\nval errado: Int = \"texto\"\n")
-        val r = OfflineBuilder(ctx).build(p.root, File(dir, "x.apk")) { }
+        val r = OfflineBuilder(ctx).build(p.root, File(dir, "x.apk"), { _, _ -> })
         assertEquals(r.log, listOf("app/src/main/java/com/exemplo/x/MainActivity.kt"), r.problems.map { it.file })
         assertEquals(f.readLines().size, r.problems[0].line)
     }
@@ -78,7 +78,8 @@ class OfflineTest {
         tap(By.desc("Terminal"))
         fun type(c: String) {
             see(By.clazz("android.widget.EditText"))
-            d.findObject(By.clazz("android.widget.EditText")).apply { click(); text = c }; d.pressEnter()
+            d.findObject(By.clazz("android.widget.EditText")).apply { click(); text = c }
+            assertTrue(d.wait(Until.hasObject(By.clazz("android.widget.EditText").text(c)), 10_000)); d.pressEnter()
         }
         type("java -version 2>&1 | head -1; echo soma $((20 + 22))"); see(By.textContains("openjdk version")); see(By.text("soma 42"))
         type("cd /system; pwd"); see(By.text("/system")); see(By.text("CTRL+C")); shot("5-terminal")
@@ -87,13 +88,29 @@ class OfflineTest {
     /** Percorre a interface: criar projeto, pré-visualizar, compilar e chegar ao instalador. */
     @Test fun d_interfaceCompleta() {
         start()
+        d.executeShellCommand("appops set pt.forja.ide REQUEST_INSTALL_PACKAGES allow")
         tap(By.text("Novo projeto")); tap(By.text("Criar"))
         see(By.textContains("MainActivity.kt"))
         assertTrue("O projeto devia ficar na memória partilhada", File("/sdcard/ForjaProjetos/Minha app/app/build.gradle.kts").exists())
-        tap(By.text("Dividir")); see(By.text("Tocaste 0 vezes")); tap(By.text("Tocar")); see(By.text("Tocaste 1 vezes")); shot("6-dividir")
+        tap(By.desc("Vista")); tap(By.text("Dividir")); see(By.text("Tocaste 0 vezes")); tap(By.text("Tocar")); see(By.text("Tocaste 1 vezes")); shot("6-dividir")
         tap(By.desc("Compilar e instalar"))
         // o instalador do sistema abre por cima quando o APK fica pronto
         see(By.pkg(Pattern.compile(".*packageinstaller.*")), 300_000); shot("7-instalador")
+        tap(By.pkg(Pattern.compile(".*packageinstaller.*")).text(Pattern.compile("(?i)install|update")))
+        // a app abre sozinha e os registos dela chegam ao IDE
+        see(By.pkg("com.exemplo.minhaapp").text("Olá, Android!"), 60_000); shot("7-app"); Thread.sleep(3000)
+        ctx.startActivity(ctx.packageManager.getLaunchIntentForPackage(ctx.packageName)!!.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        see(By.text("Registos da app")); Thread.sleep(1500)
+        val logs = ide { AppLog.lines.toList() }; shot("7-registos")
+        println("FORJA registos da app: ${logs.size} linhas, ${logs.take(2)}")
+        assertTrue("Não chegaram registos da app: $logs", logs.size > 3 && logs[0].contains("com.exemplo.minhaapp arrancou"))
+        // sem alterações, a segunda compilação reaproveita tudo e atualiza a app
+        val t0 = System.currentTimeMillis(); tap(By.desc("Compilar e instalar"))
+        val end = t0 + 120_000
+        while (System.currentTimeMillis() < end && ide { a -> a.vm.output.none { it.startsWith("COMPILADO COM SUCESSO") } }) Thread.sleep(200)
+        println("FORJA recompilar sem alterações: ${System.currentTimeMillis() - t0} ms")
+        assertEquals(6, ide { a -> a.vm.output.count { it.endsWith("SEM ALTERAÇÕES") } }); shot("7-saida")
+        see(By.pkg("com.exemplo.minhaapp").text("Olá, Android!"), 60_000); println("FORJA atualizada sem perguntar")
     }
 
     private fun <T> ide(f: (MainActivity) -> T): T {

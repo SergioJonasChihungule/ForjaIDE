@@ -1,3 +1,4 @@
+@file:Suppress("DEPRECATION", "DEPRECATION_ERROR")
 @file:OptIn(org.jetbrains.kotlin.compiler.plugin.ExperimentalCompilerApi::class)
 
 package pt.forja.builder
@@ -15,6 +16,7 @@ import org.jetbrains.kotlin.com.intellij.psi.PsiElement
 import org.jetbrains.kotlin.com.intellij.psi.PsiErrorElement
 import org.jetbrains.kotlin.com.intellij.psi.PsiFile
 import org.jetbrains.kotlin.compiler.plugin.CompilerPluginRegistrar
+import org.jetbrains.kotlin.compiler.plugin.ComponentRegistrar
 import org.jetbrains.kotlin.config.AnalysisFlags
 import org.jetbrains.kotlin.config.ApiVersion
 import org.jetbrains.kotlin.config.CommonConfigurationKeys
@@ -96,7 +98,7 @@ class Engine(jars: List<File>, javaRoots: List<File>, optIns: List<String>, priv
         // verificações próprias do Compose, quando o plugin está no classpath
         try {
             val r = Class.forName("androidx.compose.compiler.plugins.kotlin.ComposePluginRegistrar").getDeclaredConstructor().newInstance()
-            if (r is CompilerPluginRegistrar) add(CompilerPluginRegistrar.COMPILER_PLUGIN_REGISTRARS, r)
+            if (r is CompilerPluginRegistrar) add(CompilerPluginRegistrar.COMPILER_PLUGIN_REGISTRARS, r) else add(ComponentRegistrar.PLUGIN_COMPONENT_REGISTRARS, r as ComponentRegistrar)
         } catch (e: Throwable) { System.err.println("Sem as regras do Compose: $e") }
     }
     private val env = KotlinCoreEnvironment.createForProduction(disposable, config, EnvironmentConfigFiles.JVM_CONFIG_FILES)
@@ -674,8 +676,6 @@ class Engine(jars: List<File>, javaRoots: List<File>, optIns: List<String>, priv
         }
         return out
     }
-
-    internal fun plugins(): String = " registados: " + config.getList(CompilerPluginRegistrar.COMPILER_PLUGIN_REGISTRARS) + " contributos: " + org.jetbrains.kotlin.extensions.StorageComponentContainerContributor.getInstances(env.project)
 
     fun close() = Disposer.dispose(disposable)
 

@@ -77,6 +77,11 @@ class Project(val root: File) {
         return "package $ns\n\nobject R {\n" + m.entries.joinToString("") { (t, l) -> "    object $t {\n" + l.joinToString("") { "        const val `$it`: Int = 0\n" } + "    }\n" } + "}\n"
     }
 
+    fun applicationId(): String? = File(root, "app/build.gradle.kts").takeIf { it.exists() }?.readText()?.let { t ->
+        fun v(n: String) = Regex("\\b$n\\s*=\\s*\"([^\"]+)\"").find(t)?.groupValues?.get(1)
+        (v("applicationId") ?: v("namespace"))?.plus(v("applicationIdSuffix") ?: "")
+    }
+
     fun strings(): Map<String, String> = resource("string").mapValues { (_, v) -> v.replace("\\'", "'").replace("\\\"", "\"").replace("\\n", "\n").replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">") }
     fun colors(): Map<String, Long> = resource("color").mapNotNull { (k, v) ->
         val h = v.removePrefix("#"); val n = h.toLongOrNull(16) ?: return@mapNotNull null

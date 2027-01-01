@@ -18,10 +18,10 @@ class OfflineBuilder(private val context: Context) {
 
     fun cancel() { cancelled = true; process?.destroyForcibly() }
 
-    fun build(project: File, out: File, onStep: (String) -> Unit): BuildResult {
+    fun build(project: File, out: File, onStep: (String, Boolean) -> Unit, onLine: (String) -> Unit = {}): BuildResult {
         val tools = Tools(context)
         val kit = tools.installed() ?: throw IOException("Faltam as ferramentas de compilação")
-        val work = File(context.cacheDir, "compilar").apply { mkdirs() }
+        val work = File(context.cacheDir, "compilar/${project.name}").apply { mkdirs() }
         val ram = ActivityManager.MemoryInfo().also { (context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(it) }.totalMem / 1_000_000
         val heap = (ram / 3).coerceIn(512, 1536)
         val log = StringBuilder()
@@ -30,10 +30,10 @@ class OfflineBuilder(private val context: Context) {
             val p = tools.java(kit, heap, "pt.forja.builder.MainKt", project.path, kit.path, work.path, out.path).redirectErrorStream(true).start()
             process = p
             p.inputStream.bufferedReader().useLines { ls ->
-                for (l in ls) if (l.startsWith("@@ ")) onStep(l.drop(3)) else if (log.length < 400_000) log.append(l).append('\n')
+                for (l in ls) if (l.startsWith("@@ ")) onStep(l.drop(3), true) else if (l.startsWith("@= ")) onStep(l.drop(3), false) else { onLine(l); if (log.length < 400_000) log.append(l).append('\n') }
             }
             p.waitFor()
-        } finally { process = null; work.deleteRecursively() }
+        } finally { process = null }
         if (cancelled) throw IOException("Cancelado")
         val text = log.toString()
         if (code == 0) return BuildResult(true, out, text, BuildLog.problems(text), "")
