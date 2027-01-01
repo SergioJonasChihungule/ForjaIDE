@@ -97,7 +97,7 @@ class Engine(jars: List<File>, javaRoots: List<File>, optIns: List<String>, priv
         try {
             val r = Class.forName("androidx.compose.compiler.plugins.kotlin.ComposePluginRegistrar").getDeclaredConstructor().newInstance()
             if (r is CompilerPluginRegistrar) add(CompilerPluginRegistrar.COMPILER_PLUGIN_REGISTRARS, r)
-        } catch (_: Throwable) { }
+        } catch (e: Throwable) { System.err.println("Sem as regras do Compose: $e") }
     }
     private val env = KotlinCoreEnvironment.createForProduction(disposable, config, EnvironmentConfigFiles.JVM_CONFIG_FILES)
     private val psi = KtPsiFactory(env.project, false)
@@ -674,6 +674,8 @@ class Engine(jars: List<File>, javaRoots: List<File>, optIns: List<String>, priv
         }
         return out
     }
+
+    internal fun plugins(): String = " registados: " + config.getList(CompilerPluginRegistrar.COMPILER_PLUGIN_REGISTRARS) + " contributos: " + org.jetbrains.kotlin.extensions.StorageComponentContainerContributor.getInstances(env.project)
 
     fun close() = Disposer.dispose(disposable)
 

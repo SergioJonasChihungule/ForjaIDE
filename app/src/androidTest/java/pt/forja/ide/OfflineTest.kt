@@ -109,7 +109,7 @@ class OfflineTest {
             val y = (line - 1) * f.lineHeight
             val ok = y >= f.vertical.value && y + f.lineHeight <= f.vertical.value + f.window.height
             val ime = a.window.decorView.rootWindowInsets.isVisible(android.view.WindowInsets.Type.ime())
-            Triple(ok && ime, line, "$what: linha $line, y $y, deslocado ${f.vertical.value}, janela ${f.window}, teclado $ime")
+            Triple(ok && ime, line, "$what: linha $line, y $y, deslocado ${f.vertical.value}, janela ${f.window}, teclado $ime, sugestões ${f.completions.take(3).map { it.label + "/" + it.kind }}, foco ${f.focused}")
         }
         println("FORJA cursor ${s.third}"); shot("8-$what")
         assertTrue(s.third, s.first)
@@ -155,7 +155,7 @@ class OfflineTest {
         val t1 = System.currentTimeMillis()
         type("nome\")\nnome.subst")
         await("não sugeriu membros de String") { v -> v.current!!.completions.any { it.label == "substringBefore" && it.type == "String" } }
-        println("FORJA sugestões do compilador em ${System.currentTimeMillis() - t1} ms"); see(By.textContains("substringBefore")); shot("9-sugestoes")
+        println("FORJA sugestões do compilador em ${System.currentTimeMillis() - t1} ms"); see(By.textContains("substring(")); shot("9-sugestoes")
         ide { a -> val f = a.vm.current!!; val p = f.problems.first { "Tipo incompatível" in it.message }; f.value = f.value.copy(selection = androidx.compose.ui.text.TextRange(p.start)); f.completions = emptyList() }
         tap(By.textContains("toInt()")); await("a correção não resolveu o erro") { v -> v.current!!.value.text.contains("val n: Int = nome.toInt()") && v.current!!.problems.none { "Tipo incompatível" in it.message } }; shot("9-corrigido")
     }

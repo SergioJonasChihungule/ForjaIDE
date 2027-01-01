@@ -30,7 +30,7 @@ object SelfTest {
         val d = "$"
         titles(problems("@Composable fun T() { Row(Modifier.padding(8.dp)) { Button(onClick = {}) { } } }")).let { l -> for (x in listOf("foundation.layout.Row", "foundation.layout.padding", "ui.unit.dp", "material3.Button")) ok("importar $x", "Importar androidx.compose.$x" in l) { l } }
         problems("fun f(s: String?) { val x: Int = \"a\"; println(s.length + x) }").let { l -> ok("tipos", l.any { it["code"] == "TYPE_MISMATCH" } && l.any { it["code"] == "UNSAFE_CALL" }) { l } }
-        problems("fun t() { Text(\"a\") }").let { l -> ok("regras do Compose", "Juntar @Composable a t" in titles(l)) { l } }
+        problems("fun t() { Text(\"a\") }").let { l -> ok("regras do Compose", "Juntar @Composable a t" in titles(l)) { l.toString() + e.plugins() } }
         problems("@Composable fun T() { androidx.compose.material3.TopAppBar(title = { Text(R.string.app_name.toString()) }) }").let { l -> ok("OptIn", titles(l).any { it.startsWith("Juntar @OptIn(ExperimentalMaterial3Api") }) { l } }
         ok("variáveis numa string", labels("fun f(nome: String) { val idade = 3; println(\"Olá, $d|!\") }").take(2).toSet() == setOf("nome", "idade")) { labels("fun f(nome: String) { val idade = 3; println(\"Olá, $d|!\") }") }
         ok("membros de Color sem import", labels("@Composable fun T() { Text(\"a\", color = Color.|) }").containsAll(listOf("Red", "White"))) { labels("@Composable fun T() { Text(\"a\", color = Color.|) }") }
