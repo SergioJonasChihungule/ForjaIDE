@@ -2,7 +2,11 @@ name: Prova do compilador offline
 on:
   workflow_dispatch:
   push:
-    branches: [offline]
+    branches: [main]
+    paths-ignore: ["**.md"]
+concurrency:
+  group: offline-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:

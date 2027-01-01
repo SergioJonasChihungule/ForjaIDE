@@ -60,9 +60,11 @@ class OfflineTest {
     @Test fun a_instalaAsFerramentas() {
         start()
         tap(By.text("Começar")); shot("1-armazenamento")
-        tap(By.text("Conceder permissão")); 
+        tap(By.text("Conceder permissão"))
         // página "Acesso a todos os ficheiros" do sistema
-        see(By.pkg("com.android.settings")); shot("1b-acesso"); tap(By.clazz("android.widget.Switch")); d.waitForIdle()
+        see(By.pkg("com.android.settings")); shot("1b-acesso"); tap(By.textContains("manage all files"))
+        // o interruptor muda de classe conforme a versão do Android; a linha inteira é clicável em todas
+        for (i in 1..50) { if (android.os.Environment.isExternalStorageManager()) break; Thread.sleep(100) }
         assertTrue("O acesso não ficou ativo", android.os.Environment.isExternalStorageManager())
         d.pressBack()
         see(By.text("Instalar ambiente")); shot("2-ambiente"); tap(By.text("Instalar ambiente"))
