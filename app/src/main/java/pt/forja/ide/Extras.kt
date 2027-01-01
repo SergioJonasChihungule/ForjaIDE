@@ -1,0 +1,139 @@
+package pt.forja.ide
+
+import android.app.Application
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.core.content.FileProvider
+import com.android.apksig.ApkSigner
+import com.android.apksig.ApkVerifier
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import pt.forja.core.Palette
+import pt.forja.core.Resources
+import pt.forja.core.Scaffold
+import pt.forja.core.Signing
+import pt.forja.core.Translations
+import java.io.File
+
+/** O último APK compilado. [stale] quando o código mudou depois. */
+class BuiltApk(val file: File, val id: String, val version: String, val minSdk: Int, val stale: Boolean)
+class SignedApk(val file: File, val name: String, val fingerprint: String)
+
+/** Estado das ferramentas de criação e publicação. Tal como em [Studio], os ficheiros só mudam por [IdeViewModel.rewrite]. */
+class Extras(private val vm: IdeViewModel, private val app: Application, private val scope: CoroutineScope) {
+    var busy by mutableStateOf(false); private set
+    var apk by mutableStateOf<BuiltApk?>(null); private set
+    var signed by mutableStateOf<SignedApk?>(null); private set
+    /** Há chave guardada para o identificador do APK, e se já se fez uma cópia dela. */
+    var hasKey by mutableStateOf(false); private set
+    var keyCopied by mutableStateOf(false); private set
+    var importing by mutableStateOf<ByteArray?>(null)
+
+    private fun go(block: suspend () -> Unit) = scope.launch {
+        busy = true
+        try { block() } catch (e: CancellationException) { throw e } catch (e: Exception) { vm.message = e.message ?: e.javaClass.simpleName } finally { busy = false }
+    }
+    fun opened() { apk = null; signed = null; hasKey = false; importing = null }
+
+    // ---- ficheiros novos, tema e traduções ----
+
+    fun scaffold(kind: Scaffold.Kind, name: String, sub: String) = go {
+        val t = vm.allTexts
+        val m = withContext(Dispatchers.Default) { Scaffold.make(t, kind, name, sub) }
+        vm.rewrite(m.files); vm.studio.hide(); vm.openFile(m.open)
+        vm.message = "Criado ${m.open.substringAfterLast('/')}"
+    }
+    fun create(path: String, code: String) = go {
+        require(path !in vm.allTexts) { "Já existe ${path.substringAfterLast('/')} nesta pasta" }
+        vm.rewrite(mapOf(path to code)); vm.studio.hide(); vm.openFile(path)
+    }
+    fun theme(seed: Long, mood: Palette.Mood) = go {
+        val path = requireNotNull(Palette.themeFile(vm.allTexts)) { "O projeto não tem um ficheiro com lightColorScheme e darkColorScheme" }
+        vm.rewrite(mapOf(path to Palette.write(vm.allTexts[path]!!, seed, mood)))
+        vm.message = "Tema alterado em ${path.substringAfterLast('/')}. Vê o resultado em Design."
+    }
+    fun addLanguage(code: String) = go {
+        require(Translations.validCode(code)) { "Código inválido. Usa algo como en ou pt-rBR" }
+        require(Translations.path(code) !in vm.allTexts) { "Essa língua já existe" }
+        vm.rewrite(mapOf(Translations.path(code) to "<resources>\n</resources>\n"))
+    }
+    /** Um texto vazio apaga a tradução, e o Android volta a usar o original. */
+    fun translate(code: String, name: String, text: String) = go {
+        val p = Translations.path(code)
+        vm.rewrite(mapOf(p to if (text.isBlank()) Resources.remove(vm.allTexts[p] ?: return@go, "string", name) else Resources.put(vm.allTexts[p], "string", name, Resources.escape(text))))
+    }
+    fun removeOrphans(code: String) = go {
+        val p = Translations.path(code)
+        vm.rewrite(mapOf(p to Translations.orphans(vm.allTexts, code).fold(vm.allTexts[p] ?: return@go) { s, n -> Resources.remove(s, "string", n) }))
+    }
+
+    // ---- assinar para publicar ----
+
+    private fun keyFile(id: String) = File(app.filesDir, "chaves/${id.filter { it.isLetterOrDigit() || it == '.' || it == '_' }}.p12")
+    private fun copiedFlag(id: String) = File(keyFile(id).path + ".copiada")
+    private fun refreshKey(id: String) { hasKey = keyFile(id).exists(); keyCopied = copiedFlag(id).exists() }
+
+    fun loadApk() = go {
+        val p = vm.project ?: return@go
+        vm.saveAll()
+        val a = withContext(Dispatchers.IO) {
+            val f = File(app.cacheDir, "apk/${p.name}/app-debug.apk")
+            @Suppress("DEPRECATION") val i = app.packageManager.getPackageArchiveInfo(f.path, 0) ?: return@withContext null
+            @Suppress("DEPRECATION") BuiltApk(f, i.packageName, "${i.versionName} (${i.versionCode})", i.applicationInfo?.minSdkVersion ?: 24, p.all().any { it.lastModified() > f.lastModified() })
+        }
+        if (a == null || apk?.file?.path != a.file.path || apk?.version != a.version) signed = null
+        apk = a; if (a != null) refreshKey(a.id)
+    }
+    fun createKey(name: String, organization: String, password: String) = go {
+        val id = apk?.id ?: return@go
+        withContext(Dispatchers.Default) { Signing.save(Signing.create(name, organization), keyFile(id), password); copiedFlag(id).delete() }
+        refreshKey(id); vm.message = "Chave criada. Guarda já uma cópia."
+    }
+    fun pickKey(u: Uri) = go { importing = withContext(Dispatchers.IO) { app.contentResolver.openInputStream(u)?.use { it.readBytes() } } ?: error("Não foi possível abrir o ficheiro") }
+    fun importKey(password: String) = go {
+        val id = apk?.id ?: return@go; val b = importing ?: return@go
+        withContext(Dispatchers.Default) {
+            Signing.load(b, password)
+            val f = keyFile(id); f.parentFile!!.mkdirs(); f.writeBytes(b); copiedFlag(id).writeText("")
+        }
+        importing = null; refreshKey(id); vm.message = "Chave importada"
+    }
+    fun exportKey(u: Uri) = go {
+        val id = apk?.id ?: return@go
+        copy(keyFile(id), u); withContext(Dispatchers.IO) { copiedFlag(id).writeText("") }
+        refreshKey(id); vm.message = "Cópia guardada. Junta-lhe a palavra-passe num sítio seguro."
+    }
+    fun exportSigned(u: Uri) = go { copy(signed?.file ?: return@go, u); vm.message = "APK guardado" }
+    private suspend fun copy(f: File, u: Uri) = withContext(Dispatchers.IO) { app.contentResolver.openOutputStream(u, "wt")?.use { o -> f.inputStream().use { it.copyTo(o) } } ?: error("Não foi possível escrever o ficheiro") }
+
+    fun sign(password: String) = go {
+        val a = apk ?: return@go; val title = vm.project?.name ?: return@go
+        signed = null
+        signed = withContext(Dispatchers.IO) {
+            val k = Signing.load(keyFile(a.id).readBytes(), password)
+            val raw = File(a.file.parentFile, "por-assinar.apk"); val out = File(a.file.parentFile, "app-release.apk")
+            try {
+                Signing.release(a.file, raw)
+                val s = ApkSigner.SignerConfig.Builder("release", k.key, listOf(k.cert)).build()
+                ApkSigner.Builder(listOf(s)).setInputApk(raw).setOutputApk(out).setMinSdkVersion(a.minSdk).setV1SigningEnabled(a.minSdk < 24).setV2SigningEnabled(true).setV3SigningEnabled(true).build().sign()
+                val r = ApkVerifier.Builder(out).setMinCheckedPlatformVersion(a.minSdk).build().verify()
+                check(r.isVerified) { "A assinatura não passou na verificação: ${r.errors.firstOrNull() ?: "motivo desconhecido"}" }
+            } catch (e: Exception) { out.delete(); throw e } finally { raw.delete() }
+            SignedApk(out, "${title.replace(Regex("[^\\w.-]+"), "-")}-${a.version.substringBefore(' ')}.apk", Signing.fingerprint(k.cert))
+        }
+    }
+    fun share() {
+        val s = signed ?: return
+        try {
+            val u = FileProvider.getUriForFile(app, app.packageName + ".files", s.file, s.name)
+            val i = Intent(Intent.ACTION_SEND).setType("application/vnd.android.package-archive").putExtra(Intent.EXTRA_STREAM, u).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            app.startActivity(Intent.createChooser(i, "Partilhar APK").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION))
+        } catch (e: Exception) { vm.message = "Não foi possível partilhar: ${e.message}" }
+    }
+}

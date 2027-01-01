@@ -17,5 +17,9 @@ for par in "vazio=Olá, Android!" "lista=Tarefas" "navegacao=Bem-vindo"; do
   adb shell uiautomator dump /sdcard/ui.xml >/dev/null; adb exec-out cat /sdcard/ui.xml | grep -q "${par#*=}" && echo "NO ECRÃ: ${par#*=}" || { echo "Não apareceu: ${par#*=}"; exit 1; }
   adb shell pidof com.exemplo.$t || { adb logcat -d | grep -A30 "FATAL" | tail -60; exit 1; }
 done
+adb install shots/files/publicado.apk || exit 1
+adb shell am start -W -n com.exemplo.minhaapp/.MainActivity; sleep 6; adb exec-out screencap -p > shots/app-publicado.png
+adb shell pidof com.exemplo.minhaapp || { adb logcat -d | grep -A30 "FATAL" | tail -60; exit 1; }
+adb shell run-as com.exemplo.minhaapp id 2>&1 | grep -q "not debuggable" || { echo "O APK publicado continua em modo de testes"; exit 1; }
 rm -f shots/files/*.apk
-grep -q "^OK (7 tests)" test.txt
+grep -q "^OK (8 tests)" test.txt

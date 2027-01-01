@@ -61,7 +61,7 @@ import java.util.Locale
 private fun icon(t: Tool): ImageVector = when (t) {
     Tool.HOME, Tool.SEARCH -> Icons.Default.Search; Tool.REPLACE -> Icons.Default.FindReplace; Tool.INSPECT -> Icons.Default.Troubleshoot
     Tool.TODO -> Icons.AutoMirrored.Filled.FormatListBulleted; Tool.BOOKMARKS -> Icons.Default.Bookmark; Tool.RESOURCES -> Icons.Default.Category; Tool.VECTOR -> Icons.Default.Interests
-    Tool.COLOR -> Icons.Default.Palette; Tool.CONFIG -> Icons.Default.Tune; Tool.APK -> Icons.Default.FolderZip
+    Tool.COLOR -> Icons.Default.Palette; Tool.CONFIG -> Icons.Default.Tune; Tool.APK -> Icons.Default.FolderZip; else -> extraIcon(t)
 }
 
 /** Fica por cima do editor; o botão de voltar do sistema regressa ao sítio de onde se veio. */
@@ -78,11 +78,11 @@ fun StudioOverlay(vm: IdeViewModel) {
             if (t != Tool.SEARCH) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = { s.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Voltar") }
                 Text(t.label, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (s.busy) CircularProgressIndicator(Modifier.padding(end = 16.dp).size(20.dp), strokeWidth = 2.dp)
+                if (s.busy || s.extras.busy) CircularProgressIndicator(Modifier.padding(end = 16.dp).size(20.dp), strokeWidth = 2.dp)
                 else if (t == Tool.INSPECT) IconButton(onClick = { s.inspect() }) { Icon(Icons.Default.Refresh, "Inspecionar de novo") }
             }
             when (t) {
-                Tool.HOME -> LazyColumn(Modifier.fillMaxSize()) { items(Tool.entries.filter { it != Tool.HOME }) { x -> ListItem(headlineContent = { Text(x.label) }, supportingContent = { Text(x.about) }, leadingContent = { Icon(icon(x), null, tint = MaterialTheme.colorScheme.primary) }, colors = clear(), modifier = Modifier.clickable { s.show(x) }) } }
+                Tool.HOME -> LazyColumn(Modifier.fillMaxSize()) { TOOL_GROUPS.forEach { (g, l) -> item(key = g) { Text(g, Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary) }; items(l, key = { it.name }) { x -> ListItem(headlineContent = { Text(x.label) }, supportingContent = { Text(x.about) }, leadingContent = { Icon(icon(x), null, tint = MaterialTheme.colorScheme.primary) }, colors = clear(), modifier = Modifier.clickable { s.show(x) }) } } }
                 Tool.SEARCH -> Everywhere(vm)
                 Tool.REPLACE -> ReplacePage(vm)
                 Tool.INSPECT -> InspectPage(vm)
@@ -93,6 +93,7 @@ fun StudioOverlay(vm: IdeViewModel) {
                 Tool.COLOR -> ColorPage(vm)
                 Tool.CONFIG -> ConfigPage(vm)
                 Tool.APK -> ApkPage(s)
+                else -> ExtraPage(vm, t)
             }
         }
     }
@@ -101,7 +102,7 @@ fun StudioOverlay(vm: IdeViewModel) {
 @Composable private fun clear() = ListItemDefaults.colors(containerColor = Color.Transparent)
 @Composable private fun Note(s: String) = Text(s, Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
 @Composable
-private fun Line(title: String, detail: String, color: Color = MaterialTheme.colorScheme.onSurface, end: (@Composable () -> Unit)? = null, onClick: () -> Unit) {
+internal fun Line(title: String, detail: String, color: Color = MaterialTheme.colorScheme.onSurface, end: (@Composable () -> Unit)? = null, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).heightIn(min = 52.dp).padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
             Text(title, style = MaterialTheme.typography.bodyMedium, color = color, maxLines = 3, overflow = TextOverflow.Ellipsis)
@@ -351,7 +352,7 @@ private fun Swatch(c: Long, modifier: Modifier) = Box(modifier.clip(RoundedCorne
 
 /** Matiz, saturação, brilho e opacidade. Guarda o matiz à parte, senão perdia-se ao passar pelo cinzento. */
 @Composable
-private fun ColorPicker(initial: Long, alpha: Boolean = true, onChange: (Long) -> Unit) {
+internal fun ColorPicker(initial: Long, alpha: Boolean = true, onChange: (Long) -> Unit) {
     var c by remember { mutableLongStateOf(initial) }
     val start = remember { FloatArray(3).also { android.graphics.Color.colorToHSV(initial.toInt(), it) } }
     var h by remember { mutableFloatStateOf(start[0]) }

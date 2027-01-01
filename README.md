@@ -23,6 +23,8 @@ Um assistente pede o acesso a todos os ficheiros (opcional) e descarrega as ferr
 | Projeto | Três modelos, importar e exportar ZIP, histórico local de cada ficheiro com comparação |
 | Compilação | No próprio telemóvel, sem Internet, com erros clicáveis e instalação do APK. GitHub Actions como alternativa |
 | Ferramentas | Procurar em todo o lado, substituir no projeto, inspeção de código, TODO, marcadores, recursos, ícones vetoriais e ícone da app, seletor de cor com contraste, extrair texto para recurso, estrutura do projeto e permissões, analisador de APK |
+| Criar | Ficheiros a partir de 10 modelos, JSON para data classes com leitura, tema Material 3 claro e escuro a partir de uma cor |
+| Publicar | Traduções com o que falta, análise de stack traces com explicação e salto para o código, chave própria e APK de publicação assinado |
 | Terminal | Shell do Android com `java`, `kotlinc`, `aapt2`, `d8` e os comandos `forja instalar` e `forja compilar` |
 | Logcat | Registos com filtro |
 
@@ -34,6 +36,7 @@ Um assistente pede o acesso a todos os ficheiros (opcional) e descarrega as ferr
 - O compilador offline só existe para ARM de 64 bits. Ocupa cerca de 320 MB depois de instalado.
 - Offline só há as bibliotecas dos modelos (Compose, Material 3, ícones, Activity, Lifecycle, Navigation, corrotinas) e ficheiros `.jar` em `app/libs`. As versões são as que vêm com a Forja. Para outras, usa *Compilar no GitHub*, que precisa de conta e, em repositórios privados, gasta minutos de Actions.
 - O compilador offline lê valores simples de `app/build.gradle.kts`, mas não executa Gradle: não há kapt, KSP, vários módulos nem variantes.
+- O APK de publicação não passa pelo R8 e não há `.aab`, que o Google Play exige para apps novas.
 - Não há emulador, depurador com breakpoints, profiler nem editor de layouts XML.
 - O Android só deixa uma aplicação ler os próprios registos. Para o Logcat mostrar os das tuas apps, corre uma vez num computador:
   `adb shell pm grant pt.forja.ide android.permission.READ_LOGS`
@@ -41,7 +44,8 @@ Um assistente pede o acesso a todos os ficheiros (opcional) e descarrega as ferr
 ## Segurança
 
 - O token do GitHub é cifrado com o Android Keystore e só é enviado para `api.github.com`.
-- `debug.keystore` é uma chave pública de testes, igual em todos os projetos criados. Serve para instalar atualizações por cima. **Não a uses para publicar na Play Store.**
+- `debug.keystore` é uma chave pública de testes, igual em todos os projetos criados. Serve para instalar atualizações por cima. **Não a uses para publicar.** Para isso usa *Assinar APK*.
+- A chave criada em *Assinar APK* fica na pasta privada da Forja, cifrada com a palavra-passe, que nunca é guardada. Não entra no ZIP exportado nem no GitHub. Sem uma cópia, perde-se ao desinstalar.
 
 ## Software descarregado
 

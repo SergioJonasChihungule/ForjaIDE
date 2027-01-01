@@ -192,4 +192,44 @@ class OfflineTest {
         assertTrue(r.log, r.success)
         tool(Tool.APK, By.textContains("versão 2.1 (7)"), "apk")
     }
+
+    /** Tudo o que as ferramentas de criar escrevem tem de compilar, e o APK assinado tem de sair sem modo de testes. */
+    @Test fun h_criarEPublicar() {
+        start()
+        tap(By.text("Novo projeto")); tap(By.text("Criar")); see(By.textContains("MainActivity.kt"))
+        val name = ide { it.vm.project!!.name }
+        ide { it.vm.studio.show(Tool.NEW) }; tap(By.text("Ecrã com ViewModel")); see(By.textContains("Subpacote")); shot("10-novo"); ide { it.vm.studio.hide() }
+        for (k in pt.forja.core.Scaffold.Kind.entries) {
+            val n = "Novo" + k.name.lowercase().filter { it.isLetter() }.replaceFirstChar { it.uppercase() }
+            ide { it.vm.studio.extras.scaffold(k, n, "ui.modelos") }; until("criar $k") { vm -> vm.tree.any { "/ui/modelos/$n" in it } }
+        }
+        val json = "{\"id\": 1, \"preço\": 2.5, \"class\": true, \"tags\": [\"a\", null], \"pedidos\": [{\"nota\": null, \"linhas\": [[1], [2.5]]}, {\"total\": 9999999999}]}"
+        ide { a -> val d = pt.forja.core.Scaffold.folder(a.vm.allTexts)!!; a.vm.studio.extras.create("$d/Encomenda.kt", pt.forja.core.JsonToKotlin.convert(json, "Encomenda", pt.forja.core.Scaffold.packageOf(d), true)) }
+        until("criar as classes do JSON") { vm -> vm.tree.any { it.endsWith("/Encomenda.kt") } }
+        ide { it.vm.studio.extras.theme(0xFF474FB8, pt.forja.core.Palette.Mood.BRIGHT) }; until("mudar o tema") { vm -> vm.allTexts.any { it.key.endsWith("Theme.kt") && "surfaceContainerHighest" in it.value } }
+        ide { it.vm.studio.extras.addLanguage("en") }; until("juntar a língua") { "app/src/main/res/values-en/strings.xml" in it.allTexts }
+        tool(Tool.TRANSLATE, By.textContains("por traduzir"), "traducoes")
+        ide { it.vm.studio.extras.translate("en", "app_name", "My app's \"best\"") }; until("traduzir") { "My app" in it.allTexts["app/src/main/res/values-en/strings.xml"]!! }
+        tool(Tool.THEME, By.text("Principal"), "tema"); tool(Tool.JSON, By.text("Exemplo de JSON"), "json")
+        ide { it.vm.studio.show(Tool.CRASH) }; see(By.clazz("android.widget.EditText"))
+        d.findObject(By.clazz("android.widget.EditText")).text = "java.lang.NumberFormatException: For input string: \"a\"\n\tat com.exemplo.minhaapp.MainActivity.onCreate(MainActivity.kt:12)"
+        see(By.textContains("toIntOrNull")); shot("9-erro"); ide { it.vm.studio.hide() }
+
+        val p = ide { it.vm.saveAll(); it.vm.project!! }
+        val out = File(ctx.cacheDir, "apk/$name/app-debug.apk")
+        val r = OfflineBuilder(ctx).build(p.root, out) { }
+        assertTrue(r.log, r.success)
+        ide { it.vm.studio.show(Tool.SIGN) }; see(By.text("O teu nome ou marca")); shot("10-chave")
+        ide { it.vm.studio.extras.createKey("José Ávila", "Forja", "segredo") }; see(By.text("Guardar cópia")); see(By.text("Assinar APK")); shot("10-copia")
+        ide { it.vm.studio.extras.sign("errada") }; Thread.sleep(1500); assertTrue("Não pode assinar com a palavra-passe errada", ide { it.vm.studio.extras.signed == null })
+        ide { it.vm.studio.extras.sign("segredo") }; until("assinar") { it.studio.extras.signed != null }; shot("10-assinado")
+        val f = ide { it.vm.studio.extras.signed!!.file }
+        @Suppress("DEPRECATION") val i = ctx.packageManager.getPackageArchiveInfo(f.path, android.content.pm.PackageManager.GET_SIGNATURES)!!
+        assertEquals("O APK não pode ficar em modo de testes", 0, i.applicationInfo!!.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE)
+        @Suppress("DEPRECATION") val cert = java.security.cert.CertificateFactory.getInstance("X.509").generateCertificate(i.signatures!![0].toByteArray().inputStream()) as java.security.cert.X509Certificate
+        assertTrue(cert.subjectX500Principal.name, "Ávila" in cert.subjectX500Principal.name)
+        // a prova final é feita em emulator.sh: o Android instala-o e abre-o
+        f.copyTo(File(shots, "publicado.apk"), true)
+        ide { it.vm.studio.hide() }
+    }
 }
