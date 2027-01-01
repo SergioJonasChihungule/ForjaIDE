@@ -61,20 +61,17 @@ internal object Pairs {
         return Edit(s.removeRange(at - 1, at + 1), at - 1)
     }
 
-    /** Escrever uma abertura com texto selecionado envolve-o em vez de o substituir, e deixa-o selecionado. */
-    fun wrapped(old: Edit, new: Edit, code: Boolean): Edit? {
+    /**
+     * Escrever uma abertura com texto selecionado envolve-o em vez de o substituir, e deixa-o selecionado.
+     * É sempre assim, tenha o texto as linhas que tiver: substituir apagava-o. Alguns teclados escrevem logo o par inteiro.
+     */
+    fun wrapped(old: Edit, new: Edit): Edit? {
         val a = minOf(old.start, old.end); val b = maxOf(old.start, old.end)
-        if (a == b || new.start != new.end || new.start != a + 1) return null
+        if (a == b) return null
         val c = new.text.getOrNull(a) ?: return null
-        val body = old.text.substring(a, b)
-        val close = when (c) {
-            in BRACKETS -> BRACKETS.getValue(c)
-            '"' -> if ('\n' in body) return null else c
-            '\'' -> if (!code || body.length != 1) return null else c
-            else -> return null
-        }
-        if (new.text != old.text.replaceRange(a, b, c.toString())) return null
-        return Edit(old.text.substring(0, a) + c + body + close + old.text.substring(b), a + 1, b + 1)
+        val close = BRACKETS[c] ?: if (c == '"' || c == '\'') c else return null
+        if (new.text != old.text.replaceRange(a, b, "$c") && new.text != old.text.replaceRange(a, b, "$c$close")) return null
+        return Edit(old.text.substring(0, a) + c + old.text.substring(a, b) + close + old.text.substring(b), a + 1, b + 1)
     }
 
     /** Há na linha um `<` de tipo por fechar antes de [at]? */

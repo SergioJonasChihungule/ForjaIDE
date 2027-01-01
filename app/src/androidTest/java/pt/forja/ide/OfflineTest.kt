@@ -527,6 +527,54 @@ class OfflineTest {
         ide { a -> a.vm.apply(a.vm.current!!) { Edit(code, 0) } }
     }
 
+    /** Premir seleciona a palavra e a seleção segue o dedo, mesmo quando o texto desliza; escrever uma abertura envolve-a. */
+    @Test fun g_selecaoSegueODedo() {
+        start(); tap(By.text("Minha app")); await("o ficheiro não abriu", 20_000) { it.current != null }
+        fun text() = ide { it.vm.current!!.value.text }
+        fun sel() = ide { a -> a.vm.current!!.value.selection.let { it.min to it.max } }
+        val before = text()
+        val code = (10..89).joinToString("\n") { "val nome$it = $it" } + "\n"
+        ide { a -> a.vm.apply(a.vm.current!!) { Edit(code, 0) } }; Thread.sleep(1500)
+        val dp = ctx.resources.displayMetrics.density
+        fun at(o: Int) = ide { a -> val t = a.vm.current!!.touch!!; t.spot(o)!!.center + t.origin }
+        var t0 = 0L
+        fun send(action: Int, x: Float, y: Float) {
+            val now = android.os.SystemClock.uptimeMillis(); if (action == android.view.MotionEvent.ACTION_DOWN) t0 = now
+            val e = android.view.MotionEvent.obtain(t0, now, action, x, y, 0); e.source = android.view.InputDevice.SOURCE_TOUCHSCREEN
+            inst.uiAutomation.injectInputEvent(e, true); e.recycle()
+        }
+        fun down(x: Float, y: Float) = send(android.view.MotionEvent.ACTION_DOWN, x, y)
+        fun up(x: Float, y: Float) = send(android.view.MotionEvent.ACTION_UP, x, y)
+        fun move(x: Float, y: Float, tx: Float, ty: Float) { for (i in 1..20) { send(android.view.MotionEvent.ACTION_MOVE, x + (tx - x) * i / 20, y + (ty - y) * i / 20); Thread.sleep(15) } }
+
+        // premir e arrastar três linhas para baixo
+        val a = code.indexOf("nome12"); val b = code.indexOf("nome15") + 4
+        val p = at(a + 3); val q = at(b)
+        down(p.x, p.y); Thread.sleep(900); assertEquals("Devia selecionar a palavra", a to a + 6, sel())
+        move(p.x, p.y, q.x, q.y); Thread.sleep(200); shot("9-selecao"); assertEquals("A seleção devia estar debaixo do dedo", a to b, sel())
+        // e voltar para trás sem levantar
+        move(q.x, q.y, p.x, p.y); Thread.sleep(200); assertEquals(a to a + 6, sel()); move(p.x, p.y, q.x, q.y); Thread.sleep(200); up(q.x, q.y)
+        Thread.sleep(2000); assertEquals(a to b, sel()); shot("9-selecao-menu")
+
+        // a pega do fim, até à borda de baixo: o texto desliza e a seleção continua debaixo do dedo
+        val h = ide { x -> val t = x.vm.current!!.touch!!; val r = t.spot(b)!!; androidx.compose.ui.geometry.Offset(r.left + 10 * dp, r.bottom + 10 * dp) + t.origin }
+        val edge = ide { x -> x.vm.current!!.touch!!.origin.y + x.vm.current!!.window.height - 4 }
+        val scrolled = ide { it.vm.current!!.vertical.value }
+        down(h.x, h.y); move(h.x, h.y, h.x, edge); Thread.sleep(1500); shot("9-selecao-desliza")
+        val end = sel().second; val y = at(end).y
+        up(h.x, edge)
+        assertTrue("O texto devia deslizar: $scrolled", ide { it.vm.current!!.vertical.value } > scrolled + 50)
+        assertEquals("O início não pode mexer", a, sel().first)
+        assertTrue("A seleção fugiu do dedo: $y, dedo em $edge", edge - y in 0f..(60 * dp))
+
+        // escrever uma abertura envolve, seja a seleção de uma linha ou de várias
+        for ((open, close) in listOf("\"" to "\"", "'" to "'", "[" to "]", "(" to ")", "{" to "}")) for (z in listOf(a + 6, b)) {
+            ide { x -> x.vm.apply(x.vm.current!!) { Edit(code, a, z) } }; Thread.sleep(300)
+            type(open); assertEquals(code.substring(0, a) + open + code.substring(a, z) + close + code.substring(z), text()); assertEquals(a + 1 to z + 1, sel())
+        }
+        ide { x -> x.vm.apply(x.vm.current!!) { Edit(before, 0) } }
+    }
+
     /** Um layout escrito no teclado, só com as sugestões, e outro com o que já há no projeto. */
     @Test fun g_xmlComSugestoes() {
         start(); tap(By.text("Minha app")); await("o ficheiro não abriu", 20_000) { it.current != null }

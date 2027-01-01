@@ -106,6 +106,38 @@ object Editing {
         }.coerceAtLeast(0)
     }
 
+    /**
+     * O que fazer quando um teclado apaga a seleção e só depois escreve o caráter, em dois passos: [selected] é o que havia antes de apagar.
+     * Null se não foi isso que aconteceu.
+     */
+    fun wrapLate(selected: Edit, old: Edit, new: Edit): Edit? {
+        val a = minOf(selected.start, selected.end)
+        if (old.start != a || old.end != a || old.text != selected.text.removeRange(a, maxOf(selected.start, selected.end))) return null
+        return Pairs.wrapped(selected, new)
+    }
+
+    /** O nome ou número em [i], ou o sinal que lá estiver. Num espaço ou numa linha vazia não há nada: começa e acaba em [i]. */
+    fun wordAt(s: String, i: Int): Pair<Int, Int> {
+        val at = i.coerceIn(0, s.length)
+        fun part(k: Int) = s.getOrNull(k)?.let { it.isLetterOrDigit() || it == '_' } == true
+        var a = at; var b = at
+        while (part(a - 1)) a--
+        while (part(b)) b++
+        if (a < b) return a to b
+        fun sign(k: Int) = s.getOrNull(k)?.isWhitespace() == false
+        // um emoji ocupa dois caracteres e não pode ficar a meio
+        if (sign(at)) return at to at + if (s[at].isHighSurrogate() && at + 1 < s.length) 2 else 1
+        if (sign(at - 1)) return at - (if (s[at - 1].isLowSurrogate() && at > 1) 2 else 1) to at
+        return at to at
+    }
+
+    /** Com que força desliza o texto quando o dedo passa de [low] ou de [high]: de -1 a 1, e 0 entre os dois. */
+    fun pull(at: Float, low: Float, high: Float, zone: Float): Float = when {
+        at < low -> -((low - at) / zone).coerceAtMost(1f)
+        at > high -> ((at - high) / zone).coerceAtMost(1f)
+        else -> 0f
+    }
+
     fun lineStart(s: String, i: Int) = s.lastIndexOf('\n', i - 1) + 1
     fun lineEnd(s: String, i: Int) = s.indexOf('\n', i).let { if (it < 0) s.length else it }
     /** Partes de [a] a [b] a sublinhar, uma por linha e sem os espaços das pontas. Se não houver nada visível, o próprio ponto [a]. */
@@ -132,7 +164,7 @@ object Editing {
 
     /** Aplica fecho automático de pares ([Pairs]) e indentação quando foi escrito um único caráter. */
     fun onType(old: Edit, new: Edit, code: Boolean = true): Edit {
-        if (old.start != old.end) return Pairs.wrapped(old, new, code) ?: new
+        if (old.start != old.end) return Pairs.wrapped(old, new) ?: new
         if (new.start != new.end) return new
         val at = new.start - 1
         val typed = new.text.length == old.text.length + 1 && at == old.start && at >= 0 && new.text.startsWith(old.text.substring(0, old.start)) && new.text.endsWith(old.text.substring(old.start))

@@ -107,6 +107,11 @@ class OpenFile(val path: String, text: String) {
     /** Texto tal como foi desenhado. As posições das linhas vêm sempre daqui: com a letra do sistema aumentada, `sp` não é proporcional. */
     var layout by mutableStateOf<TextLayoutResult?>(null)
     var focused by mutableStateOf(false)
+    /** O dedo está a arrastar a seleção ou o cursor. */
+    var held by mutableStateOf(false)
+    internal var touch: TouchSelection? = null
+    /** A seleção que o teclado acabou de apagar, e quando: ver [Editing.wrapLate]. */
+    internal var cut: Pair<Edit, Long>? = null
     private val undo = ArrayDeque<Edit>()
     private val redo = ArrayDeque<Edit>()
     private var lastPush = 0L
@@ -385,7 +390,9 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
         // o teclado do ecrã não envia a tecla Enter: escreve logo a mudança de linha
         if (f.completions.isNotEmpty() && old.start == old.end && v.text.length == old.text.length + 1 && v.text.getOrNull(old.start) == '\n' && v.text == old.text.replaceRange(old.start, old.start, "\n") && enter(f)) return
         val new = Edit(v.text, v.selection.start, v.selection.end)
-        val e = if (f.xml) XmlText.onType(old, new) else Editing.onType(old, new, Editing.isCode(f.path))
+        val cut = f.cut?.takeIf { android.os.SystemClock.uptimeMillis() - it.second < 150 }?.first
+        f.cut = if (old.start != old.end && v.text.length < old.text.length) old to android.os.SystemClock.uptimeMillis() else null
+        val e = cut?.let { Editing.wrapLate(it, old, new) } ?: if (f.xml) XmlText.onType(old, new) else Editing.onType(old, new, Editing.isCode(f.path))
         f.shift(old.text, e.text)
         f.push(old, force = e.text.getOrNull(e.start - 1)?.isWhitespace() == true)
         f.value = if (e == new) v else TextFieldValue(e.text, TextRange(e.start, e.end))

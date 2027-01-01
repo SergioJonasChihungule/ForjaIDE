@@ -112,7 +112,7 @@ object XmlText {
 
     /** O mesmo que [Editing.onType], com as regras do XML. */
     fun onType(old: Edit, new: Edit): Edit {
-        if (old.start != old.end) return Pairs.wrapped(old, new, code = false) ?: new
+        if (old.start != old.end) return Pairs.wrapped(old, new) ?: new
         if (new.start != new.end) return new
         val at = new.start - 1
         val typed = new.text.length == old.text.length + 1 && at == old.start && at >= 0 && new.text.startsWith(old.text.substring(0, at)) && new.text.endsWith(old.text.substring(at))

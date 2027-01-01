@@ -55,7 +55,28 @@ class PairsTest {
     }
     @Test fun selecao() {
         check("(«abc»)", "«abc»", "("); check("\"§{«nome»}\"", "\"§«nome»\"", "{"); check("\"«abc»\"", "«abc»", "\""); check("[(«a»)]", "«a»", "[(")
-        check("x|", "«abc»", "x"); check("\"|", "«a\nb»", "\""); check("'«a»'", "«a»", "'")
+        check("x|", "«abc»", "x"); check("'«a»'", "«a»", "'")
+        // nunca substitui, mesmo com várias linhas ou com mais de uma letra entre plicas
+        for (path in listOf("A.kt", "LEIA.md", "a.xml")) for (p in listOf("\"\"", "''", "[]", "()", "{}")) for (x in listOf("a", "nome", "val a = 1\nval b = 2")) check("x ${p[0]}«$x»${p[1]} y", "x «$x» y", p.take(1), path)
+        check("\"\"\"«a\nb»\"\"\"", "«a\nb»", "\"\"\"")
+    }
+    /** Nem todos os teclados escrevem da mesma maneira. */
+    @Test fun selecaoNoutrosTeclados() {
+        // seleção ao contrário, e o par escrito de uma vez
+        assertEquals("x («abc»)", show(Editing.onType(Edit("x abc", 5, 2), Edit("x (", 3))))
+        assertEquals("x («abc»)", show(Editing.onType(Edit("x abc", 2, 5), Edit("x ()", 3))))
+        // primeiro apaga, depois escreve
+        val sel = Edit("x abc y", 2, 5); val gone = Edit("x  y", 2)
+        assertEquals("x \"«abc»\" y", show(Editing.wrapLate(sel, gone, Edit("x \" y", 3))!!))
+        assertNull(Editing.wrapLate(sel, gone, Edit("x z y", 3))); assertNull(Editing.wrapLate(sel, Edit("x  y", 1), Edit("x( y", 2)))
+        assertEquals("x | y", show(Editing.onType(sel, gone)))
+    }
+    @Test fun palavraNoDedo() {
+        val s = "val nome_1 = f(x)\n\n  \uD83D\uDE00"
+        for (i in 4..10) assertEquals(4 to 10, Editing.wordAt(s, i))
+        assertEquals(11 to 12, Editing.wordAt(s, 11)); assertEquals(18 to 18, Editing.wordAt(s, 18)); assertEquals(20 to 20, Editing.wordAt(s, 20))
+        assertEquals(21 to 23, Editing.wordAt(s, 21)); assertEquals(21 to 23, Editing.wordAt(s, 23)); assertEquals(0 to 0, Editing.wordAt("", 5))
+        assertEquals(0f, Editing.pull(50f, 40f, 60f, 20f), 0f); assertEquals(-0.5f, Editing.pull(30f, 40f, 60f, 20f), 0f); assertEquals(1f, Editing.pull(900f, 40f, 60f, 20f), 0f)
     }
     @Test fun apagar() {
         for (p in listOf("()", "[]", "{}", "\"\"", "''", "<>")) erase("x|", "x" + p[0] + "|" + p[1])

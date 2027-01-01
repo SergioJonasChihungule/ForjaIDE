@@ -25,6 +25,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -44,6 +46,10 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalTextToolbar
+import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
@@ -122,6 +128,12 @@ private fun CodeArea(vm: IdeViewModel, f: OpenFile, modifier: Modifier) {
     }
 
     FollowCursor(f, density)
+    val touch = remember(f, density) { TouchSelection(vm, f, density) }
+    val focus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    val timing = LocalViewConfiguration.current.let { remember(it, touch) { NoLongPress(it, touch) } }
+    SideEffect { f.touch = touch }
+    touch.Menu()
 
     // o que flutua sobre o fundo do editor não conta como espaço visível: o cursor e as sugestões ficam por cima
     var whole by remember(f) { mutableStateOf(IntSize.Zero) }
@@ -131,10 +143,11 @@ private fun CodeArea(vm: IdeViewModel, f: OpenFile, modifier: Modifier) {
     CompositionLocalProvider(LocalBringIntoViewSpec provides STILL) {
     val swatches = remember(text) { if (text.length > MAX_HIGHLIGHT) emptyList() else COLOR.findAll(text).map { Editing.lineOf(text, it.range.first) to Color(it.groupValues[1].toLong(16)) }.toList() }
     var gutter by remember { mutableIntStateOf(0) }
+    SideEffect { touch.gutter = gutter }
     Box(modifier.background(cs.surface).onSizeChanged { whole = it }) {
     val stops = remember(text, vm.breakpoints.list) { vm.breakpoints.lines(f) }
     val halted = DebugLink.stop?.takeIf { it.file == f.path }?.line
-    Row(Modifier.fillMaxSize().verticalScroll(vs)) {
+    Row(Modifier.fillMaxSize().touchSelection(touch, cs.primary, LocalHapticFeedback.current, { focus.requestFocus() }, { keyboard?.show() }).verticalScroll(vs)) {
         val worst = remember(problems) { problems.groupBy { it.line }.mapValues { (_, l) -> l.minOf { it.severity } } }
         Text(
             buildAnnotatedString {
@@ -156,11 +169,11 @@ private fun CodeArea(vm: IdeViewModel, f: OpenFile, modifier: Modifier) {
             row(f, line)?.let { (y, h) -> drawRect(cs.surfaceContainerHighest, Offset(0f, 8.dp.toPx() + y), Size(size.width, h)) }
             halted?.let { h -> if (h <= l.lineCount) drawRect(cs.tertiaryContainer, Offset(0f, 8.dp.toPx() + l.getLineTop(h - 1)), Size(size.width, l.getLineBottom(h - 1) - l.getLineTop(h - 1))) }
         }.horizontalScroll(hs)) {
-            BasicTextField(
+            CompositionLocalProvider(LocalViewConfiguration provides timing, LocalTextToolbar provides NoToolbar) { BasicTextField(
                 value = f.value, onValueChange = { vm.onEdit(f, it) }, textStyle = style, cursorBrush = SolidColor(cs.primary), visualTransformation = transform, onTextLayout = { f.layout = it },
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = KeyboardType.Ascii),
-                modifier = Modifier.onFocusChanged { f.focused = it.isFocused }.widthIn(min = 1200.dp).padding(start = 8.dp, end = 80.dp, top = 8.dp, bottom = 200.dp).squiggles(f, problems, from, to, colors).onPreviewKeyEvent { k -> shortcut(vm, f, k) }
-            )
+                modifier = Modifier.focusRequester(focus).onFocusChanged { f.focused = it.isFocused }.widthIn(min = 1200.dp).padding(start = 8.dp, end = 80.dp, top = 8.dp, bottom = 200.dp).squiggles(f, problems, from, to, colors).onPreviewKeyEvent { k -> shortcut(vm, f, k) }
+            ) }
         }
     }
         Popups(vm, f, gutter, line, linePx)
@@ -200,7 +213,8 @@ private fun FollowCursor(f: OpenFile, density: Density) {
         }.filterNotNull().collect { now ->
             val before = old
             old = now
-            if (now.window.height == 0 || before == null || f.jump > 0) return@collect
+            // com o dedo na seleção, quem desliza o texto é TouchSelection
+            if (now.window.height == 0 || before == null || f.jump > 0 || f.held) return@collect
             val moved = before.start != now.start || before.end != now.end || before.text != now.text
             val at = if (before.start != now.start && before.end == now.end) now.start else now.end
             val l = now.layout
