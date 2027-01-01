@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material3.*
@@ -200,6 +201,7 @@ private fun IdeScreen(vm: IdeViewModel) {
         } else ModalNavigationDrawer(drawerState = drawer, gesturesEnabled = drawer.isOpen, drawerContent = { ModalDrawerSheet(windowInsets = WindowInsets(0, 0, 0, 0)) { FileTree(vm, Modifier.fillMaxSize()) { scope.launch { drawer.close() } } } }) {
             Work(vm, false, Modifier.fillMaxSize()) { scope.launch { drawer.open() } }
         }
+        StudioOverlay(vm)
     }
 }
 
@@ -244,12 +246,18 @@ private fun Bar(vm: IdeViewModel, wide: Boolean, openTree: () -> Unit, onRename:
             IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "Mais ações") }
             DropdownMenu(menu, { menu = false }) {
                 @Composable fun It(l: String, on: Boolean = true, go: () -> Unit) = DropdownMenuItem(text = { Text(l) }, onClick = { menu = false; go() }, enabled = on)
+                It("Ferramentas") { vm.studio.show(Tool.HOME) }
+                HorizontalDivider()
                 if (f != null) {
                     It("Formatar código") { vm.format(f) }
                     It("Importar o que falta", f.problems.any { it.importFix != null }) { vm.fixImports(f) }
                     It("Ir para a definição") { vm.goToDefinition() }
                     It("Procurar utilizações") { vm.findUsages() }
                     It("Mudar nome", vm.word() != null) { onRename() }
+                    HorizontalDivider()
+                    It("Extrair texto para recurso", f.path.endsWith(".kt")) { vm.studio.askExtract() }
+                    It("Escolher cor") { vm.studio.show(Tool.COLOR) }
+                    It("Pôr ou tirar marcador") { vm.studio.toggleMark() }
                     HorizontalDivider()
                     It("Comentar linha") { vm.apply(f, Editing::toggleComment) }
                     It("Duplicar linha") { vm.apply(f, Editing::duplicateLine) }
@@ -268,8 +276,8 @@ private fun Bar(vm: IdeViewModel, wide: Boolean, openTree: () -> Unit, onRename:
 
 @Composable
 private fun Tabs(vm: IdeViewModel) {
-    if (vm.tabs.isEmpty()) return
-    Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow).horizontalScroll(rememberScrollState())) {
+    Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.weight(1f).horizontalScroll(rememberScrollState())) {
         vm.tabs.forEach { f ->
             val on = f == vm.current
             Row(Modifier.background(if (on) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceContainerLow).clickable { vm.openFile(f.path) }.padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -277,6 +285,8 @@ private fun Tabs(vm: IdeViewModel) {
                 IconButton(onClick = { vm.closeTab(f) }) { Icon(Icons.Default.Close, "Fechar ${f.name}", Modifier.size(16.dp)) }
             }
         }
+    }
+    IconButton(onClick = { vm.studio.show(Tool.SEARCH) }) { Icon(Icons.Default.Search, "Procurar em todo o lado") }
     }
 }
 
@@ -469,5 +479,17 @@ private fun HistoryPanel(vm: IdeViewModel) {
     val f = vm.current ?: return
     val l = remember(f, f.dirty) { vm.project?.history(f.path) ?: emptyList() }
     if (l.isEmpty()) { Text("As versões anteriores de ${f.name} aparecem aqui à medida que editas.", Modifier.padding(12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant); return }
-    LazyColumn { items(l) { s -> Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) { Text(DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.MEDIUM).format(Date(s.time)), Modifier.weight(1f)); TextButton(onClick = { vm.restore(f, s.file) }) { Text("Repor") } } } }
+    var seen by remember(f) { mutableStateOf<java.io.File?>(null) }
+    LazyColumn {
+        items(l) { s ->
+            Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.MEDIUM).format(Date(s.time)), Modifier.weight(1f))
+                    TextButton(onClick = { seen = if (seen == s.file) null else s.file }) { Text(if (seen == s.file) "Fechar" else "Comparar") }
+                    TextButton(onClick = { vm.restore(f, s.file) }) { Text("Repor") }
+                }
+                if (seen == s.file) { val old = remember(s.file) { try { s.file.readText() } catch (_: java.io.IOException) { "" } }; DiffView(old, f.value.text) }
+            }
+        }
+    }
 }

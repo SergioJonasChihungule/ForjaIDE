@@ -105,7 +105,10 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
 
     val index = ProjectIndex()
     val preview = PreviewEngine(viewModelScope) { message = it }
-    private var texts: Map<String, String> = emptyMap()
+    private var texts: Map<String, String> by mutableStateOf(emptyMap())
+    /** Texto atual de todos os ficheiros, incluindo o que ainda não foi guardado. */
+    val allTexts get() = texts
+    val studio = Studio(this, app, viewModelScope)
     private var analysis: Job? = null
     private var saving: Job? = null
 
@@ -187,6 +190,7 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
         project = p; tabs.clear(); current = null; mode = Mode.CODE; panel = null; hits = emptyList()
         phase = BuildPhase.IDLE; result = null; steps = emptyList(); buildStatus = ""
         terminal.open(p.root)
+        studio.opened()
         p.root.setLastModified(System.currentTimeMillis())
         io {
             loadTexts()
@@ -216,7 +220,7 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
             val t = try { p.read(path).replace("\r\n", "\n") } catch (e: Exception) { message = "Não foi possível abrir $path"; return }
             OpenFile(path, t).also { tabs.add(it) }
         }
-        current = f
+        current = f; studio.visited(path)
         if (line > 0) goTo(f, Editing.offsetOfLine(f.value.text, line))
         analyze(0)
     }
@@ -337,6 +341,20 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
 
     fun search(q: String, regex: Boolean, case: Boolean) = io { val t = texts; hits = withContext(Dispatchers.Default) { index.search(t, q, regex, case) } }
     fun word(): String? = current?.let { f -> index.wordAt(f.value.text, f.value.selection.start)?.let { (a, b) -> f.value.text.substring(a, b) } }
+    /** Altera ficheiros de uma só vez. Nos abertos dá para anular; nos outros, a versão anterior fica no histórico. */
+    suspend fun rewrite(files: Map<String, String>) {
+        val p = project ?: return
+        saveNow()
+        var new = false
+        for ((path, t) in files) {
+            if (texts[path] == t) continue
+            val f = tabs.firstOrNull { it.path == path }
+            if (path !in texts) new = true
+            if (f != null) replace(f, Edit(t, minOf(f.value.selection.start, t.length))) else { withContext(Dispatchers.IO) { p.write(path, t) }; texts = texts + (path to t) }
+        }
+        if (new) { saveNow(); loadTexts() }
+        analyze(0)
+    }
     fun goToDefinition() {
         val w = word() ?: return
         val d = index.definitions(w).firstOrNull()

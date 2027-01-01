@@ -145,4 +145,51 @@ class OfflineTest {
         val c = d.findObject(By.clazz("android.widget.EditText")).visibleBounds
         d.click(c.centerX(), c.bottom - 30); cursor("reabrir$s")
     }
+
+    private fun until(what: String, f: (IdeViewModel) -> Boolean) { for (i in 1..100) { if (ide { f(it.vm) }) return; Thread.sleep(100) }; shot("falhou"); throw AssertionError("Não aconteceu: $what. Mensagem: ${ide { it.vm.message }}") }
+    private fun tool(t: Tool, expect: BySelector, n: String) { ide { it.vm.studio.show(t) }; see(expect); Thread.sleep(700); shot("9-$n"); ide { it.vm.studio.hide() } }
+
+    /** Usa as ferramentas num projeto novo e confirma que o que elas escrevem compila. */
+    @Test fun g_ferramentas() {
+        start()
+        tap(By.text("Novo projeto")); tap(By.text("Criar")); see(By.textContains("MainActivity.kt"))
+        val name = ide { it.vm.project!!.name }
+        assertEquals("Minha app 2", name)
+        tap(By.desc("Procurar em todo o lado")); see(By.clazz("android.widget.EditText")); Thread.sleep(800)
+        d.findObject(By.clazz("android.widget.EditText")).text = "strings"; see(By.text("strings.xml")); shot("9-procurar"); tap(By.text("strings.xml"))
+        until("abrir strings.xml") { it.current?.name == "strings.xml" && it.studio.tool == null }
+        tap(By.desc("Mais ações")); tap(By.text("Ferramentas")); see(By.text("Analisador de APK")); shot("9-ferramentas"); tap(By.text("Inspecionar código")); see(By.textContains("Nenhum problema")); shot("9-inspecionar")
+        d.pressBack(); see(By.text("Analisador de APK")); d.pressBack()
+
+        ide { a ->
+            val main = a.vm.tree.first { it.endsWith("MainActivity.kt") }
+            a.vm.openFile(main); val s = a.vm.current!!.value.text
+            a.vm.goTo(main, s.indexOf("\"", s.indexOf("Text(")) + 1); a.vm.studio.askExtract()
+        }
+        see(By.text("Extrair texto para recurso")); shot("9-extrair"); tap(By.text("Extrair"))
+        until("extrair o texto") { "stringResource(R.string." in it.current!!.value.text }
+        ide { a ->
+            val s = a.vm.studio
+            s.put("color", "marca", "#FF8800"); s.put("string", "ajuda", pt.forja.core.Resources.escape("D'Ávila & \"Filhos\" <3"))
+        }
+        until("criar recursos") { it.allTexts[pt.forja.core.Resources.COLORS]?.contains("marca") == true && it.allTexts[pt.forja.core.Resources.STRINGS]!!.contains("ajuda") }
+        ide { a -> a.vm.studio.launcher(materialIcon("RocketLaunch", "Filled")!!, 0xFF474FB8, 0xFFFFFFFF) }
+        until("mudar o ícone") { it.allTexts["app/src/main/res/drawable/ic_launcher.xml"]!!.contains("scaleX") }
+        // arcos, duas tonalidades e nomes começados por algarismos
+        for ((n, st) in listOf("Settings" to "Outlined", "Home" to "TwoTone", "10k" to "Rounded", "Android" to "Sharp")) { ide { a -> a.vm.studio.drawable(n, materialIcon(n, st)!!) }; until("criar $n") { vm -> vm.tree.any { it.endsWith("ic_${n.lowercase()}.xml") } } }
+        ide { a -> a.vm.studio.permission("CAMERA", true); val g = a.vm.allTexts[pt.forja.core.AppConfig.GRADLE]!!; a.vm.studio.configure(pt.forja.core.AppConfig.read(g)!!.copy(versionCode = 7, versionName = "2.1")) }
+        until("mudar a configuração") { it.allTexts[pt.forja.core.AppConfig.GRADLE]!!.contains("versionCode = 7") && it.allTexts[pt.forja.core.AppConfig.MANIFEST]!!.contains("CAMERA") }
+        ide { it.vm.studio.toggleMark() }; until("marcar") { it.studio.marks.size == 1 }
+
+        assertTrue("Devia haver muitos ícones", ide { it.vm.studio }.iconNames.size > 1000)
+        tool(Tool.BOOKMARKS, By.textContains("linha"), "marcadores")
+        tool(Tool.RESOURCES, By.text("R.string.ajuda"), "recursos"); tool(Tool.VECTOR, By.textEndsWith(" ícones"), "icones"); tool(Tool.COLOR, By.textContains("contraste"), "cor")
+        tool(Tool.CONFIG, By.text("Identificador da app"), "estrutura"); tool(Tool.REPLACE, By.text("Substituir por"), "substituir")
+        tool(Tool.INSPECT, By.textContains("color/marca"), "inspecionar-avisos")
+
+        val p = ide { it.vm.saveAll(); it.vm.project!! }
+        val r = OfflineBuilder(ctx).build(p.root, File(ctx.cacheDir, "apk/$name/app-debug.apk")) { }
+        assertTrue(r.log, r.success)
+        tool(Tool.APK, By.textContains("versão 2.1 (7)"), "apk")
+    }
 }

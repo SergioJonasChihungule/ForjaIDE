@@ -20,8 +20,9 @@ Um assistente pede o acesso a todos os ficheiros (opcional) e descarrega as ferr
 | Assistência | Autocompletar com imports automáticos, modelos rápidos (`comp`, `prev`, `state`, `vm`), erros de sintaxe, imports em falta ou a mais |
 | Navegação | Ir para a definição, procurar utilizações, mudar nomes no projeto, estrutura, pesquisa com regex |
 | Pré-visualização | Interativa e com estado, vários `@Preview`, tema escuro, rotação, quatro tamanhos de ecrã, escala de texto, inspeção de elementos com salto para o código |
-| Projeto | Três modelos, importar e exportar ZIP, histórico local de cada ficheiro |
+| Projeto | Três modelos, importar e exportar ZIP, histórico local de cada ficheiro com comparação |
 | Compilação | No próprio telemóvel, sem Internet, com erros clicáveis e instalação do APK. GitHub Actions como alternativa |
+| Ferramentas | Procurar em todo o lado, substituir no projeto, inspeção de código, TODO, marcadores, recursos, ícones vetoriais e ícone da app, seletor de cor com contraste, extrair texto para recurso, estrutura do projeto e permissões, analisador de APK |
 | Terminal | Shell do Android com `java`, `kotlinc`, `aapt2`, `d8` e os comandos `forja instalar` e `forja compilar` |
 | Logcat | Registos com filtro |
 
@@ -48,7 +49,7 @@ O fluxo *Publicar ferramentas* cria uma *release* quando muda `toolchain/VERSAO`
 
 ## Estrutura
 
-- `core`: Kotlin puro, com testes. Parser, interpretador, análise, formatação, projetos e cliente do GitHub.
+- `core`: Kotlin puro, com testes. Inspeções, recursos, APK e diferenças, parser, interpretador, análise, formatação, projetos e cliente do GitHub.
 - `builder`: compila um projeto sem Gradle. Corre no Java incluído na app.
 - `toolchain`: monta o pacote de ferramentas e prova-o num emulador.
 - `app`: interface Compose. `Renderer.kt` liga a árvore interpretada aos componentes reais.
