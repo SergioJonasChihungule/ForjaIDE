@@ -182,7 +182,11 @@ private fun Entry(vm: IdeViewModel, e: LogEntry, header: Boolean, open: Boolean,
             }
         }
         Text(text, fontFamily = FontFamily.Monospace, style = ty.bodySmall, color = if (bad) cs.error else if (e.level == 'V') cs.onSurfaceVariant else cs.onSurface, maxLines = if (open) Int.MAX_VALUE else PEEK, overflow = TextOverflow.Ellipsis)
-        if (!open && e.lines.size > PEEK) Text("mais ${e.lines.size - PEEK} linhas", style = ty.labelSmall, color = cs.onSurfaceVariant)
-        if (target != null && !open) Text(place, Modifier.clickable { vm.openFile(target.first, target.second) }.padding(vertical = 8.dp), style = ty.labelLarge, color = cs.primary)
+        // lado a lado: uma por cima da outra, a zona de toque da ligação tapava "mais linhas"
+        if (!open && (target != null || e.lines.size > PEEK)) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            if (target != null) Text(place, Modifier.clickable { vm.openFile(target.first, target.second) }.padding(top = 10.dp, bottom = 10.dp, end = 12.dp), style = ty.labelLarge, color = cs.primary)
+            Spacer(Modifier.weight(1f))
+            if (e.lines.size > PEEK) Text("mais ${e.lines.size - PEEK} linhas", style = ty.labelMedium, color = cs.onSurfaceVariant)
+        }
     }
 }
