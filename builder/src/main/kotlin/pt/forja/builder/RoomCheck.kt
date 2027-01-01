@@ -53,7 +53,7 @@ object RoomCheck {
         val c = ClassNode(); ClassReader(b).accept(c, 0); var done = false
         for (m in c.methods) {
             // além do carregador, o início da classe regista o controlador no DriverManager; cada chamada dá lugar ao valor vazio do seu tipo
-            if (m.name == "<clinit>") for (i in m.instructions.toArray()) if (i is MethodInsnNode && i.opcode == Opcodes.INVOKESTATIC && (i.owner.startsWith("org/sqlite/") || i.owner == "java/sql/DriverManager")) {
+            if (m.name == "<clinit>") for (i in m.instructions.toArray()) if (i is MethodInsnNode && i.opcode == Opcodes.INVOKESTATIC && (i.owner.startsWith("org/sqlite/") || i.owner == "java/sql/DriverManager" || i.owner == "kotlin/jvm/internal/Intrinsics")) {
                 Type.getArgumentTypes(i.desc).reversed().forEach { m.instructions.insertBefore(i, InsnNode(if (it.size == 2) Opcodes.POP2 else Opcodes.POP)) }
                 when (Type.getReturnType(i.desc).sort) {
                     Type.VOID -> m.instructions.remove(i)
