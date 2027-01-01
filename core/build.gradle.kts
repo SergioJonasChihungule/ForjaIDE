@@ -36,3 +36,6 @@ tasks.register<JavaExec>("xmlCatalog") {
     mainClass.set("pt.forja.core.XmlCatalog")
     args(platform.path, out.get().asFile.path)
 }
+
+// o que os testes mostram fica nos registos do GitHub
+tasks.test { testLogging { showStandardStreams = true } }

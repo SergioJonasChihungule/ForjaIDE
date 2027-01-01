@@ -213,7 +213,8 @@ class XmlTest {
         val out = File(tmp(), "android.txt"); XmlCatalog.main(arrayOf(sdk.path, out.path))
         val c = XmlCatalog.parse(out.readText()); val x = XmlAssist(c)
         val lost = XmlSchema.allGroups().filter { it !in c.groups }.sorted()
-        println("XML sem grupo no Android (podem ser de bibliotecas): $lost; ${out.length() / 1000} kB")
+        println("XML> sem grupo no Android (podem ser de bibliotecas): $lost; ${out.length() / 1000} kB")
+        report(c, x)
         assertTrue("Grupos com o nome errado: $lost", lost.none { it.startsWith("AndroidManifest") || it.startsWith("Gradient") || it.startsWith("Vector") || it.startsWith("Layer") || it == "MenuItem" })
         fun l(s: String, p: String = layout) = x.complete(p, s.replaceFirst("|", ""), s.indexOf('|'), project, paths).map { it.label }
         assertEquals("TextView", l(inside("<Te|")).first())
@@ -223,6 +224,21 @@ class XmlTest {
         assertTrue(l(inside("<EditText android:inputType=\"number|\"/>")).contains("numberDecimal"))
         assertTrue(l("<manifest><uses-permission android:name=\"CAM|\"/></manifest>", manifest).contains("android.permission.CAMERA"))
         assertTrue(l("<vector><path |/></vector>", "$app/drawable/x.xml").containsAll(listOf("android:pathData", "android:fillColor")))
+    }
+
+    /** O que aparece em cada sítio, para se ver nos registos do GitHub depois de mudar as regras ou o SDK. */
+    private fun report(c: XmlCatalog, x: XmlAssist) {
+        println("XML> vistas: " + c.views.values.filter { !it.abstract }.joinToString(" ") { it.simple })
+        println("XML> listas: " + c.lists.mapValues { it.value.size })
+        fun q(p: String, vararg l: String) = l.forEach { s -> println("XML> $s → " + x.complete("app/src/main/$p", s.replaceFirst("|", ""), s.indexOf('|')).let { r -> "${r.size}: " + r.take(24).joinToString(" ") { it.label.removePrefix("android:") + if (it.type == "obsoleto") "!" else "" } }) }
+        q("res/layout/a.xml", "<LinearLayout><|</LinearLayout>", "<LinearLayout><TextView |/></LinearLayout>", "<RelativeLayout><Button layout_|/></RelativeLayout>", "<GridLayout><Button row|/></GridLayout>", "<LinearLayout><ImageView s|/></LinearLayout>")
+        q("res/layout/a.xml", *"layout_width gravity inputType textStyle textAppearance background ellipsize fontFamily src autofillHints foreground imeOptions theme layout_weight textColorHint importantForAutofill visibility scaleType".split(' ').map { "<EditText android:$it=\"|\"/>" }.toTypedArray())
+        q("res/layout/a.xml", "<View android:textColor=\"?|\"/>", "<View android:textColor=\"@android:|\"/>", "<View android:textAppearance=\"?|\"/>", "<View android:textAppearance=\"@android|\"/>")
+        q("AndroidManifest.xml", "<manifest><application |/></manifest>", "<manifest><application><activity |/></application></manifest>", "<manifest><application><activity android:configChanges=\"|\"/></application></manifest>", "<manifest><application><activity android:launchMode=\"|\"/></application></manifest>", "<manifest><application><service android:foregroundServiceType=\"|\"/></application></manifest>",
+            "<manifest><uses-permission android:name=\"|\"/></manifest>", "<manifest><uses-feature android:name=\"cam|\"/></manifest>", "<intent-filter><action android:name=\"|\"/></intent-filter>", "<intent-filter><category android:name=\"|\"/></intent-filter>", "<intent-filter><data |/></intent-filter>")
+        q("res/drawable/a.xml", "<shape><|</shape>", "<shape |>", "<shape><gradient |/></shape>", "<selector><item |/></selector>", "<vector |>", "<vector><path |/></vector>", "<animated-vector><target |/></animated-vector>", "<ripple |>", "<layer-list><item |/></layer-list>", "<adaptive-icon><background |/></adaptive-icon>", "<bitmap |>")
+        q("res/menu/a.xml", "<menu><item |/></menu>"); q("res/anim/a.xml", "<set><translate |/></set>"); q("res/animator/a.xml", "<objectAnimator |/>"); q("res/color/a.xml", "<selector><item |/></selector>"); q("res/font/a.xml", "<font-family><font |/></font-family>"); q("res/xml/a.xml", "<appwidget-provider |/>", "<accessibility-service |/>"); q("res/transition/a.xml", "<transitionSet><fade |/></transitionSet>")
+        q("res/values/a.xml", "<resources><style parent=\"|\"/></resources>", "<resources><style><item name=\"|\"></item></style></resources>", "<resources><style><item name=\"android:windowBackground\">@|</item></style></resources>", "<resources><style><item name=\"android:windowL|\"></item></style></resources>")
     }
 
     private fun tmp() = java.nio.file.Files.createTempDirectory("xml").toFile().apply { deleteOnExit() }
