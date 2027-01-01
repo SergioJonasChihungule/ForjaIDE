@@ -407,23 +407,24 @@ class OfflineTest {
         see(By.desc("Compilar e correr")); until("abrir o main") { it.current?.name == "Main.kt" && it.console }
         await("a análise não arrancou") { it.analyzer.state == AnalysisState.READY }; Thread.sleep(3000)
         assertEquals(emptyList<String>(), ide { a -> a.vm.current!!.problems.map { "${it.line}: ${it.message}" } })
-        fun text() = ide { a -> a.vm.terminal.lines.joinToString("\n") { l -> l.joinToString("") { it.text } } }
+        fun seen(v: IdeViewModel) = v.terminal.lines.joinToString("\n") { l -> l.joinToString("") { it.text } }
+        fun text() = ide { seen(it.vm) }
         tap(By.desc("Compilar e correr"))
-        await("o programa não perguntou", 120_000) { "O teu palpite: " in text() }; shot("13-correr")
+        await("o programa não perguntou", 120_000) { "O teu palpite: " in seen(it) }; shot("13-correr")
         assertTrue(text(), "Pensei num número de 1 a 100." in text())
-        ide { it.vm.terminal.submit("olá") }; await("não leu a resposta") { "Escreve um número inteiro." in text() }
+        ide { it.vm.terminal.submit("olá") }; await("não leu a resposta") { "Escreve um número inteiro." in seen(it) }
         // procura por metades até acertar
         var lo = 1; var hi = 100
         while ("Acertaste!" !in text() && lo <= hi) {
             val n = (lo + hi) / 2; val before = text().length
-            ide { it.vm.terminal.submit("$n") }; await("não respondeu a $n") { Regex("É maior|É menor|Acertaste").containsMatchIn(text().drop(before)) }
+            ide { it.vm.terminal.submit("$n") }; await("não respondeu a $n") { Regex("É maior|É menor|Acertaste").containsMatchIn(seen(it).drop(before)) }
             if ("É maior" in text().drop(before)) lo = n + 1 else hi = n - 1
         }
         assertTrue(text(), "Acertaste!" in text()); shot("13-acertou")
         ide { it.vm.terminal.submit("n") }; await("não terminou") { !it.terminal.busy && it.buildStatus == "O programa terminou" }; assertTrue(text(), "Até à próxima!" in text())
         // correr outra vez com o programa anterior à espera tem de o parar
-        ide { it.vm.build() }; await("não voltou a correr") { Regex("Pensei num").findAll(text()).count() == 2 && it.terminal.busy }
-        ide { it.vm.build() }; await("não substituiu o programa") { Regex("Pensei num").findAll(text()).count() == 3 && it.terminal.busy }
+        ide { it.vm.build() }; await("não voltou a correr") { Regex("Pensei num").findAll(seen(it)).count() == 2 && it.terminal.busy }
+        ide { it.vm.build() }; await("não substituiu o programa") { Regex("Pensei num").findAll(seen(it)).count() == 3 && it.terminal.busy }
         ide { a -> val f = a.vm.current!!; a.vm.apply(f) { Edit(it.text + "\nval errado: Int = \"texto\"\n", 0) }; a.vm.build() }
         await("devia falhar") { it.phase == BuildPhase.FAILED }; assertTrue(ide { it.vm.output.joinToString("\n") }, ide { a -> a.vm.output.any { "Main.kt" in it } })
         ide { it.vm.terminal.interrupt() }
