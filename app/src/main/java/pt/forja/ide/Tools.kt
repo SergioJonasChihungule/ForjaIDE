@@ -84,10 +84,12 @@ class Tools(private val context: Context) {
     fun java(kit: File, heap: Long, main: String, vararg args: String): ProcessBuilder {
         val jre = File(kit, "jre")
         val tmp = File(context.cacheDir, "tmp").apply { mkdirs() }
-        val cp = engine() + File(kit, "tools").listFiles().orEmpty().sortedBy { it.name }
+        val (boot, own) = engine().partition { it.name == "forja-java-sql.jar" }
+        val cp = own + File(kit, "tools").listFiles().orEmpty().sortedBy { it.name }
         val cmd = listOf(
             File(jre, "bin/java").path, "-Xmx${heap}m", "-Xss4m", "-XX:+UseSerialGC", "-XX:-UsePerfData", "-XX:TieredStopAtLevel=1",
             "-Djava.io.tmpdir=${tmp.path}", "-Duser.home=${tmp.path}", "-Djdk.lang.Process.launchMechanism=VFORK", "-Dfile.encoding=UTF-8", "-Dstdout.encoding=UTF-8", "-Djava.awt.headless=true",
+            "-Xbootclasspath/a:" + boot.joinToString(":") { it.path }, "--add-exports=java.base/jdk.internal.reflect=ALL-UNNAMED",
             "-cp", cp.joinToString(":") { it.path }, main
         ) + args
         return ProcessBuilder(cmd).directory(context.cacheDir).apply {

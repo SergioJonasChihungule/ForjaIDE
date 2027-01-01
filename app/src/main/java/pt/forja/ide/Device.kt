@@ -39,12 +39,19 @@ object AppLog {
 class AppLogProvider : ContentProvider() {
     override fun onCreate() = true
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle {
+        val who = callingPackage
+        if (who != null) DebugLink.call(context!!, who, AppLog.open && who == AppLog.expected, method, extras)?.let { return it }
         val ok = AppLog.open && callingPackage != null && callingPackage == AppLog.expected
         if (ok) {
             val t = extras?.getString("texto")?.take(200_000) ?: ""
             when (method) { "inicio" -> AppLog.add("—— ${callingPackage} arrancou ——"); "linhas" -> AppLog.add(t); "falha" -> AppLog.failed(t) }
         }
         return Bundle().apply { putBoolean("aceite", ok) }
+    }
+    /** Cada app só recebe o código que é dela. */
+    override fun openFile(u: Uri, mode: String): android.os.ParcelFileDescriptor {
+        val l = Patch.files(context!!, callingPackage ?: throw SecurityException()); val i = u.lastPathSegment?.toIntOrNull()
+        return android.os.ParcelFileDescriptor.open(l.getOrNull(i ?: -1) ?: throw java.io.FileNotFoundException(), android.os.ParcelFileDescriptor.MODE_READ_ONLY)
     }
     override fun query(u: Uri, p: Array<String>?, s: String?, a: Array<String>?, o: String?) = null
     override fun getType(u: Uri): String? = null
@@ -114,6 +121,8 @@ class Installer(private val app: Application) {
         val i = app.packageManager.getLaunchIntentForPackage(pkg) ?: return false
         app.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)); return true
     }
+    /** Traz a app para a frente como estava. */
+    fun front(pkg: String) { app.packageManager.getLaunchIntentForPackage(pkg)?.let { app.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
     fun details(pkg: String) = app.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$pkg")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     fun uninstall(pkg: String) = app.startActivity(Intent(Intent.ACTION_DELETE, Uri.parse("package:$pkg")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
 }

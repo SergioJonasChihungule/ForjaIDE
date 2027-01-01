@@ -89,14 +89,14 @@ jobs:
       - name: Geradores de código com o Java do telemóvel
         run: |
           set -o pipefail
-          gradle :builder:jar :core:jar -PandroidStubs=stubs.jar --console=plain -q && mkdir -p motor && cp builder/build/libs/*.jar core/build/libs/*.jar motor/
+          gradle :builder:jar :builder:sqlJar :core:jar -PandroidStubs=stubs.jar --console=plain -q && mkdir -p motor arranque && cp builder/build/libs/*.jar core/build/libs/*.jar motor/ && cp builder/build/arranque/*.jar arranque/
           java -cp "motor/*:kit/tools/*" pt.forja.builder.SampleKt toolchain/out/samples kit "$PWD/cache"
-          cp -r toolchain/out/samples/completa . && sed -i "s#$PWD#/data/prova#g" completa/.forja/bibliotecas.txt && chmod -R a+rwX completa cache motor
+          cp -r toolchain/out/samples/completa . && sed -i "s#$PWD#/data/prova#g" completa/.forja/bibliotecas.txt && chmod -R a+rwX completa cache motor arranque
           docker run --rm -v "$PWD:/data/prova" --entrypoint /system/bin/sh termux/termux-docker:aarch64 -c '
             cd /data/prova; K=$PWD/kit
             export LD_LIBRARY_PATH=$K/jre/lib:$K/jre/lib/server:$K/native TMPDIR=$PWD/w HOME=$PWD/w
             CP=$(echo $PWD/motor/*.jar $K/tools/*.jar | tr " " ":")
-            $K/jre/bin/java -Xmx1200m -Xss4m -XX:+UseSerialGC -XX:-UsePerfData -XX:TieredStopAtLevel=1 -Djava.io.tmpdir=$TMPDIR -Duser.home=$TMPDIR -Djdk.lang.Process.launchMechanism=VFORK -Dfile.encoding=UTF-8 -Dstdout.encoding=UTF-8 -cp $CP pt.forja.builder.MainKt $PWD/completa $K $PWD/w/c $PWD/w/completa.apk testar 2>&1' | grep -v linker
+            $K/jre/bin/java -Xmx1200m -Xss4m -XX:+UseSerialGC -XX:-UsePerfData -XX:TieredStopAtLevel=1 -Djava.io.tmpdir=$TMPDIR -Duser.home=$TMPDIR -Djdk.lang.Process.launchMechanism=VFORK -Dfile.encoding=UTF-8 -Dstdout.encoding=UTF-8 -Xbootclasspath/a:$PWD/arranque/java-sql.jar --add-exports=java.base/jdk.internal.reflect=ALL-UNNAMED -cp $CP pt.forja.builder.MainKt $PWD/completa $K $PWD/w/c $PWD/w/completa.apk testar 2>&1' | grep -v linker
       - name: Motor de análise com as bibliotecas reais
         run: |
           set -o pipefail

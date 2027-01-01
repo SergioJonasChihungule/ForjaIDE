@@ -50,7 +50,7 @@ fun BuildPanel(vm: IdeViewModel) {
         Lines(vm, vm.output.ifEmpty { if (r != null && !r.success) r.log.lines().takeLast(1500) else vm.steps.map { (if (it.conclusion == "success") "✓ " else if (it.conclusion == "failure") "✗ " else "… ") + it.name } }, Modifier.weight(1f).fillMaxWidth())
         if (r != null && !r.success && vm.buildProblems.isNotEmpty()) TextButton(onClick = { vm.panel = Panel.PROBLEMS }) { Text("Ver problemas e correções") }
         if (r != null && (r.success || r.url.isNotEmpty())) Row {
-            if (r.success) TextButton(onClick = { vm.install() }, enabled = !vm.deploying) { Text("Instalar outra vez") }
+            if (r.apk != null) TextButton(onClick = { vm.install() }, enabled = !vm.deploying) { Text("Instalar outra vez") }
             if (r.url.isNotEmpty()) TextButton(onClick = { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(r.url))) }) { Text("Ver no GitHub") }
         }
     }

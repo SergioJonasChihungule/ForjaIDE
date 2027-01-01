@@ -59,3 +59,17 @@ val parameterNames = tasks.register<JavaExec>("parameterNames") {
     args(stubs.path, out.get().asFile.path)
 }
 tasks.jar { from(parameterNames) }
+
+/** Posto com -Xbootclasspath/a no Java do telemóvel. Ver [pt.forja.builder.SqlGenerator]. */
+val sqlClasses = tasks.register<JavaExec>("sqlClasses") {
+    val out = layout.buildDirectory.dir("sql")
+    outputs.dir(out)
+    classpath = sourceSets.main.get().runtimeClasspath
+    mainClass.set("pt.forja.builder.SqlGenerator")
+    args(out.get().asFile.path)
+}
+tasks.register<Jar>("sqlJar") {
+    from(sqlClasses)
+    archiveFileName.set("java-sql.jar")
+    destinationDirectory.set(layout.buildDirectory.dir("arranque"))
+}

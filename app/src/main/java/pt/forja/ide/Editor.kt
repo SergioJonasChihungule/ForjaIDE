@@ -1,5 +1,7 @@
 package pt.forja.ide
 
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -123,6 +125,8 @@ private fun CodeArea(vm: IdeViewModel, f: OpenFile, modifier: Modifier) {
     val swatches = remember(text) { if (text.length > MAX_HIGHLIGHT) emptyList() else COLOR.findAll(text).map { Editing.lineOf(text, it.range.first) to Color(it.groupValues[1].toLong(16)) }.toList() }
     var gutter by remember { mutableIntStateOf(0) }
     Box(modifier.background(cs.surface).onSizeChanged { whole = it }) {
+    val stops = remember(text, vm.breakpoints.list) { vm.breakpoints.lines(f) }
+    val halted = DebugLink.stop?.takeIf { it.file == f.path }?.line
     Row(Modifier.fillMaxSize().verticalScroll(vs)) {
         val worst = remember(problems) { problems.groupBy { it.line }.mapValues { (_, l) -> l.any { it.severity == Severity.ERROR } } }
         Text(
@@ -133,7 +137,8 @@ private fun CodeArea(vm: IdeViewModel, f: OpenFile, modifier: Modifier) {
                     if (i < lines) append('\n')
                 }
             },
-            Modifier.onSizeChanged { gutter = it.width }.background(cs.surfaceContainerLow).drawBehind {
+            Modifier.onSizeChanged { gutter = it.width }.background(cs.surfaceContainerLow).pointerInput(f, linePx) { detectTapGestures { p -> val l = ((p.y - 8.dp.toPx()) / linePx).toInt() + 1; if (l in 1..f.value.text.count { it == '\n' } + 1) vm.breakpoints.toggle(f, l) } }.drawBehind {
+                stops.forEach { l -> drawRect(cs.error.copy(alpha = 0.45f), Offset(0f, 8.dp.toPx() + (l - 1) * linePx), Size(size.width, linePx)) }
                 swatches.forEach { (l, c) -> drawRect(c, Offset(2.dp.toPx(), 8.dp.toPx() + (l - 0.5f) * linePx - 4.dp.toPx()), Size(6.dp.toPx(), 8.dp.toPx())) }
             }.padding(start = 10.dp, end = 8.dp, top = 8.dp, bottom = 200.dp), style = style.copy(textAlign = TextAlign.End), softWrap = false
         )
@@ -141,6 +146,7 @@ private fun CodeArea(vm: IdeViewModel, f: OpenFile, modifier: Modifier) {
             val l = f.layout ?: return@drawBehind
             val i = (line - 1).coerceAtMost(l.lineCount - 1)
             drawRect(cs.surfaceContainer, Offset(0f, 8.dp.toPx() + l.getLineTop(i)), Size(size.width, l.getLineBottom(i) - l.getLineTop(i)))
+            halted?.let { h -> if (h <= l.lineCount) drawRect(cs.tertiaryContainer, Offset(0f, 8.dp.toPx() + l.getLineTop(h - 1)), Size(size.width, l.getLineBottom(h - 1) - l.getLineTop(h - 1))) }
         }.horizontalScroll(hs)) {
             BasicTextField(
                 value = f.value, onValueChange = { vm.onEdit(f, it) }, textStyle = style, cursorBrush = SolidColor(cs.primary), visualTransformation = transform, onTextLayout = { f.layout = it },

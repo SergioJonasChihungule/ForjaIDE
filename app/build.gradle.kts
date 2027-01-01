@@ -81,7 +81,7 @@ abstract class CopyEngine : DefaultTask() {
 }
 
 val copyEngine = tasks.register<CopyEngine>("copyEngine") {
-    jars.from(project(":core").tasks.named("jar"), project(":builder").tasks.named("jar"))
+    jars.from(project(":core").tasks.named("jar"), project(":builder").tasks.named("jar"), project(":builder").tasks.named("sqlJar"))
 }
 
 androidComponents {

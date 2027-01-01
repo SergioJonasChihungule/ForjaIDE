@@ -112,7 +112,7 @@ class OfflineTest {
         val end = t0 + 120_000
         while (System.currentTimeMillis() < end && ide { a -> a.vm.output.none { it.startsWith("COMPILADO COM SUCESSO") } }) Thread.sleep(200)
         println("FORJA recompilar sem alterações: ${System.currentTimeMillis() - t0} ms")
-        assertEquals(6, ide { a -> a.vm.output.count { it.endsWith("SEM ALTERAÇÕES") } }); shot("7-saida")
+        assertEquals(4, ide { a -> a.vm.output.count { it.endsWith("SEM ALTERAÇÕES") } }); shot("7-saida")
         see(By.pkg("com.exemplo.minhaapp").text("Olá, Android!"), 60_000); println("FORJA atualizada sem perguntar")
     }
 
@@ -182,6 +182,35 @@ class OfflineTest {
         fresh("antes"); tap(By.text("mais 2 linhas")); fresh("depois"); see(By.text("Explicar")); shot("7d-erro")
         tap(By.text("MainActivity.kt:5")); Thread.sleep(1000)
         assertEquals(5, ide { a -> val f = a.vm.current!!; Editing.lineOf(f.value.text, f.value.selection.start) })
+    }
+
+    /** Só com código mudado, a app recebe-o sem instalador; depois para numa linha, mostra as variáveis e continua. */
+    @Test fun dd_aplicarEDepurar() {
+        start(); tap(By.text("Minha app")); see(By.clazz("android.widget.EditText")); Thread.sleep(1500)
+        fun edit(a: String, b: String) = ide { x -> x.vm.apply(x.vm.current!!) { assertTrue(it.text, a in it.text); Edit(it.text.replace(a, b), 0) } }
+        edit("Olá, Android!", "Olá, mudança!"); ide { it.vm.build() }
+        await("aplicar o código", 120_000) { it.phase == BuildPhase.FAILED || it.output.any { l -> "sem reinstalar" in l } }
+        assertTrue(ide { it.vm.output.joinToString("\n") }, ide { a -> a.vm.output.any { "sem reinstalar" in it } })
+        see(By.pkg("com.exemplo.minhaapp").text("Olá, mudança!"), 30_000); println("FORJA código aplicado sem reinstalar"); shot("7e-aplicado")
+        ctx.startActivity(ctx.packageManager.getLaunchIntentForPackage(ctx.packageName)!!.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); see(By.desc("Painel inferior"))
+
+        edit("onClick = { count++ }", "onClick = {\n                val antes = count * 10\n                count = antes / 10 + 1\n            }")
+        val line = ide { a -> val f = a.vm.current!!; (Editing.lineOf(f.value.text, f.value.text.indexOf("count = antes"))).also { a.vm.breakpoints.toggle(f, it); a.vm.output.clear(); a.vm.build() } }
+        assertEquals(1, ide { it.vm.breakpoints.list.size })
+        await("preparar a depuração", 120_000) { it.phase == BuildPhase.FAILED || it.output.any { l -> "sem reinstalar" in l } }
+        for (i in 1..2) {
+            tap(By.pkg("com.exemplo.minhaapp").text("Tocar"))
+            await("parar na linha", 30_000) { DebugLink.stop != null }
+            val s = ide { DebugLink.stop!! }
+            assertEquals(line, s.line); assertEquals(ide { it.vm.current!!.path }, s.file)
+            assertEquals("" + s.variables.map { it.name + "=" + it.value }, "${(i - 1) * 10}", s.variables.first { it.name == "antes" }.value)
+            see(By.text("Linha seguinte"), 20_000); shot("7e-parado")
+            if (i == 1) { ide { it.vm.debug("seguinte") }; await("avançar uma linha", 20_000) { DebugLink.stop != null && DebugLink.stop !== s }; assertEquals("continua no mesmo ficheiro ou sai dele", true, ide { DebugLink.stop!!.line != line }) }
+            ide { it.vm.debug("continuar") }; see(By.pkg("com.exemplo.minhaapp").text("Tocaste $i vezes"), 20_000)
+        }
+        ctx.startActivity(ctx.packageManager.getLaunchIntentForPackage(ctx.packageName)!!.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); see(By.desc("Painel inferior"))
+        ide { it.vm.ask(Panel.DEBUG) }; await("contar recomposições", 20_000) { DebugLink.counts.any { c -> c.name == "CounterScreen" && c.ran >= 1 } }; shot("7e-recomposicoes")
+        ide { a -> a.vm.breakpoints.remove(a.vm.breakpoints.list[0]) }
     }
 
     private fun cursor(what: String) {

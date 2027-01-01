@@ -122,7 +122,7 @@ class OpenFile(val path: String, text: String) {
 
 enum class Mode { CODE, SPLIT, DESIGN }
 private val SOURCE_LINE = Regex("([\\w/.\\-]+\\.(?:kt|java|xml)):(\\d+)")
-enum class Panel(val label: String) { BUILD("Saída de compilação"), LOGCAT("Registos da app"), PROBLEMS("Problemas"), SEARCH("Pesquisa"), STRUCTURE("Estrutura"), TERMINAL("Terminal"), HISTORY("Histórico"), IDE("Registos do IDE") }
+enum class Panel(val label: String) { BUILD("Saída de compilação"), LOGCAT("Registos da app"), PROBLEMS("Problemas"), DEBUG("Depurar"), SEARCH("Pesquisa"), STRUCTURE("Estrutura"), TERMINAL("Terminal"), HISTORY("Histórico"), IDE("Registos do IDE") }
 enum class BuildPhase { IDLE, RUNNING, OK, FAILED }
 
 class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
@@ -272,7 +272,7 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
         project = p; tabs.clear(); current = null; mode = Mode.CODE; panel = null; hits = emptyList()
         phase = BuildPhase.IDLE; finish(null); steps = emptyList(); buildStatus = ""
         terminal.open(p.root); otherProblems = emptyList()
-        studio.opened()
+        studio.opened(); breakpoints.opened()
         startAnalyzer()
         p.root.setLastModified(System.currentTimeMillis())
         io {
@@ -285,7 +285,7 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
     }
     fun close() {
         analyzer.stop(); saveAll(); offline?.cancel(); offline = null; buildJob?.cancel(); github?.cancelled = true
-        AppLog.open = false
+        AppLog.open = false; DebugLink.release()
         project = null; tabs.clear(); current = null; preview.clear(); refreshProjects()
     }
 
@@ -695,6 +695,19 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
 
     private var offline: OfflineBuilder? = null
 
+    // ---- depurar ----
+
+    val breakpoints = Breakpoints(this)
+    /** Conta recomposições mesmo sem pontos de paragem. */
+    var counting by mutableStateOf(false)
+    fun debug(order: String) {
+        DebugLink.order(order)
+        // a app volta para a frente; passo a passo fica-se no IDE
+        if (order == "continuar") appId?.let { installer.front(it) }
+    }
+    /** A app parou: mostra a linha e as variáveis. */
+    fun stopped() { val s = DebugLink.stop ?: return; s.file?.let { openFile(it, s.line) }; ask(Panel.DEBUG) }
+
     /** Compila neste telemóvel, sem rede. */
     fun build(echo: Boolean = false) {
         if (phase == BuildPhase.RUNNING) return
@@ -711,15 +724,19 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
             try {
                 saveNow()
                 val out = File(app.cacheDir, "apk/${p.name}/app-debug.apk")
-                val r = withContext(Dispatchers.IO) { b.build(p.root, out, { s, run -> viewModelScope.launch { if (offline === b && phase == BuildPhase.RUNNING) localStep(s, run) }; if (echo) terminal.print("  $s${if (run) "" else ": sem alterações"}\n") }, { l -> viewModelScope.launch { say(l) } }) }
+                breakpoints.sync()
+                val id = appId; val probes = counting || breakpoints.list.isNotEmpty()
+                val same = if (id != null && android.os.Build.VERSION.SDK_INT >= 27) withContext(Dispatchers.IO) { Patch.marker(app, id) } ?: "" else ""
+                val r = withContext(Dispatchers.IO) { b.build(p.root, out, { s, run -> viewModelScope.launch { if (offline === b && phase == BuildPhase.RUNNING) localStep(s, run) }; if (echo) terminal.print("  $s${if (run) "" else ": sem alterações"}\n") }, { l -> viewModelScope.launch { say(l) } }, if (probes) "depurar" else "testar", same) }
+                val fast = r.success && b.code.isNotEmpty()
                 val secs = (System.currentTimeMillis() - t0) / 1000
                 finish(r); phase = if (r.success) BuildPhase.OK else BuildPhase.FAILED
                 if (!r.success && !echo) panel = Panel.BUILD
                 steps = steps.map { BuildStep(it.name, "completed", if (r.success || it !== steps.last()) "success" else "failure") }
-                buildStatus = if (r.success) "APK pronto em $secs s" else "A compilação falhou"
+                buildStatus = if (fast) "Código pronto em $secs s" else if (r.success) "APK pronto em $secs s" else "A compilação falhou"
                 if (echo) terminal.print((if (r.success) "" else r.log.trimEnd() + "\n") + "\u001B[${if (r.success) 32 else 31}m$buildStatus\u001B[0m\n")
                 say(""); say(if (r.success) "COMPILADO COM SUCESSO em $secs s" else "A COMPILAÇÃO FALHOU em $secs s"); say("$executed tarefas executadas, $reused sem alterações")
-                if (r.success) install()
+                if (fast) swap(id!!, b.code) else if (r.success) install(b.marker)
             } catch (e: CancellationException) { throw e } catch (e: Exception) { if (offline === b) { failed(e); say("ERRO: ${e.message}") }; if (echo) terminal.print("\u001B[31m${e.message}\u001B[0m\n") } finally { if (echo) terminal.busy = false; if (active) startAnalyzer() }
         }
     }
@@ -821,7 +838,13 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
     private var installed by mutableIntStateOf(0)
     val appId: String? get() = project?.applicationId()
 
-    fun install() {
+    /** Só mudou código: a app instalada recebe-o e recomeça, sem instalador. */
+    private suspend fun swap(id: String, dex: List<File>) {
+        withContext(Dispatchers.IO) { Patch.put(app, id, dex) }
+        say("> Tarefa :app:aplicarCodigo"); say("Aplicado a $id sem reinstalar"); buildStatus = "Código aplicado"
+        if (store.openAfter) DebugLink.restart(id) { launchApp() } else message = "O código novo entra quando abrires a app"
+    }
+    fun install(marker: String? = null) {
         val f = result?.apk ?: return
         val id = appId
         if (!app.packageManager.canRequestPackageInstalls()) {
@@ -837,6 +860,7 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
                     installer.install(f, { viewModelScope.launch { installed = it } }) { error ->
                         deploying = false
                         say(error ?: "Instalado: $id")
+                        if (error == null && id != null && marker != null) Patch.installed(app, id, marker)
                         if (error != null) { buildStatus = error; message = error } else { buildStatus = "Instalado"; if (store.openAfter) launchApp() else message = "App instalada" }
                     }
                 }

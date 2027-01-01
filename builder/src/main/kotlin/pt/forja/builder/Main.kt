@@ -42,10 +42,10 @@ private const val FORMAT = "3"
 
 class Failure(message: String) : Exception(message)
 
-/** O que se quer: APK de testes, APK de publicação, pacote para a Play Store ou correr os testes unitários. */
-enum class Mode { TESTAR, PUBLICAR, AAB, TESTES }
+/** O que se quer: APK de testes, o mesmo com pontos de paragem, APK de publicação, pacote para a Play Store ou correr os testes unitários. */
+enum class Mode { TESTAR, DEPURAR, PUBLICAR, AAB, TESTES }
 
-/** Uso: projeto pacote-de-ferramentas pasta-de-trabalho saída modo [classe#teste]. Termina com 4 se faltar memória. */
+/** Uso: projeto pacote-de-ferramentas pasta-de-trabalho saída modo [classe#teste, ou a marca do que está instalado]. Termina com 4 se faltar memória. */
 fun main(args: Array<String>) {
     val code = try {
         Build(File(args[0]).canonicalFile, File(args[1]).canonicalFile, File(args[2]), File(args[3]), Mode.valueOf((args.getOrNull(4) ?: "testar").uppercase()), args.getOrNull(5) ?: "").run(); 0
@@ -131,7 +131,7 @@ class Build(private val project: File, private val kit: File, private val work: 
         val base = File(work, "base.apk"); val gen = File(work, "gen"); val classes = File(work, "classes"); val dex = File(work, "dex"); val raw = File(work, "raw.apk")
         val version = hash(FORMAT, mode == Mode.AAB, release, kit.path, modules.map { it.gradle }, extra.map { it.at }, File(javaClass.protectionDomain.codeSource.location.toURI()).let { "${it.length()}" })
         val k1 = hash(version, mains.flatMap { listOf(File(it, "AndroidManifest.xml"), File(it, "res"), File(it, "assets")) })
-        task("recursos", k1, base) { gen.deleteRecursively(); gen.mkdirs(); resources(cfg, min, base, gen); buildConfig(cfg, gen); if (!release) File(gen, "pt/forja/registo/Registo.java").apply { parentFile.mkdirs(); writeText(Registo.SOURCE) } }
+        task("recursos", k1, base) { gen.deleteRecursively(); gen.mkdirs(); resources(cfg, min, base, gen); buildConfig(cfg, gen); if (!release) { val d = File(gen, "pt/forja/registo").apply { mkdirs() }; File(d, "Registo.java").writeText(Registo.SOURCE); File(d, "Depurador.java").writeText(Registo.DEBUG) } }
         val k2 = hash(version, sources, gen, localJars)
         if (processors.isNotEmpty()) task("ksp", k2, ksp) { ksp.deleteRecursively(); Ksp(project, kit, ksp, sources + gen, compilePath, processors, extra.filter { it.role == Libraries.KSP_TOOL }.flatMap { it.jars }, options()).run { rel(it) } }
         else ksp.deleteRecursively()
@@ -143,16 +143,28 @@ class Build(private val project: File, private val kit: File, private val work: 
         if (optimize) task("otimizar", hash(k2, min, cfg.rules.map { File(modules.last().dir, it) }), dex) { dex.deleteRecursively(); dex.mkdirs(); optimize(cfg, classes, dex, min) }
         else {
             if (addedJars.isNotEmpty()) task("bibliotecas", hash(version, min, addedJars.map { it.path }), addedJars.map { ready(it, min) }.let { l -> l.firstOrNull { !it.exists() } ?: l.last() }) { addedJars.forEach { library(it, min) } }
-            task("dex", k2 + min, dex) { dex.deleteRecursively(); dex.mkdirs(); dex(classes, dex, min) }
+            task("dex", k2 + min + if (mode == Mode.DEPURAR) "d" else "", dex) {
+                dex.deleteRecursively(); dex.mkdirs()
+                val from = if (mode != Mode.DEPURAR) classes else File(work, "classes-depurar").also { to -> Instrument(sourceLines(), compilePath).use { it.all(classes, to) } }
+                dex(from, dex, min)
+            }
         }
         val all = dexes(dex).toMutableList()
         // o DEX da aplicação fica primeiro; o das bibliotecas já vem preparado
         if (!optimize) { addedJars.forEach { all += dexes(ready(it, min)) }; all += dexes(File(kit, "dex")) }
-        val k3 = hash(k1, k2, min, optimize, native, File(modules.last().dir, "debug.keystore"))
+        if (!release) {
+            // tudo o que entra no APK menos o código do projeto: se for igual ao que está instalado, basta enviar o código
+            val rest = hash(k1, min, native, addedJars.map { it.path }, localJars)
+            println("@K $rest"); System.out.flush()
+            if (only == rest) return
+        }
+        val k3 = hash(k1, k2, min, mode == Mode.DEPURAR, optimize, native, File(modules.last().dir, "debug.keystore"))
         if (mode == Mode.AAB) { task("empacotar", k3, out) { Bundle(out).use { b -> content(base, all) { n, d, _ -> b.put(n, d) } } }; return }
         task("empacotar", k3, out) { pack(base, all, raw) }
         task("assinar", k3, out) { if (!raw.exists()) pack(base, all, raw); sign(raw, min) }
     }
+    /** `com/exemplo/Main.kt` e o número de linhas. Conta o pacote declarado, que em Kotlin pode não ser o da pasta. */
+    private fun sourceLines() = (files("kt", sources) + files("java", sources)).associate { f -> val t = f.readText(); (Regex("(?m)^\\s*package\\s+([\\w.]+)").find(t)?.groupValues?.get(1)?.replace('.', '/')?.plus("/") ?: "") + f.name to t.count { it == '\n' } + 1 }
     private fun dexes(d: File) = d.listFiles().orEmpty().filter { it.extension == "dex" }.sortedBy { it.name.filter(Char::isDigit).toIntOrNull() ?: 1 }
     /** Opções do `ksp { arg("nome", "valor") }`. */
     private fun options() = modules.flatMap { m -> Regex("\\barg\\s*\\(\\s*\"([^\"]+)\"\\s*,\\s*\"([^\"]*)\"").findAll(Gradle.clean(m.gradle)).map { it.groupValues[1] to it.groupValues[2] } }.toMap()

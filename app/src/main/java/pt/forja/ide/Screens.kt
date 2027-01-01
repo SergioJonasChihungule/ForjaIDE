@@ -81,6 +81,7 @@ fun Root(vm: IdeViewModel) {
             confirmButton = { TextButton(onClick = { vm.dismissCrash() }) { Text("Continuar") } }
         )
     }
+    LaunchedEffect(DebugLink.stops) { if (vm.project != null) vm.stopped() }
     AppLog.crash?.let { t ->
         if (vm.project != null) AlertDialog(
             onDismissRequest = { AppLog.crash = null }, title = { Text("A tua app parou") },
@@ -451,6 +452,7 @@ private fun Panels(vm: IdeViewModel, sheet: Sheet, ime: Boolean, saved: Saveable
                     Panel.BUILD -> BuildPanel(vm)
                     Panel.TERMINAL -> TerminalView(vm.terminal, vm.fontSize, Modifier.fillMaxSize(), onStop = vm.terminalStop)
                     Panel.LOGCAT -> AppLogPanel(vm)
+                    Panel.DEBUG -> DebugPanel(vm)
                     Panel.IDE -> { val t = remember(vm.analyzer.state) { vm.ideLog() }; SelectionContainer(Modifier.verticalScroll(rememberScrollState())) { Text(vm.analyzer.state.label + "\n\n" + t, Modifier.padding(12.dp), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) } }
                     Panel.HISTORY -> HistoryPanel(vm)
                 }
