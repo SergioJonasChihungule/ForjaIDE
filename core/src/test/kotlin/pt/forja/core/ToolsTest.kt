@@ -119,7 +119,7 @@ class ToolsTest {
         assertEquals(0 to "/tmp", done())
         sh.run("echo \"olá \$X 'a'\"; Y=3"); assertEquals(0 to "/tmp", done()); assertEquals("olá val 'a'\n", t.text() + "\n")
         sh.run("cd / && echo \$Y"); assertEquals(0 to "/", done()); assertTrue(t.text().endsWith("3"))
-        sh.run("read a; echo li \$a"); sh.type("isto\n"); done(); assertTrue(t.text().endsWith("li isto"))
+        sh.run("read a; echo li \$a"); Thread.sleep(300); sh.type("isto\n"); done(); assertTrue(t.text().endsWith("li isto"))
         sh.run("naoexiste"); assertEquals(127, done()!!.first)
         sh.run("sleep 60"); Thread.sleep(300); sh.interrupt(); assertTrue(done()!!.first != 0)
         sh.run("echo vivo"); assertEquals(0, done()!!.first); sh.close()
