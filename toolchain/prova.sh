@@ -28,10 +28,12 @@ echo 'package com.exemplo.vazio
 fun assinador(f: java.io.File) = com.android.apksig.ApkVerifier.Builder(f).build()' > "$(dirname "$(find "$Q/app/src/main" -name MainActivity.kt)")/Assinador.kt"
 forja pt.forja.builder.SampleKt "$OUT/samples" "$OUT/kit" "$OUT/cache" vazio
 t forja pt.forja.builder.MainKt "$Q" "$OUT/kit" "$W-v" "$A/apksig.apk" testar
-# a própria Forja, com o core, o JGit e o apksig. Sem os assets gerados pelo Gradle: serve para provar que o código compila
+# a própria Forja, com o core, o JGit e o apksig. O que o Gradle geraria entra por uma pasta à parte, como no telemóvel (Tools.self)
+mkdir -p "$OUT/propria/assets/motor" "$OUT/propria/lib/arm64-v8a"; echo motor > "$OUT/propria/assets/motor/forja-core.jar"; echo nativo > "$OUT/propria/lib/arm64-v8a/libforjapty.so"
 F=$OUT/samples/forja; rm -rf "$F"; mkdir -p "$F"; git archive HEAD | tar -x -C "$F"
 forja pt.forja.builder.SampleKt "$OUT/samples" "$OUT/kit" "$OUT/cache" forja
-t forja pt.forja.builder.MainKt "$F" "$OUT/kit" "$W-f" "$OUT/forja-na-forja.apk" testar || echo "::warning::A Forja não se compila a si própria"
+t forja pt.forja.builder.MainKt "$F" "$OUT/kit" "$W-f" "$OUT/forja-na-forja.apk" testar "" "" "$OUT/propria" || echo "::warning::A Forja não se compila a si própria"
+if [ -f "$OUT/forja-na-forja.apk" ]; then unzip -l "$OUT/forja-na-forja.apk" > "$A/log"; grep -q "assets/motor/forja-core.jar" "$A/log"; grep -q "lib/arm64-v8a/libforjapty.so" "$A/log"; fi
 ls -l "$A"
 # um .aab que o bundletool aceita é um .aab que a Play Store aceita
 curl -fsSLo "$OUT/bundletool.jar" https://github.com/google/bundletool/releases/download/1.17.2/bundletool-all-1.17.2.jar

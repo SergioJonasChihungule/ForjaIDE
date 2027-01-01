@@ -44,7 +44,9 @@ class OfflineBuilder(private val context: Context) {
         val log = StringBuilder()
         val code = try {
             if (cancelled) throw IOException("Cancelado")
-            val p = tools.java(kit, heap, "pt.forja.builder.MainKt", project.path, kit.path, work.path, out.path, mode, only, variant).redirectErrorStream(true).start()
+            // a própria Forja: sem isto saía uma app que não compila
+            val own = if (File(project, "builder/src/main/kotlin/pt/forja/builder/Main.kt").isFile) arrayOf(tools.self().path) else emptyArray()
+            val p = tools.java(kit, heap, "pt.forja.builder.MainKt", project.path, kit.path, work.path, out.path, mode, only, variant, *own).redirectErrorStream(true).start()
             process = p
             p.inputStream.bufferedReader().useLines { ls ->
                 for (l in ls) if (l.startsWith("@K ")) marker = l.drop(3) else if (l.startsWith("@@ ")) onStep(l.drop(3), true) else if (l.startsWith("@= ")) onStep(l.drop(3), false) else { onLine(l); if (log.length < 400_000) log.append(l).append('\n') }

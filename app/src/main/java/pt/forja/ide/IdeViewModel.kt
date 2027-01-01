@@ -779,7 +779,7 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
     var buildStatus by mutableStateOf(""); private set
     var steps by mutableStateOf<List<BuildStep>>(emptyList()); private set
     var result by mutableStateOf<BuildResult?>(null); private set
-    /** Falta o motor: no APK da própria Forja acabado de fazer, que não pode substituir esta (ver [install]), ou já nesta Forja ([NoEngine]). */
+    /** Esta Forja não tem motor para compilar ([NoEngine]): só serve a do GitHub. */
     var noEngine by mutableStateOf(false); private set
     /** Erros da última compilação. Acompanham as edições, para as correções continuarem a acertar na linha certa. */
     var buildProblems by mutableStateOf<List<Problem>>(emptyList()); private set
@@ -1083,14 +1083,7 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
     fun install(marker: String? = null) {
         val f = result?.apk ?: return
         val id = appId
-        // a Forja compilada aqui não traz o motor, que só o Gradle junta: instalada por cima desta, deixava de compilar
-        if (id == app.packageName && java.util.zip.ZipFile(f).use { z -> z.entries().asSequence().none { it.name.startsWith("assets/motor/") } }) {
-            // fica escrito no painel: um aviso que desaparece deixava a ideia de que a instalação tinha falhado sem motivo
-            noEngine = true; buildStatus = "APK pronto, mas não instalado"; panel = Panel.BUILD
-            say(""); say("NÃO INSTALADO: este APK é da própria Forja e, feito no telemóvel, sai sem o motor de compilação. Instalado por cima desta, deixavas de poder compilar."); say("O APK do GitHub vem completo: usa o botão em baixo.")
-            tell(BuildNotice.done(project?.name ?: "Forja", "APK pronto, mas não instalado", "Toca para ver porquê"))
-            return
-        }
+        if (id == app.packageName) { installSelf(f); return }
         if (!app.packageManager.canRequestPackageInstalls()) {
             if (away) { later = { install(marker) }; tell(BuildNotice.confirm(project?.name ?: "", "Toca para autorizares a Forja a instalar apps")); return }
             message = "Autoriza a Forja a instalar apps e volta a compilar"
@@ -1116,6 +1109,25 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
                     }
                 }
             } catch (e: Exception) { deploying = false; buildStatus = "Não foi possível instalar: ${e.message}"; say(buildStatus); tell(BuildNotice.failed(name, buildStatus, emptyList()).copy(title = "$name · Não foi instalado")) }
+        }
+    }
+    /** A Forja por cima de si própria: fica com o instalador do sistema, porque ela fecha a meio e não podia acompanhar nem dizer como correu. */
+    private fun installSelf(f: File) {
+        viewModelScope.launch {
+            try {
+                // uma cópia: a pasta do projeto não está ao alcance do instalador e pode mudar entretanto
+                val copy = withContext(Dispatchers.IO) { File(app.cacheDir, "apk/forja.apk").also { it.parentFile?.mkdirs(); f.copyTo(it, true) } }
+                @Suppress("DEPRECATION") val screen = Intent(Intent.ACTION_INSTALL_PACKAGE)
+                    .setDataAndType(androidx.core.content.FileProvider.getUriForFile(app, app.packageName + ".files", copy), "application/vnd.android.package-archive")
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                fun open() {
+                    try { app.startActivity(screen); buildStatus = "APK entregue ao instalador do sistema" }
+                    catch (e: android.content.ActivityNotFoundException) { buildStatus = "Este telemóvel não tem instalador de APK"; say(buildStatus) }
+                }
+                say(""); say("> Tarefa :app:instalar"); say("Este APK é da própria Forja: confirma no instalador do sistema. Ela fecha-se ao ser substituída; os projetos e as ferramentas ficam.")
+                if (File(project?.root, "builder").isDirectory) say("Leva o motor de compilação desta Forja. Mudanças em core e builder só chegam ao motor no APK feito pelo GitHub.")
+                if (away) { buildStatus = "Falta confirmar a instalação"; later = { open() }; tell(BuildNotice.confirm(project?.name ?: "Forja", "Toca para abrires o instalador")) } else open()
+            } catch (e: java.io.IOException) { buildStatus = "Não foi possível instalar: ${e.message}"; say(buildStatus) }
         }
     }
     fun launchApp() {

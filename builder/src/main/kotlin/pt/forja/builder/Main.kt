@@ -48,10 +48,10 @@ class Failure(message: String) : Exception(message)
 /** O que se quer: APK de testes, o mesmo com pontos de paragem, APK de publicação, pacote para a Play Store ou correr os testes unitários. */
 enum class Mode { TESTAR, DEPURAR, PUBLICAR, AAB, TESTES, CONSOLA }
 
-/** Uso: projeto pacote-de-ferramentas pasta-de-trabalho saída modo [classe#teste, ou a marca do que está instalado] [variante]. Termina com 4 se faltar memória. */
+/** Uso: projeto pacote-de-ferramentas pasta-de-trabalho saída modo [classe#teste, ou a marca do que está instalado] [variante] [pasta com o que juntar ao APK]. Termina com 4 se faltar memória. */
 fun main(args: Array<String>) {
     val code = try {
-        Build(File(args[0]).canonicalFile, File(args[1]).canonicalFile, File(args[2]), File(args[3]), Mode.valueOf((args.getOrNull(4) ?: "testar").uppercase()), args.getOrNull(5) ?: "", args.getOrNull(6) ?: "").run(); 0
+        Build(File(args[0]).canonicalFile, File(args[1]).canonicalFile, File(args[2]), File(args[3]), Mode.valueOf((args.getOrNull(4) ?: "testar").uppercase()), args.getOrNull(5) ?: "", args.getOrNull(6) ?: "", args.getOrNull(7)?.let { File(it) }).run(); 0
     } catch (e: Failure) {
         println(e.message); 1
     } catch (e: OutOfMemoryError) {
@@ -84,7 +84,9 @@ class Config(text: String, val variant: Variant) {
     }
 }
 
-class Build(private val project: File, private val kit: File, private val work: File, private val out: File, private val mode: Mode = Mode.TESTAR, private val only: String = "", wanted: String = "") {
+class Build(private val project: File, private val kit: File, private val work: File, private val out: File, private val mode: Mode = Mode.TESTAR, private val only: String = "", wanted: String = "",
+    /** Ficheiros que outro projeto teria de uma tarefa do Gradle, já com o caminho que têm no APK. Os do projeto valem mais. */
+    private val more: File? = null) {
     private val release = mode == Mode.PUBLICAR || mode == Mode.AAB
     /** As bibliotecas do projeto vêm antes de quem as usa; a app é a última. São compiladas em conjunto. */
     private val modules = try { Module.all(project) } catch (e: IllegalArgumentException) { wrong(if (Gradle.file(File(project, "app")) == null) "Só são suportados projetos com app/build.gradle.kts" else e.message!!) }
@@ -191,11 +193,11 @@ class Build(private val project: File, private val kit: File, private val work: 
         if (!optimize) { addedJars.forEach { all += dexes(ready(it, min)) }; all += dexes(File(kit, "dex")) }
         if (!release) {
             // tudo o que entra no APK menos o código do projeto: se for igual ao que está instalado, basta enviar o código
-            val rest = hash(k1, min, native, addedJars.map { it.path }, localJars)
+            val rest = hash(k1, min, native, addedJars.map { it.path }, localJars, more)
             println("@K $rest"); System.out.flush()
             if (only == rest) return
         }
-        val k3 = hash(k1, k2, min, mode == Mode.DEPURAR, optimize, native, File(modules.last().dir, "debug.keystore"))
+        val k3 = hash(k1, k2, min, mode == Mode.DEPURAR, optimize, native, more, File(modules.last().dir, "debug.keystore"))
         if (mode == Mode.AAB) { task("empacotar", k3, out) { Bundle(out).use { b -> content(base, all) { n, d, _ -> b.put(n, d) } } }; return }
         task("empacotar", k3, out) { pack(base, all, raw) }
         task("assinar", k3, out) { if (!raw.exists()) pack(base, all, raw); sign(raw, min) }
@@ -428,6 +430,7 @@ class Build(private val project: File, private val kit: File, private val work: 
         roots.asReversed().map { File(it, "resources") }.filter { it.isDirectory }.forEach { d -> d.walkTopDown().filter { it.isFile }.forEach { f -> put(f.relativeTo(d).invariantSeparatorsPath, f.readBytes(), false) } }
         services.forEach { (n, t) -> put(n, t.lines().filter { it.isNotBlank() }.distinct().joinToString("\n").toByteArray(), false) }
         (roots.map { File(it, "jniLibs") }.asReversed() + added.mapNotNull { it.dir }.map { File(it, "jni") }).filter { it.isDirectory }.forEach { d -> d.walkTopDown().filter { it.extension == "so" }.forEach { put("lib/" + it.relativeTo(d).invariantSeparatorsPath, it.readBytes(), true) } }
+        more?.let { d -> d.walkTopDown().filter { it.isFile }.sortedBy { it.path }.forEach { put(it.relativeTo(d).invariantSeparatorsPath, it.readBytes(), it.extension == "so") } }
     }
 
     private fun pack(base: File, dex: List<File>, to: File) {

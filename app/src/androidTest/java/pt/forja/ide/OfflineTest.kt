@@ -50,7 +50,16 @@ class OfflineTest {
         assertEquals(f.readLines().size, r.problems[0].line)
     }
 
-    /** Uma Forja compilada no telemóvel não traz o motor: abrir um projeto fechava-a. */
+    /** O que se junta ao APK quando a Forja se compila a si própria. */
+    @Test fun c_aForjaLevaOSeuMotor() {
+        val d = Tools(ctx).self(); val all = d.walkTopDown().filter { it.isFile }.map { it.relativeTo(d).path }.toList()
+        for (n in listOf("core", "builder", "java-sql", "java-desktop")) assertTrue("$all", "assets/motor/forja-$n.jar" in all)
+        assertTrue("$all", "assets/xml/android.txt" in all && all.any { it.startsWith("lib/") && it.endsWith("/libforjapty.so") })
+        val t = File(d, "assets/motor/forja-core.jar").lastModified(); Thread.sleep(1100); Tools(ctx).self()
+        assertEquals("Não devia refazer", t, File(d, "assets/motor/forja-core.jar").lastModified())
+    }
+
+    /** Uma Forja instalada sem o motor: abrir um projeto fechava-a. */
     @Test fun c_semMotorNaoFecha() {
         val files = File(ctx.cacheDir, "semmotor").apply { deleteRecursively(); mkdirs() }
         // os recursos do APK dos testes não têm a pasta "motor"

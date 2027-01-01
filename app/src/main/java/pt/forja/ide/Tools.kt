@@ -12,11 +12,12 @@ import java.security.MessageDigest
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.zip.ZipFile
 import java.util.zip.ZipInputStream
 
 class Download(val url: String, val sha256: String, val size: Long)
 
-/** Esta Forja não traz `assets/motor`, que só o Gradle junta: foi compilada no telemóvel e instalada por fora. */
+/** Esta Forja não traz `assets/motor`: foi compilada no telemóvel por uma versão que ainda não o juntava (ver [Tools.self]) e instalada por fora. */
 class NoEngine : IOException("Esta Forja foi instalada sem o motor de compilação, o que acontece quando é compilada no próprio telemóvel. Instala por cima o APK feito pelo GitHub: os projetos e as ferramentas ficam.")
 
 /**
@@ -85,6 +86,27 @@ class Tools(private val context: Context) {
         val jars = dir.listFiles().orEmpty().filter { it.extension == "jar" }.sortedBy { it.name }
         if (ENGINE.any { n -> jars.none { it.name == n } }) throw NoEngine()
         return jars
+    }
+
+    /**
+     * O que o Gradle junta ao APK da Forja e o compilador do telemóvel não sabe fazer: o motor, o catálogo de XML e a parte
+     * nativa do terminal. Vai daqui, desta Forja, para a que se compila nela não ficar sem compilar.
+     */
+    fun self(): File = synchronized(LOCK) {
+        val stamp = context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime.toString()
+        val dir = File(context.filesDir, "propria"); val mark = File(context.filesDir, "propria.versao")
+        // só se refaz com a Forja atualizada: uma data nova obrigava a empacotar outra vez
+        if (mark.takeIf { it.exists() }?.readText() != stamp || !dir.isDirectory) {
+            mark.delete(); dir.deleteRecursively()
+            engine().forEach { it.copyTo(File(dir, "assets/motor/${it.name}")) }
+            ZipFile(context.applicationInfo.sourceDir).use { z ->
+                z.entries().asSequence().filter { it.name == "assets/xml/android.txt" || PTY.matches(it.name) }.forEach { e ->
+                    val to = File(dir, e.name); to.parentFile?.mkdirs(); z.getInputStream(e).use { i -> to.outputStream().use { i.copyTo(it) } }
+                }
+            }
+            mark.writeText(stamp)
+        }
+        dir
     }
 
     /** Prepara um processo Java com as ferramentas de [kit]. */
@@ -218,6 +240,7 @@ class Tools(private val context: Context) {
         const val VERSION = 1
         private val LOCK = Any()
         /** O que a tarefa `copyEngine` do Gradle põe em `assets/motor`. */
+        private val PTY = Regex("lib/[^/]+/libforjapty\\.so")
         private val ENGINE = listOf("forja-core.jar", "forja-builder.jar", "forja-java-sql.jar", "forja-java-desktop.jar")
         /** Onde o fluxo `apk.yml` deixa cada APK da Forja. */
         const val APKS = "https://github.com/SergioJonasChihungule/ForjaIDE/actions/workflows/apk.yml"

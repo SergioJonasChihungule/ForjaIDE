@@ -33,7 +33,7 @@ private fun Lines(vm: IdeViewModel, lines: List<String>, modifier: Modifier) {
 
 @Composable
 private fun tone(l: String) = when {
-    l.startsWith("e: ") || "error:" in l || l.startsWith("ERRO") || l.startsWith("A COMPILAÇÃO FALHOU") || l.startsWith("NÃO INSTALADO") -> MaterialTheme.colorScheme.error
+    l.startsWith("e: ") || "error:" in l || l.startsWith("ERRO") || l.startsWith("A COMPILAÇÃO FALHOU") -> MaterialTheme.colorScheme.error
     l.startsWith("w: ") -> MaterialTheme.colorScheme.secondary
     l.startsWith("COMPILADO COM") || l.startsWith("Instalado") || l.startsWith("——") -> MaterialTheme.colorScheme.primary
     l.endsWith("SEM ALTERAÇÕES") -> MaterialTheme.colorScheme.onSurfaceVariant
