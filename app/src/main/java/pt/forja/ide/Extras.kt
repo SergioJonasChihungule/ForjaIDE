@@ -15,6 +15,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import pt.forja.core.Variants
 import pt.forja.core.AppConfig
 import pt.forja.core.Palette
 import pt.forja.core.Resources
@@ -25,7 +26,8 @@ import java.io.File
 
 /** O que vai ser publicado, lido de `app/build.gradle.kts`. */
 class Target(val id: String, val version: String, val minSdk: Int)
-class SignedApk(val file: File, val name: String, val fingerprint: String)
+/** [path] é a cópia deixada no projeto, onde o Gradle a poria. */
+class SignedApk(val file: File, val name: String, val fingerprint: String, val path: String)
 
 /** Estado das ferramentas de criação e publicação. Tal como em [Studio], os ficheiros só mudam por [IdeViewModel.rewrite]. */
 class Extras(private val vm: IdeViewModel, private val app: Application, private val scope: CoroutineScope) {
@@ -114,11 +116,15 @@ class Extras(private val vm: IdeViewModel, private val app: Application, private
 
     /** Compila uma versão de publicação do código atual e assina-a com a chave da app. */
     fun sign(password: String, bundle: Boolean = false) = go(false) {
-        val a = target ?: return@go; val title = vm.project?.name ?: return@go
+        val a = target ?: return@go; val p = vm.project ?: return@go; val title = p.name
+        // a mesma escolha que o OfflineBuilder faz para publicar
+        val v = vm.variants.takeIf { it.isNotEmpty() }?.let { l -> Variants.publishing(l, vm.variant ?: l.first()) }
+        /** Só vai para o projeto depois de verificado: uma falha não estraga o que lá estava. */
+        fun place(f: File, path: String) = path.also { f.copyTo(p.output(it), true) }
         signed = null
         // antes de compilar, para uma palavra-passe errada se saber logo
         val k = withContext(Dispatchers.IO) { Signing.load(keyFile(a.id).readBytes(), password) }
-        val dir = File(app.cacheDir, "apk/$title")
+        val dir = File(app.cacheDir, "apk/assinar/$title")
         val built = File(dir, "compilado.apk"); val raw = File(dir, "por-assinar.apk"); val out = File(dir, "app-release.apk")
         try {
             if (!vm.buildRelease(built, bundle)) { vm.studio.hide(); vm.message = "O código tem erros. Corrige-os e volta a assinar."; return@go }
@@ -130,7 +136,7 @@ class Extras(private val vm: IdeViewModel, private val app: Application, private
                     @Suppress("DEPRECATION") val s = ApkSigner.SignerConfig.Builder("release", k.key, listOf(k.cert)).build()
                     ApkSigner.Builder(listOf(s)).setInputApk(built).setOutputApk(aab).setMinSdkVersion(24).setV1SigningEnabled(true).setV2SigningEnabled(false).setV3SigningEnabled(false).build().sign()
                     java.util.jar.JarFile(aab, true).use { j -> for (e in j.entries()) { j.getInputStream(e).use { i -> val b = ByteArray(8192); while (i.read(b) >= 0) Unit }; check(e.isDirectory || e.name.startsWith("META-INF/") || e.codeSigners?.size == 1) { "${e.name} ficou por assinar" } } }
-                    SignedApk(aab, "$name.aab", Signing.fingerprint(k.cert))
+                    SignedApk(aab, "$name.aab", Signing.fingerprint(k.cert), place(aab, v?.bundle ?: "app/build/outputs/bundle/release/app-release.aab"))
                 }
                 return@go
             }
@@ -140,7 +146,7 @@ class Extras(private val vm: IdeViewModel, private val app: Application, private
                 ApkSigner.Builder(listOf(s)).setInputApk(raw).setOutputApk(out).setMinSdkVersion(a.minSdk).setV1SigningEnabled(false).setV2SigningEnabled(true).setV3SigningEnabled(true).build().sign()
                 val r = ApkVerifier.Builder(out).setMinCheckedPlatformVersion(a.minSdk).build().verify()
                 check(r.isVerified) { "A assinatura não passou na verificação: ${r.errors.firstOrNull() ?: "motivo desconhecido"}" }
-                SignedApk(out, "$name.apk", Signing.fingerprint(k.cert))
+                SignedApk(out, "$name.apk", Signing.fingerprint(k.cert), place(out, v?.apk ?: "${Variants.APKS}/release/app-release.apk"))
             }
         } finally { withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) { built.delete(); raw.delete(); if (signed == null) out.delete() } }
     }

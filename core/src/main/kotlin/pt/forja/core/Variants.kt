@@ -32,6 +32,13 @@ class Variant(val flavors: List<String>, val type: String, val debuggable: Boole
     /** As pastas de `src` que entram, da que vale menos para a que vale mais. */
     val sets: List<String> = (listOf("main") + flavors.asReversed() + (if (flavors.size > 1) listOf(flavor) else emptyList()) + type + (if (flavors.isEmpty()) emptyList() else listOf(name))).distinct()
 
+    private val file get() = "app-" + (flavors + type).joinToString("-")
+    /** Onde o Gradle e o Android Studio deixam o APK, a partir da raiz do projeto. */
+    val apk get() = "${Variants.APKS}/" + (if (flavors.isEmpty()) "" else "$flavor/") + "$type/$file.apk"
+    /** O que se compila para experimentar. Uma variante de publicação leva a chave de testes: o nome di-lo, para não ser distribuída por engano. */
+    val trial get() = if (debuggable) apk else apk.removeSuffix(".apk") + "-chave-de-testes.apk"
+    val bundle get() = "app/build/outputs/bundle/$name/$file.aab"
+
     private companion object { val FIELD = Regex("buildConfigField\\s*\\(?\\s*\"([^\"]+)\"\\s*,\\s*\"([^\"]+)\"\\s*,\\s*\"((?:\\\\.|[^\"\\\\])*)\"") }
 }
 
@@ -39,6 +46,9 @@ class Variant(val flavors: List<String>, val type: String, val debuggable: Boole
 object Variants {
     private class Part(val name: String, val body: String)
     private const val MAX = 200
+    const val APKS = "app/build/outputs/apk"
+    /** O APK de um projeto cujas variantes não se conseguem ler. */
+    const val APK = "$APKS/debug/app-debug.apk"
 
     fun camel(l: List<String>) = l.filter { it.isNotEmpty() }.mapIndexed { i, s -> if (i == 0) s else s.replaceFirstChar { it.uppercase() } }.joinToString("")
 

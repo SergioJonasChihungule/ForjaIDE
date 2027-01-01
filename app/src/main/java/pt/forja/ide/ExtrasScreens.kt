@@ -294,6 +294,7 @@ private fun SignPage(vm: IdeViewModel) {
             if (x.busy && vm.phase == BuildPhase.RUNNING) { LinearProgressIndicator(progress = { vm.progress }, modifier = Modifier.fillMaxWidth()); Small(vm.buildStatus) } else Small("Compila o código atual sem o modo de testes e sem o envio de registos para a Forja.")
             x.signed?.let { s ->
                 Text("${s.name} está assinado e verificado.", style = MaterialTheme.typography.titleSmall)
+                SelectionContainer { Small("No projeto: ${s.path}") }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Button(onClick = { if (s.name.endsWith(".aab")) saveAab.launch(s.name) else saveApk.launch(s.name) }) { Text("Guardar") }; OutlinedButton(onClick = { x.share() }) { Text("Partilhar") } }
                 if (s.name.endsWith(".apk")) Small("Neste telemóvel, desinstala primeiro a versão de testes: o Android não deixa trocar de assinatura por cima.")
                 SelectionContainer { Small("SHA-256 do certificado: ${s.fingerprint}") }

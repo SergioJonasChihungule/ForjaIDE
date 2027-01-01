@@ -64,6 +64,18 @@ class VariantsTest {
         assertEquals("gratisPlayDebug", Variants.pick(l, "apagada").name); assertEquals("gratisPlayRelease", Variants.pick(l, "", true).name)
     }
 
+    /** Os mesmos caminhos do Gradle. */
+    @Test fun ondeFicaOApk() {
+        val l = Variants.of(full); val o = "app/build/outputs"
+        assertEquals("$o/apk/gratisPlay/debug/app-gratis-play-debug.apk", l[0].apk); assertEquals(l[0].apk, l[0].trial)
+        assertEquals("$o/apk/gratisPlay/release/app-gratis-play-release.apk", l[1].apk); assertEquals("$o/apk/gratisPlay/release/app-gratis-play-release-chave-de-testes.apk", l[1].trial)
+        assertEquals("$o/bundle/gratisPlayRelease/app-gratis-play-release.aab", l[1].bundle)
+        val p = Templates.create(Files.createTempDirectory("v").toFile(), "x", "com.a.x", Templates.ALL.first { !it.console }.id)
+        val v = Variants.read(p.root); assertEquals(Variants.APK, v[0].trial); assertEquals("$o/apk/release/app-release.apk", v[1].apk)
+        val before = p.all(); p.output(v[0].trial).writeText("x")
+        assertEquals("O APK não pode aparecer nos ficheiros do projeto", before, p.all()); assertEquals("*\n", p.read("app/build/.gitignore"))
+    }
+
     @Test fun formasDoGroovy() {
         val l = Variants.of("android {\n    namespace 'a.b'\n    defaultConfig {\n        applicationId 'a.b.c'\n        minSdkVersion 21\n        versionName '2'\n    }\n    buildTypes {\n        release { minifyEnabled true }\n        beta {\n            initWith debug\n            debuggable false\n        }\n    }\n    flavorDimensions 'x'\n    productFlavors {\n        um { dimension 'x' }\n        dois { applicationId 'z.y' }\n    }\n}\n")
         assertEquals(listOf("umDebug", "umRelease", "umBeta", "doisDebug", "doisRelease", "doisBeta"), l.map { it.name })

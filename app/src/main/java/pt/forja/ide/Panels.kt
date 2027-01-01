@@ -52,6 +52,7 @@ fun BuildPanel(vm: IdeViewModel) {
         if (r != null && (r.success || r.url.isNotEmpty())) Row {
             if (vm.noEngine) TextButton(onClick = { vm.installFromGitHub() }) { Text("Instalar a versão do GitHub") }
             else if (r.apk != null) TextButton(onClick = { vm.install() }, enabled = !vm.deploying) { Text("Instalar outra vez") }
+            else if (r.success) TextButton(onClick = { vm.makeApk() }, enabled = !vm.deploying) { Text("Gerar APK") }
             if (r.url.isNotEmpty()) TextButton(onClick = { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(r.url))) }) { Text("Ver no GitHub") }
         }
     }

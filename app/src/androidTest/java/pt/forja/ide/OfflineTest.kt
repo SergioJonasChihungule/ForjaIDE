@@ -10,6 +10,7 @@ import androidx.test.uiautomator.BySelector
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.FixMethodOrder
 import org.junit.Test
@@ -200,6 +201,10 @@ class OfflineTest {
         await("aplicar o código", 120_000) { it.phase == BuildPhase.FAILED || it.output.any { l -> "sem reinstalar" in l } }
         assertTrue(ide { it.vm.output.joinToString("\n") }, ide { a -> a.vm.output.any { "sem reinstalar" in it } })
         see(By.pkg("com.exemplo.minhaapp").text("Olá, mudança!"), 30_000); println("FORJA código aplicado sem reinstalar"); shot("7e-aplicado")
+        // o APK da vez anterior já não serve: sai da pasta, e volta quando for pedido
+        val apk = ide { it.vm.project!! }.file(pt.forja.core.Variants.APK); assertFalse("Ficou um APK desatualizado", apk.exists())
+        ide { it.vm.makeApk() }; await("gerar o APK", 180_000) { it.phase == BuildPhase.FAILED || it.result?.apk != null }
+        assertTrue(ide { it.vm.output.joinToString("\n") }, apk.length() > 0 && ide { a -> a.vm.output.any { "APK: " in it } })
         ctx.startActivity(ctx.packageManager.getLaunchIntentForPackage(ctx.packageName)!!.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); see(By.desc("Painel inferior"))
 
         edit("onClick = { count++ }", "onClick = {\n                val antes = count * 10\n                count = antes / 10 + 1\n            }")
@@ -357,7 +362,7 @@ class OfflineTest {
         tool(Tool.INSPECT, By.textContains("color/marca"), "inspecionar-avisos")
 
         val p = ide { it.vm.saveAll(); it.vm.project!! }
-        val r = OfflineBuilder(ctx).build(p.root, File(ctx.cacheDir, "apk/$name/app-debug.apk"), { _, _ -> })
+        val r = OfflineBuilder(ctx).build(p.root, p.output(pt.forja.core.Variants.APK), { _, _ -> })
         assertTrue(r.log, r.success)
         tool(Tool.APK, By.textContains("versão 2.1 (7)"), "apk")
     }
@@ -395,6 +400,7 @@ class OfflineTest {
         assertTrue(cert.subjectX500Principal.name, "Ávila" in cert.subjectX500Principal.name)
         // a prova final é feita em emulator.sh: o Android instala-o e abre-o
         f.copyTo(File(shots, "publicado.apk"), true)
+        assertEquals("O APK assinado devia estar no projeto", f.length(), ide { it.vm.project!! }.file("app/build/outputs/apk/release/app-release.apk").length())
         ide { it.vm.studio.extras.sign("segredo", true) }; Thread.sleep(1000); await("não gerou o .aab", 600_000) { !it.studio.extras.busy }
         val aab = ide { it.vm.studio.extras.signed }; assertTrue(ide { it.vm.output.joinToString("\n") + it.vm.message }, aab != null && aab.name.endsWith(".aab"))
         aab!!.file.copyTo(File(shots, "publicado.aab"), true)

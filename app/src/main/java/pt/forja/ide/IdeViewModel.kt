@@ -849,13 +849,16 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
         buildJob = viewModelScope.launch {
             try {
                 saveNow()
-                val out = File(app.cacheDir, "apk/${p.name}/app-debug.apk")
+                val path = chosen?.trial ?: Variants.APK
+                val out = withContext(Dispatchers.IO) { File(app.cacheDir, "apk/${p.name}").deleteRecursively(); p.output(path) }
                 breakpoints.sync()
                 val id = appId; val probes = counting || breakpoints.list.isNotEmpty()
                 if (closed) say("Variante de publicação: sem registos nem pontos de paragem")
                 val same = if (!closed && id != null && android.os.Build.VERSION.SDK_INT >= 27) withContext(Dispatchers.IO) { Patch.marker(app, id) } ?: "" else ""
                 val r = withContext(Dispatchers.IO) { b.build(p.root, out, { s, run -> viewModelScope.launch { if (offline === b && phase == BuildPhase.RUNNING) localStep(s, run) }; if (echo) terminal.print("  $s${if (run) "" else ": sem alterações"}\n") }, { l -> viewModelScope.launch { say(l) } }, if (closed) "publicar" else if (probes) "depurar" else "testar", same) }
                 val fast = r.success && b.code.isNotEmpty()
+                // o código foi direto para a app: o APK da vez anterior já não corresponde ao projeto
+                if (fast) withContext(Dispatchers.IO) { out.delete() }
                 val secs = (System.currentTimeMillis() - t0) / 1000
                 finish(r); phase = if (r.success) BuildPhase.OK else BuildPhase.FAILED
                 if (!r.success && !echo) panel = Panel.BUILD
@@ -863,8 +866,21 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
                 buildStatus = if (fast) "Código pronto em $secs s" else if (r.success) "APK pronto em $secs s" else "A compilação falhou"
                 if (echo) terminal.print((if (r.success) "" else r.log.trimEnd() + "\n") + "\u001B[${if (r.success) 32 else 31}m$buildStatus\u001B[0m\n")
                 say(""); say(if (r.success) "COMPILADO COM SUCESSO em $secs s" else "A COMPILAÇÃO FALHOU em $secs s"); say("$executed tarefas executadas, $reused sem alterações")
+                if (fast) say("Só mudou código: a app recebe-o sem APK novo. Para teres o ficheiro, toca em \"Gerar APK\".") else if (r.success) say("APK: ${p.name}/$path")
                 if (fast) swap(id!!, b.code) else if (r.success) install(b.marker) else tellFailed()
             } catch (e: CancellationException) { throw e } catch (e: Exception) { if (offline === b) { failed(e); say("ERRO: ${e.message}") }; if (echo) terminal.print("\u001B[31m${e.message}\u001B[0m\n") } finally { if (echo) terminal.busy = false; if (active) startAnalyzer() }
+        }
+    }
+    /** Faz o ficheiro do APK sem o instalar, para quando o código foi aplicado diretamente à app. */
+    fun makeApk() {
+        val p = project ?: return
+        if (phase == BuildPhase.RUNNING) return
+        val v = variant; val path = v?.trial ?: Variants.APK
+        buildJob = viewModelScope.launch {
+            try {
+                val r = run(withContext(Dispatchers.IO) { p.output(path) }, if (v?.debuggable == false) "publicar" else "testar", ":app:assemble${(v?.name ?: "debug").replaceFirstChar { it.uppercase() }}", "APK pronto") ?: return@launch
+                if (r.success) { finish(r); say("APK: ${p.name}/$path") }
+            } catch (e: CancellationException) { throw e } catch (e: Exception) { if (phase != BuildPhase.FAILED) message = e.message ?: "Não foi possível gerar o APK" }
         }
     }
     /** Um programa sem Android: compila para classes e corre no terminal, onde também se escreve para ele. */
@@ -970,12 +986,13 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
     private suspend fun await(g: GitHub, owner: String, repo: String, sha: String) {
         buildStatus = "À espera do GitHub Actions"
         // numa pasta à parte: no lugar do APK feito aqui, a compilação seguinte tomava-o por seu e dizia "sem alterações"
-        val out = File(app.cacheDir, "apk/${project?.name}/github")
+        val p = project ?: return
+        val out = withContext(Dispatchers.IO) { p.output("${Variants.APKS}/github/app-debug.apk") }.parentFile!!
         val r = withContext(Dispatchers.IO) { g.await(owner, repo, sha, out) { s -> viewModelScope.launch { if (phase == BuildPhase.RUNNING) { steps = s; buildStatus = s.firstOrNull { it.status == "in_progress" }?.name ?: buildStatus } } } }
         finish(r); phase = if (r.success) BuildPhase.OK else BuildPhase.FAILED
         buildStatus = if (r.success) "APK pronto" else "A compilação falhou"
         if (!r.success) { panel = Panel.BUILD; tellFailed() }
-        if (r.success) install()
+        if (r.success) { say("APK: ${p.name}/${Variants.APKS}/github/app-debug.apk"); install() }
     }
     /** Instala o APK que o GitHub Actions fez do commit atual, no repositório do projeto. Sem repositório, envia o projeto como em [buildOnline]. */
     fun installFromGitHub() {

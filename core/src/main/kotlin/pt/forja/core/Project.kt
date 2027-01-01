@@ -18,6 +18,11 @@ class Project(val root: File) {
         require(f == root.canonicalFile || f.path.startsWith(root.canonicalPath + File.separator)) { "Caminho fora do projeto: $path" }
         return f
     }
+    /** O lugar de um ficheiro gerado em `app/build`, com a pasta já criada e fora do Git, mesmo que o projeto não tenha `.gitignore`. */
+    fun output(path: String): File = file(path).also { f ->
+        f.parentFile!!.mkdirs()
+        File(root, "app/build/.gitignore").let { if (!it.exists()) it.writeText("*\n") }
+    }
     fun rel(f: File) = f.relativeTo(root).invariantSeparatorsPath
 
     fun all(): List<File> = root.walkTopDown().onEnter { it == root || it.name !in SKIP }.filter { it.isFile }.sortedBy { it.path }.toList()
