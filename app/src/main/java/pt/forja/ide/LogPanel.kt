@@ -79,11 +79,11 @@ fun AppLogPanel(vm: IdeViewModel) {
     val clip = LocalClipboardManager.current
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            FilterChip(selected = !system, onClick = { system = false }, label = { Text("App") })
-            FilterChip(selected = system, onClick = { system = true }, label = { Text("Sistema") })
-            VerticalDivider(Modifier.height(24.dp))
             fun n(i: Int) = if (i > 0) " $i" else ""
             listOf('V' to "Tudo", 'I' to "Info", 'W' to "Avisos" + n(view.warnings), 'E' to "Erros" + n(view.errors)).forEach { (c, l) -> FilterChip(selected = min == c, onClick = { min = c }, label = { Text(l) }) }
+            // à direita: muda a origem, não o nível, e usa-se pouco. Assim as contagens cabem nos ecrãs estreitos
+            VerticalDivider(Modifier.height(24.dp))
+            FilterChip(selected = system, onClick = { system = !system }, label = { Text("Sistema") })
         }
         Row(Modifier.fillMaxWidth().padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             FilterBox(filter, { filter = it }, Modifier.weight(1f))
@@ -152,6 +152,7 @@ private fun Entry(vm: IdeViewModel, e: LogEntry, header: Boolean, open: Boolean,
     val tone = if (bad) cs.error else if (e.level == 'W') cs.secondary else if (e.level == 'I') cs.primary else cs.outline
     val clip = LocalClipboardManager.current
     val target = remember(e) { e.lines.firstNotNullOfOrNull { vm.logTarget(it) } }
+    val place = target?.let { "${it.first.substringAfterLast('/')}:${it.second}" }.orEmpty()
     Column(Modifier.fillMaxWidth().clickable(onClickLabel = if (open) "Fechar a mensagem" else "Abrir a mensagem", onClick = onToggle)
         .background(if (bad) cs.error.copy(alpha = 0.08f) else Color.Transparent)
         .drawBehind { drawRect(tone, size = Size(3.dp.toPx(), size.height)) }.padding(start = 12.dp, end = 10.dp, top = if (header) 6.dp else 0.dp, bottom = 2.dp)) {
@@ -161,6 +162,13 @@ private fun Entry(vm: IdeViewModel, e: LogEntry, header: Boolean, open: Boolean,
             Text(e.tag, Modifier.weight(1f), style = ty.labelMedium, fontWeight = FontWeight.SemiBold, color = tagColor(e.tag), maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (e.count > 1) Text("×${e.count}", Modifier.clip(RoundedCornerShape(8.dp)).background(cs.surfaceContainerHighest).padding(horizontal = 6.dp), style = ty.labelSmall, color = cs.onSurface)
             Text(e.time, style = ty.labelSmall, color = cs.onSurfaceVariant)
+        }
+        // por cima do texto: numa pilha de erros comprida ficariam fora do ecrã
+        if (open) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (target != null) AssistChip(onClick = { vm.openFile(target.first, target.second) }, label = { Text(place) })
+            if (bad && e.isTrace) AssistChip(onClick = { vm.studio.extras.crash = e.text; vm.studio.show(Tool.CRASH) }, label = { Text("Explicar") })
+            AssistChip(onClick = { clip.setText(AnnotatedString(e.export())); vm.message = "Mensagem copiada" }, label = { Text("Copiar") })
+            if (e.tag.isNotEmpty()) { AssistChip(onClick = { onOnly(e.tag) }, label = { Text("Só esta etiqueta") }); AssistChip(onClick = { onMute(e.tag) }, label = { Text("Esconder etiqueta") }) }
         }
         val own = cs.primary; val dim = cs.onSurfaceVariant
         val text = remember(e, open, own, dim) {
@@ -175,11 +183,6 @@ private fun Entry(vm: IdeViewModel, e: LogEntry, header: Boolean, open: Boolean,
         }
         Text(text, fontFamily = FontFamily.Monospace, style = ty.bodySmall, color = if (bad) cs.error else if (e.level == 'V') cs.onSurfaceVariant else cs.onSurface, maxLines = if (open) Int.MAX_VALUE else PEEK, overflow = TextOverflow.Ellipsis)
         if (!open && e.lines.size > PEEK) Text("mais ${e.lines.size - PEEK} linhas", style = ty.labelSmall, color = cs.onSurfaceVariant)
-        if (target != null) Text("${target.first.substringAfterLast('/')}:${target.second}", Modifier.clickable { vm.openFile(target.first, target.second) }.padding(vertical = 8.dp), style = ty.labelLarge, color = cs.primary)
-        if (open) Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            AssistChip(onClick = { clip.setText(AnnotatedString(e.export())); vm.message = "Mensagem copiada" }, label = { Text("Copiar") })
-            if (bad && e.isTrace) AssistChip(onClick = { vm.studio.extras.crash = e.text; vm.studio.show(Tool.CRASH) }, label = { Text("Explicar") })
-            if (e.tag.isNotEmpty()) { AssistChip(onClick = { onOnly(e.tag) }, label = { Text("Só esta etiqueta") }); AssistChip(onClick = { onMute(e.tag) }, label = { Text("Esconder etiqueta") }) }
-        }
+        if (target != null && !open) Text(place, Modifier.clickable { vm.openFile(target.first, target.second) }.padding(vertical = 8.dp), style = ty.labelLarge, color = cs.primary)
     }
 }
