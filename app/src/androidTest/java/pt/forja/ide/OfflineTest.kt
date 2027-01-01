@@ -544,6 +544,15 @@ class OfflineTest {
         ide { a -> a.vm.studio.extras.create("notas.txt", "uma\n") }; Thread.sleep(1500); ide { it.vm.studio.show(Tool.GIT) }; idle("ler o ficheiro novo")
         tap(By.text("Adicionar tudo")); idle("adicionar tudo"); assertEquals(listOf("notas.txt"), ide { a -> a.vm.studio.work.status!!.staged.map { it.path } }); see(By.textContains("Preparado")); shot("12-git-preparado")
         ide { it.vm.studio.work.commitStaged("Notas", false, false) {} }; idle("gravar o preparado"); assertEquals(listOf("Notas", "Início"), ide { a -> a.vm.studio.work.commits.map { it.message } })
+        // alguém envia um commit: aparece no histórico antes de ser recebido
+        val root = ide { it.vm.project!!.root }; val other = File(ctx.cacheDir, "outro").apply { deleteRecursively() }
+        pt.forja.core.Git.clone("file:" + root.path, other, null); File(other, "servidor.txt").writeText("x\n"); pt.forja.core.Git(other, "Bia", "bia@x.y").run { stageAll(); commitStaged("Do servidor") }
+        File(root, ".git/config").appendText("\n[remote \"origin\"]\n\turl = file:${other.path}\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n[branch \"main\"]\n\tremote = origin\n\tmerge = refs/heads/main\n")
+        ide { it.vm.studio.show(Tool.GIT) }; await("ver o servidor", 60_000) { it.studio.work.run { !busy && !seeking && status?.behind == 1 } }
+        assertEquals("Notas", ide { it.vm.studio.work.last!!.message }); tap(By.text("Histórico")); see(By.text("Do servidor")); see(By.text("Por receber")); shot("12-git-por-receber")
+        tap(By.text("Receber 1")); await("receber", 60_000) { it.studio.work.run { !busy && status?.behind == 0 } }
+        assertEquals("" + ide { it.vm.message }, "Do servidor", ide { it.vm.studio.work.last!!.message }); assertTrue(File(root, "servidor.txt").exists())
+        ide { it.vm.studio.work.removeRemote("origin") }; idle("tirar o remoto"); other.deleteRecursively()
         ide { it.vm.studio.work.checkout("teste", true) }; idle("criar ramo")
         tap(By.text("Histórico")); see(By.text("Notas")); shot("12-git-historico"); tap(By.text("Ramos")); see(By.text("Criar ramo")); see(By.text("teste")); shot("12-git-ramos")
         tap(By.text("Remotos")); see(By.text("Ligar repositório")); shot("12-git-remotos"); tap(By.text("Definições")); see(By.text("Quem assina os commits")); shot("12-git-definicoes")

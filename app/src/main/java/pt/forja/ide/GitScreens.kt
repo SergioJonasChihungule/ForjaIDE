@@ -1,5 +1,6 @@
 package pt.forja.ide
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -36,8 +37,8 @@ import pt.forja.core.Git
 import java.text.DateFormat
 import java.util.Date
 
-private enum class GitTab(val label: String, val icon: ImageVector) {
-    CHANGES("Alterações", Icons.Default.Edit), HISTORY("Histórico", Icons.Default.History), BRANCHES("Ramos", Icons.Default.AccountTree), REMOTES("Remotos", Icons.Default.Cloud), SETTINGS("Definições", Icons.Default.Settings)
+private enum class GitTab(val label: String, val title: String, val icon: ImageVector) {
+    CHANGES("Alterações", "Por gravar", Icons.Default.Edit), HISTORY("Histórico", "Histórico de commits", Icons.Default.History), BRANCHES("Ramos", "Ramos e etiquetas", Icons.Default.AccountTree), REMOTES("Remotos", "Servidor", Icons.Default.Cloud), SETTINGS("Definições", "Definições do Git", Icons.Default.Settings)
 }
 
 /** Uma pergunta antes de fazer. Com [field], pede também um texto. */
@@ -65,6 +66,45 @@ private fun Menu(what: String, enabled: Boolean, l: List<Act>) {
     Box {
         IconButton(onClick = { open = true }, enabled = enabled) { Icon(Icons.Default.MoreVert, "Mais: $what") }
         DropdownMenu(open, { open = false }) { l.forEach { a -> DropdownMenuItem(text = { Text(a.label, color = if (a.danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface) }, onClick = { open = false; a.run() }) } }
+    }
+}
+
+/** O cartão em que assenta tudo no Git. */
+@Composable
+private fun Tile(modifier: Modifier = Modifier, line: Color = MaterialTheme.colorScheme.outlineVariant, content: @Composable () -> Unit) =
+    Surface(modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp), shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceContainer, border = BorderStroke(1.dp, line), content = content)
+
+@Composable
+private fun Chip(s: String, back: Color = MaterialTheme.colorScheme.secondaryContainer, front: Color = MaterialTheme.colorScheme.onSecondaryContainer, mono: Boolean = false) =
+    Text(s, Modifier.clip(RoundedCornerShape(6.dp)).background(back).padding(horizontal = 8.dp, vertical = 3.dp), style = MaterialTheme.typography.labelMedium, color = front, fontFamily = if (mono) FontFamily.Monospace else null, maxLines = 1, overflow = TextOverflow.Ellipsis)
+
+/** Em que ramo se está e se bate certo com o servidor. No histórico traz também os botões para o pôr em dia. */
+@Composable
+private fun Summary(vm: IdeViewModel, s: Git.Status, tab: GitTab) {
+    val w = vm.studio.work; val full = tab == GitTab.HISTORY; val on = !w.busy && s.remote != null && s.doing == null
+    Tile {
+        Column(Modifier.padding(start = 14.dp, end = 4.dp, top = 8.dp, bottom = 8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(tab.title, style = MaterialTheme.typography.titleMedium)
+                    Small(s.branch + " · " + if (s.remote == null) "só neste telemóvel" else if (!s.tracked) "ramo ainda por enviar" else if (s.ahead + s.behind == 0) "igual ao servidor" else listOfNotNull("${s.ahead} por enviar".takeIf { s.ahead > 0 }, "${s.behind} por receber".takeIf { s.behind > 0 }).joinToString(" · "))
+                }
+                if (!full) IconButton(onClick = { w.reload() }, enabled = !w.busy && !w.seeking) { if (w.seeking) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) else Icon(Icons.Default.Refresh, "Atualizar") }
+            }
+            if (full) {
+                val x = w.trouble
+                if (s.remote != null && x != null) Small("Servidor por confirmar: $x", MaterialTheme.colorScheme.error)
+                else if (s.remote != null && w.seen > 0) Small("Servidor visto às " + DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(w.seen)))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = { w.reload() }, enabled = !w.busy && !w.seeking, contentPadding = PaddingValues(end = 8.dp)) {
+                        if (w.seeking) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Icon(Icons.Default.Refresh, null, Modifier.size(18.dp))
+                        Text(if (w.seeking) "A ver o servidor" else "Atualizar", Modifier.padding(start = 8.dp))
+                    }
+                    if (s.behind > 0) Button(onClick = { w.pull(vm.store.gitRebase) }, enabled = on) { Text("Receber ${s.behind}") }
+                    if (s.ahead > 0 && s.remote != null) FilledTonalButton(onClick = { w.push(false) }, enabled = on) { Text("Enviar ${s.ahead}") }
+                }
+            }
+        }
     }
 }
 
@@ -99,13 +139,8 @@ internal fun GitPage(vm: IdeViewModel, close: () -> Unit = {}) {
             }
         }
         Column(Modifier.weight(1f).fillMaxHeight()) {
-            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(s.branch, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Small(if (s.remote == null) "Só neste telemóvel" else if (!s.tracked) "Ramo ainda por enviar" else if (s.ahead + s.behind == 0) "Igual ao servidor" else listOfNotNull("${s.ahead} por enviar".takeIf { s.ahead > 0 }, "${s.behind} por receber".takeIf { s.behind > 0 }).joinToString(" · "))
-                }
-                IconButton(onClick = { w.refresh() }, enabled = !w.busy) { Icon(Icons.Default.Refresh, "Atualizar") }
-            }
+            // no histórico rola com a lista, para sobrar ecrã
+            if (tab != GitTab.HISTORY) Summary(vm, s, tab)
             s.doing?.let { Halted(w, it, s) { a -> ask = a } }
             Progress(w)
             when (tab) {
@@ -150,7 +185,7 @@ private fun ColumnScope.ChangesTab(vm: IdeViewModel, s: Git.Status, close: () ->
     val w = vm.studio.work
     val message = w.draft
     var amend by remember { mutableStateOf(false) }
-    val last = w.commits.firstOrNull()
+    val last = w.last
     LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
         if (s.changes.isEmpty()) item { Box(Modifier.padding(16.dp)) { Small("Nada mudou desde o último commit.") } }
         else item {
@@ -166,10 +201,10 @@ private fun ColumnScope.ChangesTab(vm: IdeViewModel, s: Git.Status, close: () ->
         if (w.stashes.isNotEmpty()) {
             item { Section("Guardado de lado", w.stashes.size, null, false) {} }
             items(w.stashes, key = { "g${it.index}" }) { x ->
-                Line(x.message, day(x.time), end = { Menu(x.message, !w.busy, listOf(
+                Tile { Line(x.message, day(x.time), end = { Menu(x.message, !w.busy, listOf(
                     Act("Repor") { w.unstash(x.index, true) }, Act("Repor e manter guardado") { w.unstash(x.index, false) },
                     Act("Apagar", true) { ask(Ask("Apagar o que guardaste?", "“${x.message}” deixa de se poder repor.", "Apagar", true) { w.dropStash(x.index) }) }
-                )) }) { w.show(x) }
+                )) }) { w.show(x) } }
             }
         }
     }
@@ -191,7 +226,7 @@ private fun LazyListScope.changes(title: String, l: List<Git.Change>, staged: Bo
     item(key = title) { Section(title, l.size, if (staged) "Tirar tudo" else null, !w.busy) { w.unstage(l.map { it.path }) } }
     items(l, key = { title + it.path }) { c ->
         val conflict = c.state == Git.State.CONFLICT
-        Row(Modifier.fillMaxWidth().padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Tile(line = if (conflict) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.outlineVariant) { Row(Modifier.fillMaxWidth().padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Letter(c.state)
             Box(Modifier.weight(1f)) { Line(name(c.path), if (conflict) "em conflito" else c.path.substringBeforeLast('/', ""), if (conflict) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface, end = { Row {
                 IconButton(onClick = { if (staged) w.unstage(listOf(c.path)) else w.stage(listOf(c.path)) }, enabled = !w.busy) { Icon(if (staged) Icons.Default.Remove else Icons.Default.Add, (if (staged) "Tirar " else "Adicionar ") + name(c.path)) }
@@ -203,6 +238,29 @@ private fun LazyListScope.changes(title: String, l: List<Git.Change>, staged: Bo
                     if (!conflict) add(Act("Desfazer", true) { ask(Ask("Desfazer ${name(c.path)}?", if (c.state == Git.State.NEW) "O ficheiro é novo e vai ser apagado." else "Volta à versão do último commit. O que mudaste desde então perde-se.", "Desfazer", true) { w.discard(c.path) }) })
                 })
             } }) { w.compare(c.path, staged) } }
+        } }
+    }
+}
+
+/** Um commit: a mensagem em cima, o identificador e a data a seguir e, por fim, o autor e os ramos que lá estão. */
+@Composable
+private fun CommitCard(c: Git.Commit, open: () -> Unit, menu: @Composable () -> Unit) {
+    val m = MaterialTheme.colorScheme
+    Tile(line = when (c.side) { Git.Side.IN -> m.primary; Git.Side.OUT -> AMBER; Git.Side.BOTH -> m.outlineVariant }) {
+        Column(Modifier.fillMaxWidth().clickable(onClick = open).padding(start = 14.dp, top = 4.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row {
+                Text(c.message.lines().first(), Modifier.weight(1f).padding(top = 10.dp), style = MaterialTheme.typography.titleSmall, color = m.onSurface, maxLines = 6, overflow = TextOverflow.Ellipsis)
+                menu()
+            }
+            FlowRow(Modifier.fillMaxWidth().padding(end = 14.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Chip(c.id.take(7), m.surfaceContainerHighest, m.secondary, mono = true)
+                Text(day(c.time), Modifier.padding(vertical = 3.dp), style = MaterialTheme.typography.labelMedium, color = m.onSurfaceVariant)
+            }
+            Small(c.author)
+            if (c.side != Git.Side.BOTH || c.refs.isNotEmpty()) FlowRow(Modifier.padding(end = 14.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (c.side == Git.Side.IN) Chip("Por receber", m.primaryContainer, m.onPrimaryContainer) else if (c.side == Git.Side.OUT) Chip("Por enviar", AMBER.copy(alpha = 0.2f), m.onSurface)
+                c.refs.forEach { Chip(it) }
+            }
         }
     }
 }
@@ -212,34 +270,33 @@ private fun ColumnScope.HistoryTab(vm: IdeViewModel, s: Git.Status, ask: (Ask) -
     val w = vm.studio.work; val clip = LocalClipboardManager.current
     var reset by remember { mutableStateOf<Git.Commit?>(null) }
     val open = vm.current?.path
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        FilterChip(selected = w.onlyPath == null && w.onlyBranch == null, onClick = { w.look() }, label = { Text("Tudo") })
-        val p = w.onlyPath ?: open
-        if (p != null) FilterChip(selected = w.onlyPath != null, onClick = { w.look(path = p) }, label = { Text(name(p)) })
-        w.onlyBranch?.let { FilterChip(selected = true, onClick = { w.look() }, label = { Text("Ramo $it") }) }
-        if (p != null) AssistChip(onClick = { w.blame(p) }, enabled = !w.busy, label = { Text("Quem mudou cada linha") })
-    }
     val l = w.shown
-    LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
+    LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(bottom = 12.dp)) {
+        item(key = "cabeça") { Summary(vm, s, GitTab.HISTORY) }
+        item(key = "filtros") {
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = w.onlyPath == null && w.onlyBranch == null, onClick = { w.look() }, label = { Text("Tudo") })
+                val p = w.onlyPath ?: open
+                if (p != null) FilterChip(selected = w.onlyPath != null, onClick = { w.look(path = p) }, label = { Text(name(p)) })
+                w.onlyBranch?.let { FilterChip(selected = true, onClick = { w.look() }, label = { Text("Ramo $it") }) }
+                if (p != null) AssistChip(onClick = { w.blame(p) }, enabled = !w.busy, label = { Text("Quem mudou cada linha") })
+            }
+        }
         if (l.isEmpty() && !w.busy) item { Box(Modifier.padding(16.dp)) { Small("Ainda não há commits.") } }
         items(l, key = { it.id }) { c ->
-            val first = c.id == w.commits.firstOrNull()?.id
-            Column {
-                Line(c.message.lines().first(), "${c.id.take(7)} · ${c.author} · ${day(c.time)}", end = { Menu(c.id.take(7), !w.busy, buildList {
-                    if (w.onlyBranch != null) add(Act("Copiar para ${s.branch}") { w.pick(c.id) })
-                    add(Act("Criar ramo aqui") { ask(Ask("Ramo novo", "Começa em ${c.id.take(7)}.", "Criar", field = "Nome") { w.branchAt(it, c.id) }) })
-                    add(Act("Criar etiqueta") { ask(Ask("Etiqueta nova", "Marca este commit, por exemplo como uma versão.", "Criar", field = "Nome") { w.tag(it, c.id) }) })
-                    add(Act("Copiar identificador") { clip.setText(AnnotatedString(c.id)); vm.message = "Identificador copiado" })
-                    if (w.onlyBranch == null) {
-                        if (c.parents < 2) add(Act("Anular com um commit novo") { w.revert(c.id) })
-                        if (first && c.parents > 0) add(Act("Desfazer o commit e manter as mudanças") { w.undo() })
-                        if (!first) add(Act("Voltar a este commit", true) { reset = c })
-                    }
-                }) }) { w.show(c) }
-                if (c.refs.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()).padding(start = 16.dp, bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    c.refs.forEach { Text(it, Modifier.clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.secondaryContainer).padding(horizontal = 6.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSecondaryContainer) }
+            val first = c.id == w.last?.id; val into = c.side == Git.Side.IN
+            CommitCard(c, { w.show(c) }) { Menu(c.id.take(7), !w.busy, buildList {
+                if (w.onlyBranch != null) add(Act("Copiar para ${s.branch}") { w.pick(c.id) })
+                add(Act("Criar ramo aqui") { ask(Ask("Ramo novo", "Começa em ${c.id.take(7)}.", "Criar", field = "Nome") { w.branchAt(it, c.id) }) })
+                add(Act("Criar etiqueta") { ask(Ask("Etiqueta nova", "Marca este commit, por exemplo como uma versão.", "Criar", field = "Nome") { w.tag(it, c.id) }) })
+                add(Act("Copiar identificador") { clip.setText(AnnotatedString(c.id)); vm.message = "Identificador copiado" })
+                // um commit por receber ainda não está nos ficheiros: não há o que anular
+                if (w.onlyBranch == null && !into) {
+                    if (c.parents < 2) add(Act("Anular com um commit novo") { w.revert(c.id) })
+                    if (first && c.parents > 0) add(Act("Desfazer o commit e manter as mudanças") { w.undo() })
+                    if (!first) add(Act("Voltar a este commit", true) { reset = c })
                 }
-            }
+            }) }
         }
         if (w.more) item { TextButton(onClick = { w.older() }, enabled = !w.busy, modifier = Modifier.fillMaxWidth()) { Text("Mostrar mais antigos") } }
     }
@@ -257,12 +314,12 @@ private fun ColumnScope.HistoryTab(vm: IdeViewModel, s: Git.Status, ask: (Ask) -
 private fun ColumnScope.BranchesTab(vm: IdeViewModel, s: Git.Status, history: () -> Unit, ask: (Ask) -> Unit) {
     val w = vm.studio.work
     LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
-        item { Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) { Button(onClick = { ask(Ask("Ramo novo", "Começa no estado atual de ${s.branch}.", "Criar", field = "Nome") { w.checkout(it, true) }) }, enabled = !w.busy && w.commits.isNotEmpty() && s.doing == null) { Text("Criar ramo") } } }
+        item { Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) { Button(onClick = { ask(Ask("Ramo novo", "Começa no estado atual de ${s.branch}.", "Criar", field = "Nome") { w.checkout(it, true) }) }, enabled = !w.busy && w.last != null && s.doing == null) { Text("Criar ramo") } } }
         for ((title, l) in listOf("Neste telemóvel" to w.branches.filter { !it.remote }, "No servidor" to w.branches.filter { it.remote })) if (l.isNotEmpty()) {
             item(key = title) { Section(title, l.size, null, false) {} }
             items(l, key = { "$title/${it.name}" }) { b ->
                 val move = listOfNotNull("${b.ahead} por enviar".takeIf { b.ahead > 0 }, "${b.behind} por receber".takeIf { b.behind > 0 })
-                Line(b.name, (listOfNotNull("Atual".takeIf { b.current }) + move + b.message).joinToString(" · "), if (b.current) GREEN else MaterialTheme.colorScheme.onSurface, end = { Menu(b.name, !w.busy, buildList {
+                Tile(line = if (b.current) GREEN else MaterialTheme.colorScheme.outlineVariant) { Line(b.name, (listOfNotNull("Atual".takeIf { b.current }) + move + b.message).joinToString(" · "), if (b.current) GREEN else MaterialTheme.colorScheme.onSurface, end = { Menu(b.name, !w.busy, buildList {
                     add(Act("Ver histórico") { w.look(branch = b.name); history() })
                     if (!b.current) {
                         add(Act("Mudar para este") { w.checkout(if (b.remote) b.name.substringAfter('/') else b.name, false) })
@@ -272,15 +329,15 @@ private fun ColumnScope.BranchesTab(vm: IdeViewModel, s: Git.Status, history: ()
                     if (!b.remote) add(Act("Mudar o nome") { ask(Ask("Mudar o nome", "", "Mudar", field = "Nome", initial = b.name) { if (it != b.name) w.renameBranch(b.name, it) }) })
                     if (b.remote) add(Act("Apagar do servidor", true) { ask(Ask("Apagar ${b.name} do servidor?", "Deixa de existir para todos os que usam este repositório.", "Apagar", true) { w.deleteRemoteBranch(b.name) }) })
                     else if (!b.current) add(Act("Apagar", true) { ask(Ask("Apagar ${b.name}?", if (b.merged) "Os commits deste ramo já estão em ${s.branch}: nada se perde." else "Este ramo tem commits que não estão em ${s.branch} e que se podem perder.", "Apagar", true) { w.deleteBranch(b.name, !b.merged) }) })
-                }) }) { w.look(branch = b.name); history() }
+                }) }) { w.look(branch = b.name); history() } }
             }
         }
         if (w.tags.isNotEmpty()) {
             item { Section("Etiquetas", w.tags.size, if (s.remote != null) "Enviar todas" else null, !w.busy) { w.pushTags() } }
-            items(w.tags, key = { "t/" + it.name }) { t -> Line(t.name, t.commit.take(7), end = { Menu(t.name, !w.busy, listOf(
+            items(w.tags, key = { "t/" + it.name }) { t -> Tile { Line(t.name, t.commit.take(7), end = { Menu(t.name, !w.busy, listOf(
                 Act("Criar ramo aqui") { ask(Ask("Ramo novo", "Começa em ${t.name}.", "Criar", field = "Nome") { w.branchAt(it, t.commit) }) },
                 Act("Apagar", true) { ask(Ask("Apagar ${t.name}?", "Só é apagada neste telemóvel. Os commits ficam.", "Apagar", true) { w.deleteTag(t.name) }) }
-            )) }) { w.show(t) } }
+            )) }) { w.show(t) } } }
         }
     }
 }
@@ -304,10 +361,10 @@ private fun ColumnScope.RemotesTab(vm: IdeViewModel, s: Git.Status, ask: (Ask) -
             }
         }
         item { Section("Repositórios", w.remotes.size, null, false) {} }
-        items(w.remotes, key = { it.name }) { r -> Line(r.name, r.url.removePrefix("https://"), end = { Menu(r.name, !w.busy, listOf(
+        items(w.remotes, key = { it.name }) { r -> Tile { Line(r.name, r.url.removePrefix("https://"), end = { Menu(r.name, !w.busy, listOf(
             Act("Mudar o endereço") { ask(Ask(r.name, "", "Guardar", field = "Endereço https", initial = r.url) { w.remote(it, r.name) }) },
             Act("Remover", true) { ask(Ask("Remover ${r.name}?", "O projeto deixa de estar ligado a este repositório. No servidor nada é apagado.", "Remover", true) { w.removeRemote(r.name) }) }
-        )) }) { ask(Ask(r.name, "", "Guardar", field = "Endereço https", initial = r.url) { w.remote(it, r.name) }) } }
+        )) }) { ask(Ask(r.name, "", "Guardar", field = "Endereço https", initial = r.url) { w.remote(it, r.name) }) } } }
         item {
             Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = {

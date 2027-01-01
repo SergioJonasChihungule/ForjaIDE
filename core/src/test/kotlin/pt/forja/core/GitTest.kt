@@ -123,6 +123,24 @@ class GitTest {
         d.deleteRecursively()
     }
 
+    /** O histórico mostra o que está no servidor e ainda não chegou, sem o confundir com o que já cá está. */
+    @Test fun historicoComOServidor() {
+        val d = tmp(); val u = File(d, "r.git").also { org.eclipse.jgit.api.Git.init().setBare(true).setInitialBranch("main").setDirectory(it).call().close() }.toURI().toString()
+        fun Git.see(path: String? = null) = log(path = path, server = true).map { it.message to it.side }.toSet()
+        val (a, ga) = repo(d); assertEquals(setOf("um" to Git.Side.BOTH), ga.see())
+        org.eclipse.jgit.api.Git.open(a).use { g -> g.repository.config.apply { setString("remote", "origin", "url", u); setString("remote", "origin", "fetch", "+refs/heads/*:refs/remotes/origin/*"); save() } }
+        ga.push(null); val b = File(d, "b"); Git.clone(u, b, null); val gb = Git(b, "Bia", "bia@x.y")
+        gb.save(b, "b.txt", "b\n"); gb.save(b, "f.txt", "2\n"); gb.push(null)
+        // antes de perguntar ao servidor não se pode saber
+        assertEquals(1, ga.see().size); assertEquals(1, ga.news(null)); assertEquals(0, ga.news(null))
+        assertEquals(setOf("2" to Git.Side.IN, "b" to Git.Side.IN, "um" to Git.Side.BOTH), ga.see()); assertEquals("2", ga.log(server = true)[0].message); assertEquals(listOf("origin/main"), ga.log(server = true)[0].refs)
+        assertEquals(listOf("um"), ga.log().map { it.message }); assertEquals(setOf("2" to Git.Side.IN, "um" to Git.Side.BOTH), ga.see("f.txt"))
+        ga.save(a, "a.txt", "a\n"); assertEquals(setOf("a" to Git.Side.OUT, "2" to Git.Side.IN, "b" to Git.Side.IN, "um" to Git.Side.BOTH), ga.see())
+        ga.pull(null, rebase = true); assertEquals(setOf("a" to Git.Side.OUT, "2" to Git.Side.BOTH, "b" to Git.Side.BOTH, "um" to Git.Side.BOTH), ga.see())
+        ga.push(null); assertTrue(ga.see().all { it.second == Git.Side.BOTH })
+        d.deleteRecursively()
+    }
+
     @Test fun remotos() {
         val d = tmp(); fun bare(n: String) = File(d, n).also { org.eclipse.jgit.api.Git.init().setBare(true).setInitialBranch("main").setDirectory(it).call().close() }.toURI().toString()
         val u = bare("r.git"); val (a, ga) = repo(d); ga.setRemote("https://github.com/x/y"); ga.setRemote("https://github.com/x/z", "copia"); assertEquals(listOf("copia", "origin"), ga.remotes().map { it.name })

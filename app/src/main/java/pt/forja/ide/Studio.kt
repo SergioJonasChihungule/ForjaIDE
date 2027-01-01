@@ -78,7 +78,7 @@ class Studio(private val vm: IdeViewModel, private val app: Application, private
     fun show(t: Tool) {
         from = if (tool == Tool.HOME && t != Tool.HOME) Tool.HOME else null
         tool = t
-        when (t) { Tool.INSPECT -> inspect(); Tool.TODO -> go { todos = withContext(Dispatchers.Default) { Inspections.todos(vm.allTexts) } }; Tool.APK -> lastApk()?.let { analyze(it, "Última compilação") }; Tool.SIGN -> extras.loadTarget(); Tool.GIT -> work.refresh(); Tool.LIBRARIES -> work.check(); else -> {} }
+        when (t) { Tool.INSPECT -> inspect(); Tool.TODO -> go { todos = withContext(Dispatchers.Default) { Inspections.todos(vm.allTexts) } }; Tool.APK -> lastApk()?.let { analyze(it, "Última compilação") }; Tool.SIGN -> extras.loadTarget(); Tool.GIT -> work.peek(); Tool.LIBRARIES -> work.check(); else -> {} }
     }
     fun back() { tool = from; from = null }
     fun hide() { tool = null; from = null }

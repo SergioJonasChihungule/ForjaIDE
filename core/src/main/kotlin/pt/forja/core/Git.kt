@@ -41,7 +41,9 @@ class Git(private val root: File, private val name: String = "", private val ema
         val staged: List<Change> = emptyList(), val unstaged: List<Change> = emptyList(), val doing: Doing? = null, val tracked: Boolean = false)
     /** Operação que parou a meio por causa de conflitos. */
     enum class Doing(val label: String) { MERGE("Junção"), REBASE("Reaplicação de commits"), PICK("Cópia de commit"), REVERT("Anulação de commit") }
-    class Commit(val id: String, val message: String, val author: String, val time: Long, val parents: Int, val refs: List<String> = emptyList())
+    class Commit(val id: String, val message: String, val author: String, val time: Long, val parents: Int, val refs: List<String> = emptyList(), val side: Side = Side.BOTH)
+    /** Onde está um commit: nos dois lados, só no servidor ([IN], por receber) ou só aqui ([OUT], por enviar). */
+    enum class Side { BOTH, IN, OUT }
     class Branch(val name: String, val remote: Boolean, val current: Boolean, val message: String, val time: Long, val ahead: Int, val behind: Int, val merged: Boolean)
     class Remote(val name: String, val url: String)
     class Stash(val index: Int, val message: String, val time: Long)
@@ -157,14 +159,20 @@ class Git(private val root: File, private val name: String = "", private val ema
         g.commit().setMessage(message.trim()).setAuthor(who).setCommitter(who).setSign(false).call().name
     }
 
-    /** Os commits do ramo atual, ou de [from]. Com [path], só os que mexeram nesse ficheiro. */
-    fun log(max: Int = 100, path: String? = null, from: String? = null): List<Commit> = open { g ->
-        if (g.repository.resolve(Constants.HEAD) == null) return@open emptyList()
+    /** Os commits do ramo atual, ou de [from]. Com [path], só os que mexeram nesse ficheiro.
+     *  Com [server], entram também os que já se sabe que estão no servidor e ainda não foram recebidos: o primeiro pode não ser o commit atual. */
+    fun log(max: Int = 100, path: String? = null, from: String? = null, server: Boolean = false): List<Commit> = open { g ->
+        val head = g.repository.resolve(Constants.HEAD) ?: return@open emptyList()
+        val theirs = if (server && from == null) tracked(g) else null
+        fun only(a: ObjectId, b: ObjectId) = g.log().add(a).not(b).call().mapTo(HashSet()) { it.name }
+        val into = theirs?.let { only(it, head) }.orEmpty(); val out = theirs?.let { only(head, it) }.orEmpty()
         val refs = HashMap<String, MutableList<String>>()
         g.branchList().setListMode(ListBranchCommand.ListMode.ALL).call().filter { !it.name.endsWith("/HEAD") && it.objectId != null }.forEach { refs.getOrPut(it.objectId.name) { ArrayList() }.add(it.name.removePrefix("refs/heads/").removePrefix("refs/remotes/")) }
         tags(g).forEach { refs.getOrPut(it.commit) { ArrayList() }.add(it.name) }
-        g.log().setMaxCount(max).apply { if (path != null) addPath(path); if (from != null) add(ref(g, from).objectId) }.call().map { Commit(it.name, it.fullMessage.trim(), it.authorIdent.name, it.commitTime * 1000L, it.parentCount, refs[it.name].orEmpty()) }
+        g.log().setMaxCount(max).apply { if (path != null) addPath(path); if (from != null) add(ref(g, from).objectId) else { theirs?.let { add(it) }; add(head) } }.call().map { Commit(it.name, it.fullMessage.trim(), it.authorIdent.name, it.commitTime * 1000L, it.parentCount, refs[it.name].orEmpty(), if (it.name in into) Side.IN else if (it.name in out) Side.OUT else Side.BOTH) }
     }
+    /** O commit onde está, no servidor, o ramo que o atual segue. É o que se viu da última vez: ver [news]. */
+    private fun tracked(g: JGit): ObjectId? = g.repository.branch?.let { org.eclipse.jgit.lib.BranchConfig(g.repository.config, it).trackingBranch }?.let { g.repository.findRef(it)?.objectId }
     /** Quem mudou cada linha, e quando. Uma linha sem commit ainda não foi gravada. */
     fun blame(path: String): List<Blame> = open { g ->
         val b = requireNotNull(if (g.repository.resolve(Constants.HEAD) == null) null else g.blame().setFilePath(path).setFollowFileRenames(true).call()) { "Este ficheiro ainda não está no Git" }
@@ -368,10 +376,14 @@ class Git(private val root: File, private val name: String = "", private val ema
         g.repository.config.apply { getSubsections("branch").filter { getString("branch", it, "remote") == name }.forEach { unset("branch", it, "remote"); unset("branch", it, "merge") }; save() }
     } }
     /** Vê o que há de novo em todos os remotos, sem mexer nos ficheiros. */
-    fun fetch(token: String?, progress: (String) -> Unit = {}): String = open { g ->
+    fun fetch(token: String?, progress: (String) -> Unit = {}): String {
+        val n = news(token, progress)
+        return if (n == 0) "Nada de novo" else if (n == 1) "1 ramo ou etiqueta atualizado" else "$n ramos ou etiquetas atualizados"
+    }
+    /** O mesmo, mas diz só quantos ramos e etiquetas mudaram. */
+    fun news(token: String?, progress: (String) -> Unit = {}, seconds: Int = 60): Int = open { g ->
         val l = g.repository.remoteNames; require(l.isNotEmpty()) { "Este projeto ainda não tem repositório remoto" }
-        val n = l.sumOf { r -> remote { g.fetch().setRemote(r).setRemoveDeletedRefs(true).setCredentialsProvider(credentials(url(g, r), token)).setProgressMonitor(Monitor(progress)).setTimeout(60).call() }.trackingRefUpdates.size }
-        if (n == 0) "Nada de novo" else if (n == 1) "1 ramo ou etiqueta atualizado" else "$n ramos ou etiquetas atualizados"
+        l.sumOf { r -> remote { g.fetch().setRemote(r).setRemoveDeletedRefs(true).setCredentialsProvider(credentials(url(g, r), token)).setProgressMonitor(Monitor(progress)).setTimeout(seconds).call() }.trackingRefUpdates.size }
     }
     /** Apaga um ramo no servidor. [name] vem com o remoto: `origin/ramo`. */
     fun deleteRemoteBranch(name: String, token: String?) { open { g ->
