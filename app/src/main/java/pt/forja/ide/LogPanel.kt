@@ -93,8 +93,8 @@ fun AppLogPanel(vm: IdeViewModel) {
         val out = listOfNotNull(if (view.noise > 0) "${view.noise} do Android" else null, if (view.muted > 0) "${view.muted} de etiquetas tuas" else null)
         if (out.isNotEmpty() || noise || muted.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(if (out.isEmpty()) "Nada escondido" else "Escondidas: " + out.joinToString(" e "), Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            val all = view.noise == 0 && muted.isEmpty() && noise
-            TextButton(onClick = { if (all) noise = false else { noise = true; muted = "" } }) { Text(if (all) "Esconder ruído" else "Mostrar") }
+            if (out.isEmpty() && muted.isEmpty()) TextButton(onClick = { noise = false }) { Text("Esconder ruído") }
+            else TextButton(onClick = { noise = true; muted = "" }) { Text("Mostrar") }
         }
         HorizontalDivider()
         if (source.isEmpty()) Text(if (system) "Sem registos." else "Abre a app a partir da Forja para veres aqui os registos dela.", Modifier.padding(12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
