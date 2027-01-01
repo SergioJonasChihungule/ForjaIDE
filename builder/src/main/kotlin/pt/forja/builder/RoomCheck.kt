@@ -3,10 +3,9 @@ package pt.forja.builder
 import org.jetbrains.org.objectweb.asm.ClassReader
 import org.jetbrains.org.objectweb.asm.ClassWriter
 import org.jetbrains.org.objectweb.asm.Opcodes
-import org.jetbrains.org.objectweb.asm.Type
 import org.jetbrains.org.objectweb.asm.tree.ClassNode
 import org.jetbrains.org.objectweb.asm.tree.InsnNode
-import org.jetbrains.org.objectweb.asm.tree.MethodInsnNode
+import org.jetbrains.org.objectweb.asm.tree.FieldInsnNode
 import java.io.File
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
@@ -52,15 +51,11 @@ object RoomCheck {
     private fun change(b: ByteArray): ByteArray? {
         val c = ClassNode(); ClassReader(b).accept(c, 0); var done = false
         for (m in c.methods) {
-            // além do carregador, o início da classe regista o controlador no DriverManager; cada chamada dá lugar ao valor vazio do seu tipo
-            if (m.name == "<clinit>") for (i in m.instructions.toArray()) if (i is MethodInsnNode && i.opcode == Opcodes.INVOKESTATIC && (i.owner.startsWith("org/sqlite/") || i.owner == "java/sql/DriverManager" || i.owner == "kotlin/jvm/internal/Intrinsics")) {
-                Type.getArgumentTypes(i.desc).reversed().forEach { m.instructions.insertBefore(i, InsnNode(if (it.size == 2) Opcodes.POP2 else Opcodes.POP)) }
-                when (Type.getReturnType(i.desc).sort) {
-                    Type.VOID -> m.instructions.remove(i)
-                    Type.OBJECT, Type.ARRAY -> m.instructions.set(i, InsnNode(Opcodes.ACONST_NULL))
-                    else -> m.instructions.set(i, InsnNode(Opcodes.ICONST_0))
-                }
-                done = true
+            // no início da classe só interessa criar o Companion: o resto carrega o SQLite e prepara o que só a verificação usa
+            val made = if (m.name != "<clinit>") null else m.instructions.toArray().firstOrNull { it is FieldInsnNode && it.opcode == Opcodes.PUTSTATIC && it.name == "Companion" }
+            if (made != null) {
+                m.instructions.toArray().dropWhile { it !== made }.drop(1).forEach { m.instructions.remove(it) }
+                m.instructions.add(InsnNode(Opcodes.RETURN)); m.tryCatchBlocks.clear(); m.localVariables?.clear(); done = true
             }
             if (m.name == "create" && m.desc.endsWith("L$VERIFIER;") && m.access and Opcodes.ACC_STATIC == 0) {
                 m.instructions.clear(); m.tryCatchBlocks.clear(); m.localVariables?.clear(); m.instructions.add(InsnNode(Opcodes.ACONST_NULL)); m.instructions.add(InsnNode(Opcodes.ARETURN)); done = true
