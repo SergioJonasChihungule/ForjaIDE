@@ -448,7 +448,8 @@ class OfflineTest {
         ide { a -> a.vm.apply(a.vm.current!!) { Edit("package com.exemplo.minhaapp\n\nimport androidx.compose.material3.Text\nimport androidx.compose.runtime.Composable\n\n@Composable\nfun Saudar() {\n    Text(\"Bom dia\")\n}\n\n", 0) } }; Thread.sleep(1500)
         val end = ide { a -> a.vm.current!!.value.text.length }
         ide { a -> a.vm.goTo(a.vm.current!!.path, end) }
-        tap(By.clazz("android.widget.EditText")); ide { a -> val f = a.vm.current!!; f.value = f.value.copy(selection = androidx.compose.ui.text.TextRange(f.value.text.length)) }; Thread.sleep(500)
+        for (i in 1..10) { tap(By.clazz("android.widget.EditText")); Thread.sleep(700); if (ide { it.vm.current!!.focused }) break } // sem foco, o que se escreve perde-se
+        ide { a -> val f = a.vm.current!!; f.value = f.value.copy(selection = androidx.compose.ui.text.TextRange(f.value.text.length)) }; Thread.sleep(500)
         val t0 = System.currentTimeMillis()
         type("fun teste(nome: String) {\nval n: Int = nome\n")
         await("não assinalou o tipo errado") { v -> v.current!!.problems.any { "Tipo incompatível" in it.message && it.fixes.isNotEmpty() } }
