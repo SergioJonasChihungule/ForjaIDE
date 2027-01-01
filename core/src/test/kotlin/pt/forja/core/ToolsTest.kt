@@ -17,6 +17,10 @@ class ToolsTest {
         assertEquals("    x\n    |", type("    x|", "\n")); assertEquals("a\"|", type("a|", "\"")); assertEquals("a(b|", type("a(|", "b"))
         assertEquals(Edit("f", 1), Editing.onType(Edit("f()", 2), Edit("f)", 1)))
     }
+    @Test fun cursorVisivel() {
+        assertEquals(0, Editing.reveal(0, 500, 100, 120, 20)); assertEquals(540, Editing.reveal(0, 500, 1000, 1020, 20)); assertEquals(180, Editing.reveal(600, 500, 200, 220, 20))
+        assertEquals(0, Editing.reveal(50, 500, 5, 25, 20)); assertEquals(1000, Editing.reveal(0, 20, 1000, 1020, 20))
+    }
     @Test fun linhas() {
         assertEquals("// a\n// b", Editing.toggleComment(Edit("a\nb", 0, 3)).text); assertEquals("a\nb", Editing.toggleComment(Edit("// a\n// b", 0, 9)).text)
         assertEquals("b\na", Editing.moveLine(Edit("a\nb", 2), true).text); assertEquals("b\na", Editing.moveLine(Edit("a\nb", 0), false).text)

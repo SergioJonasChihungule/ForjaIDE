@@ -1,8 +1,10 @@
 package pt.forja.ide
 
-import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
@@ -18,6 +20,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.SolidColor
@@ -32,6 +35,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -44,6 +48,8 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import pt.forja.core.Editing
@@ -66,14 +72,16 @@ fun Editor(vm: IdeViewModel, f: OpenFile, modifier: Modifier = Modifier) {
 
 @Composable
 private fun CodeArea(vm: IdeViewModel, f: OpenFile, modifier: Modifier) {
-    val vs = remember(f) { ScrollState(0) }
-    val hs = remember(f) { ScrollState(0) }
+    val vs = f.vertical
+    val hs = f.horizontal
     val density = LocalDensity.current
     val colors = LocalCode.current
     val cs = MaterialTheme.colorScheme
     val lineSp = (vm.fontSize * 1.5f).sp
     val linePx = with(density) { lineSp.toPx() }
-    var height by remember { mutableIntStateOf(0) }
+    val height = f.window.height
+    var layout by remember(f) { mutableStateOf<TextLayoutResult?>(null) }
+    f.lineHeight = linePx
     val text = f.value.text
     val style = TextStyle(fontFamily = FontFamily.Monospace, fontSize = vm.fontSize.sp, lineHeight = lineSp, color = cs.onSurface)
     val lines = remember(text) { text.count { it == '\n' } + 1 }
@@ -95,7 +103,11 @@ private fun CodeArea(vm: IdeViewModel, f: OpenFile, modifier: Modifier) {
         if (f.jump > 0 && height > 0) { vs.animateScrollTo(((f.jump - 1) * linePx - height / 3f).toInt().coerceAtLeast(0)); f.jump = 0 }
     }
 
-    Row(modifier.background(cs.surface).onSizeChanged { height = it.height }.verticalScroll(vs)) {
+    FollowCursor(f, { layout }, density)
+
+    // o Compose tentaria mostrar o campo de texto inteiro e mexia o ecrã sozinho; quem segue o cursor é FollowCursor
+    CompositionLocalProvider(LocalBringIntoViewSpec provides STILL) {
+    Row(modifier.background(cs.surface).onSizeChanged { f.window = it }.verticalScroll(vs)) {
         val worst = remember(problems) { problems.groupBy { it.line }.mapValues { (_, l) -> l.any { it.severity == Severity.ERROR } } }
         Text(
             buildAnnotatedString {
@@ -109,13 +121,57 @@ private fun CodeArea(vm: IdeViewModel, f: OpenFile, modifier: Modifier) {
         )
         Box(Modifier.weight(1f).drawBehind { drawRect(cs.surfaceContainer, Offset(0f, 8.dp.toPx() + (line - 1) * linePx), Size(size.width, linePx)) }.horizontalScroll(hs)) {
             BasicTextField(
-                value = f.value, onValueChange = { vm.onEdit(f, it) }, textStyle = style, cursorBrush = SolidColor(cs.primary), visualTransformation = transform,
+                value = f.value, onValueChange = { vm.onEdit(f, it) }, textStyle = style, cursorBrush = SolidColor(cs.primary), visualTransformation = transform, onTextLayout = { layout = it },
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = KeyboardType.Ascii),
-                modifier = Modifier.widthIn(min = 1200.dp).padding(start = 8.dp, end = 80.dp, top = 8.dp, bottom = 200.dp).onPreviewKeyEvent { k -> shortcut(vm, f, k) }
+                modifier = Modifier.onFocusChanged { f.focused = it.isFocused }.widthIn(min = 1200.dp).padding(start = 8.dp, end = 80.dp, top = 8.dp, bottom = 200.dp).onPreviewKeyEvent { k -> shortcut(vm, f, k) }
             )
         }
     }
+    }
     if (pair != null) Text("Fecha na linha ${Editing.lineOf(text, pair)}", Modifier.fillMaxWidth().background(cs.surfaceContainerLow).clickable { vm.goTo(f.path, pair) }.padding(horizontal = 12.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+private val STILL = object : BringIntoViewSpec {
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float) = 0f
+}
+
+private class Look(val window: IntSize, val start: Int, val end: Int, val text: String)
+
+/**
+ * Mantém o cursor à vista quando se escreve, se toca noutro sítio ou a janela encolhe (teclado, sugestões, painéis).
+ * Quem está a ler outra parte do ficheiro não é puxado para o cursor quando a janela muda.
+ */
+@Composable
+private fun FollowCursor(f: OpenFile, layout: () -> TextLayoutResult?, density: Density) {
+    LaunchedEffect(f, density) {
+        val pad = with(density) { 8.dp.toPx() }
+        var old: Look? = null
+        snapshotFlow { Look(f.window, f.value.selection.start, f.value.selection.end, f.value.text) }.collect { now ->
+            val before = old
+            old = now
+            if (now.window.height == 0 || before == null || f.jump > 0) return@collect
+            val moved = before.start != now.start || before.end != now.end || before.text != now.text
+            val at = if (before.start != now.start && before.end == now.end) now.start else now.end
+            val top = (pad + (Editing.lineOf(now.text, at) - 1) * f.lineHeight).toInt()
+            val bottom = (top + f.lineHeight).toInt()
+            val seen = bottom > f.vertical.value && top < f.vertical.value + before.window.height
+            if (!moved && !(f.focused && seen)) return@collect
+            val y = Editing.reveal(f.vertical.value, now.window.height, top, bottom, f.lineHeight.toInt())
+            if (y != f.vertical.value) f.vertical.scrollTo(y)
+            if (!moved) return@collect
+            // espera pelo texto já medido, para saber a coluna certa
+            withFrameNanos { }
+            val l = layout() ?: return@collect
+            if (at > l.layoutInput.text.length) return@collect
+            val x = (l.getCursorRect(at).left + pad).toInt()
+            val width = (now.window.width - with(density) { 56.dp.toPx() }).toInt().coerceAtLeast(1)
+            val edge = (f.lineHeight * 1.5f).toInt()
+            // se a coluna cabe a partir do início da linha, volta ao início
+            val to = if (x + edge < width) 0 else Editing.reveal(f.horizontal.value, width, x, x, edge)
+            if (to != f.horizontal.value) f.horizontal.scrollTo(to)
+        }
+    }
 }
 
 private fun paint(t: String, spans: List<Span>, from: Int, to: Int, c: CodeColors, problems: List<Triple<Int, Int, Boolean>>, cs: ColorScheme): AnnotatedString = buildAnnotatedString {

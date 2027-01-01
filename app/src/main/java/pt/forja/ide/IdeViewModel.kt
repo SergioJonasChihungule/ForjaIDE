@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Intent
 import android.net.Uri
 import android.os.Environment
+import androidx.compose.foundation.ScrollState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -11,6 +12,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.unit.IntSize
 import androidx.core.content.FileProvider
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -44,6 +46,12 @@ class OpenFile(val path: String, text: String) {
     var completions by mutableStateOf<List<Completion>>(emptyList())
     /** Linha para onde o editor deve deslocar-se; volta a 0 depois de o fazer. */
     var jump by mutableIntStateOf(0)
+    /** Ficam aqui para não se perderem ao mudar de separador. */
+    val vertical = ScrollState(0)
+    val horizontal = ScrollState(0)
+    var window by mutableStateOf(IntSize.Zero)
+    var lineHeight = 1f
+    var focused = false
     private val undo = ArrayDeque<Edit>()
     private val redo = ArrayDeque<Edit>()
     private var lastPush = 0L

@@ -7,6 +7,16 @@ object Editing {
     private const val UNIT = "    "
     private val PAIRS = mapOf('(' to ')', '[' to ']', '{' to '}', '"' to '"')
 
+    /** Novo deslocamento para que [from]..[to] fique dentro da janela, mexendo o mínimo possível. */
+    fun reveal(scroll: Int, window: Int, from: Int, to: Int, margin: Int): Int {
+        val m = margin.coerceAtMost(((window - (to - from)) / 2).coerceAtLeast(0))
+        return when {
+            from - m < scroll -> from - m
+            to + m > scroll + window -> to + m - window
+            else -> scroll
+        }.coerceAtLeast(0)
+    }
+
     fun lineStart(s: String, i: Int) = s.lastIndexOf('\n', i - 1) + 1
     fun lineEnd(s: String, i: Int) = s.indexOf('\n', i).let { if (it < 0) s.length else it }
     fun lineOf(s: String, i: Int): Int { var n = 1; for (k in 0 until minOf(i, s.length)) if (s[k] == '\n') n++; return n }

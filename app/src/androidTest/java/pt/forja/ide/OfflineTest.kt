@@ -3,6 +3,8 @@ package pt.forja.ide
 import android.content.Intent
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.BySelector
 import androidx.test.uiautomator.UiDevice
@@ -13,6 +15,7 @@ import org.junit.FixMethodOrder
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.junit.runners.MethodSorters
+import pt.forja.core.Editing
 import pt.forja.core.Templates
 import java.io.File
 import java.util.regex.Pattern
@@ -62,7 +65,7 @@ class OfflineTest {
         tap(By.text("Começar")); shot("1-armazenamento")
         tap(By.text("Conceder permissão")); 
         // página "Acesso a todos os ficheiros" do sistema
-        see(By.pkg("com.android.settings")); shot("1b-acesso"); tap(By.clazz("android.widget.Switch")); d.waitForIdle()
+        see(By.pkg("com.android.settings")); shot("1b-acesso"); tap(By.textContains("manage all files")); Thread.sleep(1000)
         assertTrue("O acesso não ficou ativo", android.os.Environment.isExternalStorageManager())
         d.pressBack()
         see(By.text("Instalar ambiente")); shot("2-ambiente"); tap(By.text("Instalar ambiente"))
@@ -89,5 +92,40 @@ class OfflineTest {
         tap(By.desc("Compilar e instalar"))
         // o instalador do sistema abre por cima quando o APK fica pronto
         see(By.pkg(Pattern.compile(".*packageinstaller.*")), 300_000); shot("7-instalador")
+    }
+
+    private fun <T> ide(f: (MainActivity) -> T): T {
+        var r: T? = null
+        inst.runOnMainSync { r = f(ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED).filterIsInstance<MainActivity>().first()) }
+        return r!!
+    }
+    private fun cursor(what: String) {
+        Thread.sleep(1500); d.waitForIdle()
+        val s = ide { a ->
+            val f = a.vm.current!!
+            val line = Editing.lineOf(f.value.text, f.value.selection.start)
+            val y = (line - 1) * f.lineHeight
+            val ok = y >= f.vertical.value && y + f.lineHeight <= f.vertical.value + f.window.height
+            val ime = a.window.decorView.rootWindowInsets.isVisible(android.view.WindowInsets.Type.ime())
+            Triple(ok && ime, line, "$what: linha $line, y $y, deslocado ${f.vertical.value}, janela ${f.window}, teclado $ime")
+        }
+        println("FORJA cursor ${s.third}"); shot("8-$what")
+        assertTrue(s.third, s.first)
+    }
+
+    /** O cursor tem de continuar à vista com o teclado aberto, ao escrever e em linhas compridas. */
+    @Test fun e_cursorComTeclado() {
+        d.executeShellCommand("settings put secure show_ime_with_hard_keyboard 1")
+        start()
+        tap(By.text("Minha app")); see(By.clazz("android.widget.EditText")); Thread.sleep(2000)
+        val b = d.findObject(By.clazz("android.widget.EditText")).visibleBounds
+        d.click(b.centerX(), b.bottom - 30)
+        cursor("tocar-em-baixo")
+        assertTrue("O toque devia ter ido para uma linha baixa", ide { Editing.lineOf(it.vm.current!!.value.text, it.vm.current!!.value.selection.start) } > 8)
+        repeat(30) { d.pressEnter() }; cursor("trinta-linhas")
+        inst.sendStringSync("x".repeat(90)); cursor("linha-comprida")
+        assertTrue("Devia deslizar para o lado", ide { it.vm.current!!.horizontal.value } > 0)
+        d.pressEnter(); cursor("linha-nova")
+        assertEquals("Devia voltar ao início da linha", 0, ide { it.vm.current!!.horizontal.value })
     }
 }
