@@ -157,19 +157,26 @@ private fun look(n: ProjectTree.Node): Pair<ImageVector, Color> {
         ProjectTree.Kind.GRADLE -> Icons.Default.Build to c.secondary
         ProjectTree.Kind.VARIANTS -> Icons.Default.Category to c.tertiary
         ProjectTree.Kind.PACKAGE, ProjectTree.Kind.RES_TYPE, ProjectTree.Kind.OTHERS, ProjectTree.Kind.FOLDER -> Icons.Default.Folder to c.outline
-        ProjectTree.Kind.FILE -> when {
-            n.name == "AndroidManifest.xml" -> Icons.Default.Android to c.primary
-            n.name.endsWith(".gradle.kts") || n.name.endsWith(".gradle") -> Icons.Default.Build to c.secondary
-            n.name in setOf("colors.xml", "themes.xml") -> Icons.Default.Palette to c.tertiary
-            else -> when (n.name.substringAfterLast('.', "").lowercase()) {
-                "kt", "kts", "java" -> Icons.Default.Code to c.primary
-                "png", "webp", "jpg", "jpeg", "gif", "svg" -> Icons.Default.Image to c.tertiary
-                "properties", "pro" -> Icons.Default.Settings to c.outline
-                "toml" -> Icons.AutoMirrored.Filled.LibraryBooks to c.secondary
-                "sh", "bat" -> Icons.Default.Terminal to c.outline
-                "xml" -> (if (listOf("/res/drawable", "/res/mipmap").any { it in n.path.orEmpty() }) Icons.Default.Image else Icons.Default.DataObject) to c.tertiary
-                else -> Icons.Default.DataObject to c.outline
-            }
+        ProjectTree.Kind.FILE -> fileLook(n.name, n.path.orEmpty())
+    }
+}
+
+/** O ícone de um ficheiro, igual na árvore e nos separadores. */
+@Composable
+internal fun fileLook(name: String, path: String): Pair<ImageVector, Color> {
+    val c = MaterialTheme.colorScheme
+    return when {
+        name == "AndroidManifest.xml" -> Icons.Default.Android to c.primary
+        name.endsWith(".gradle.kts") || name.endsWith(".gradle") -> Icons.Default.Build to c.secondary
+        name in setOf("colors.xml", "themes.xml") -> Icons.Default.Palette to c.tertiary
+        else -> when (name.substringAfterLast('.', "").lowercase()) {
+            "kt", "kts", "java" -> Icons.Default.Code to c.primary
+            "png", "webp", "jpg", "jpeg", "gif", "svg" -> Icons.Default.Image to c.tertiary
+            "properties", "pro" -> Icons.Default.Settings to c.outline
+            "toml" -> Icons.AutoMirrored.Filled.LibraryBooks to c.secondary
+            "sh", "bat" -> Icons.Default.Terminal to c.outline
+            "xml" -> (if (listOf("/res/drawable", "/res/mipmap").any { it in path }) Icons.Default.Image else Icons.Default.DataObject) to c.tertiary
+            else -> Icons.Default.DataObject to c.outline
         }
     }
 }

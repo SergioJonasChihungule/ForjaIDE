@@ -97,7 +97,7 @@ class OfflineTest {
         create()
         see(By.textContains("MainActivity.kt"))
         assertTrue("O projeto devia ficar na memória partilhada", File("/sdcard/ForjaProjetos/Minha app/app/build.gradle.kts").exists())
-        tap(By.desc("Vista")); tap(By.text("Dividir")); see(By.text("Tocaste 0 vezes")); tap(By.text("Tocar")); see(By.text("Tocaste 1 vezes")); shot("6-dividir")
+        tap(By.desc("Dividir")); see(By.text("Tocaste 0 vezes")); tap(By.text("Tocar")); see(By.text("Tocaste 1 vezes")); shot("6-dividir")
         tap(By.desc("Compilar e instalar"))
         // o instalador do sistema abre por cima quando o APK fica pronto
         see(By.pkg(Pattern.compile(".*packageinstaller.*")), 300_000); shot("7-instalador")
@@ -230,7 +230,7 @@ class OfflineTest {
             val pad = 8 * a.resources.displayMetrics.density
             val y = r.top + pad
             val ok = y >= f.vertical.value && r.bottom + pad <= f.vertical.value + f.window.height
-            val sp = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, a.vm.fontSize * 1.5f, a.resources.displayMetrics)
+            val sp = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, a.vm.fontSize * LINE, a.resources.displayMetrics)
             val ime = a.window.decorView.rootWindowInsets.isVisible(android.view.WindowInsets.Type.ime())
             Triple(ok && ime, line, "$what: linha $line, y $y, deslocado ${f.vertical.value}, janela ${f.window}, teclado $ime, letra ${a.resources.configuration.fontScale}, linha real ${f.layout!!.getLineTop(2) - f.layout!!.getLineTop(1)}, em sp $sp")
         }
@@ -284,7 +284,7 @@ class OfflineTest {
         tap(By.desc("Procurar em todo o lado")); see(By.clazz("android.widget.EditText")); Thread.sleep(800)
         d.findObject(By.clazz("android.widget.EditText")).text = "strings"; see(By.text("strings.xml")); shot("9-procurar"); tap(By.text("strings.xml"))
         until("abrir strings.xml") { it.current?.name == "strings.xml" && it.studio.tool == null }
-        tap(By.desc("Mais ações")); tap(By.text("Ferramentas")); see(By.text("Substituir no projeto")); shot("9-ferramentas"); tap(By.text("Inspecionar código")); see(By.textContains("Nenhum problema")); shot("9-inspecionar")
+        tap(By.desc("Ferramentas")); see(By.text("Substituir no projeto")); shot("9-ferramentas"); tap(By.text("Inspecionar código")); see(By.textContains("Nenhum problema")); shot("9-inspecionar")
         d.pressBack(); see(By.text("Substituir no projeto")); d.pressBack()
 
         ide { a ->
@@ -590,6 +590,22 @@ class OfflineTest {
         val r = OfflineBuilder(ctx).build(own.root, built, { _, _ -> }); assertTrue(r.log, r.success)
         @Suppress("DEPRECATION") ctx.packageManager.getPackageArchiveInfo(built.path, 0)!!.let { assertEquals("com.exemplo.minhaapp.ensaio 1.0-ensaio", it.packageName + " " + it.versionName) }
         tap(By.text("Fechar")); see(By.text("Novo projeto")); assertEquals(null, ide { it.vm.project })
+    }
+
+    /** Os ficheiros abertos voltam com o projeto, no mesmo sítio, e o separador escolhido abre o menu para fechar. */
+    @Test fun n_ficheirosAbertosVoltam() {
+        start(); create(); see(By.textContains("MainActivity.kt"))
+        val name = ide { it.vm.project!!.name }; val main = ide { it.vm.current!!.path }
+        val strings = "app/src/main/res/values/strings.xml"; val gradle = "app/build.gradle.kts"
+        ide { a -> a.vm.openFile(gradle); a.vm.openFile(main); a.vm.openFile(strings, 2) }; Thread.sleep(800); shot("14-separadores")
+        ide { it.vm.close() }; see(By.text("Novo projeto")); ide { a -> a.vm.open(a.vm.projects.first { it.name == name }) }
+        await("os ficheiros não voltaram", 20_000) { it.tabs.size == 3 }
+        assertEquals(listOf(main, gradle, strings), ide { a -> a.vm.tabs.map { it.path } }); assertEquals(strings, ide { it.vm.current!!.path })
+        assertEquals(2, ide { a -> val f = a.vm.current!!; Editing.lineOf(f.value.text, f.value.selection.start) })
+        tap(By.text("strings.xml")); tap(By.text("Fechar os outros")); until("fechar os outros") { v -> v.tabs.map { it.path } == listOf(strings) }
+        tap(By.text("strings.xml")); tap(By.text("Fechar")); until("fechar o último") { it.tabs.isEmpty() && it.current == null }
+        // as três vistas ficam à distância de um toque
+        ide { it.vm.openFile(main) }; tap(By.desc("Design")); until("abrir o design") { it.mode == Mode.DESIGN }; tap(By.desc("Código")); until("voltar ao código") { it.mode == Mode.CODE }; shot("14-barra")
     }
 
     /** Uma pergunta sem resposta fica na conversa, com o motivo e um botão para repetir: antes desaparecia sem explicação. */

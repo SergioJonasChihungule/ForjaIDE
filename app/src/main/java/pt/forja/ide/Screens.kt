@@ -5,39 +5,46 @@ import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ManageSearch
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Terminal
+import androidx.compose.material.icons.outlined.AppSettingsAlt
+import androidx.compose.material.icons.outlined.EditNote
+import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.SmartDisplay
 import androidx.compose.material3.*
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material.icons.automirrored.filled.OpenInNew
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.SmartDisplay
-import androidx.compose.material.icons.filled.Smartphone
-import androidx.compose.material.icons.filled.Splitscreen
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
@@ -280,25 +287,28 @@ private fun Bar(vm: IdeViewModel, wide: Boolean, openTree: () -> Unit, onRename:
     val p = vm.project ?: return
     val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { u: Uri? -> if (u != null) vm.exportProject(p, u) }
     val f = vm.current
-    Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer), verticalAlignment = Alignment.CenterVertically) {
+    val colors = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
         val each = if (wide) Modifier else Modifier.weight(1f)
-        if (wide) IconButton(onClick = { vm.close() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Voltar aos projetos") } else IconButton(onClick = openTree, modifier = each) { Icon(Icons.Default.Menu, "Ficheiros") }
+        @Composable fun Act(icon: ImageVector, label: String, on: Boolean = true, tint: Color = colors.onSurface, go: () -> Unit) =
+            IconButton(onClick = go, modifier = each, enabled = on) { Icon(icon, label, tint = if (on) tint else colors.onSurface.copy(alpha = 0.38f)) }
+        if (wide) Act(Icons.AutoMirrored.Filled.ArrowBack, "Voltar aos projetos") { vm.close() } else Act(Icons.Default.Menu, "Ficheiros") { openTree() }
         if (wide) Text(p.name, Modifier.weight(1f).padding(horizontal = 12.dp), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         val busy = vm.phase == BuildPhase.RUNNING || vm.deploying
-        IconButton(onClick = { if (vm.phase == BuildPhase.RUNNING) vm.cancelBuild() else vm.build() }, modifier = each, enabled = !vm.deploying) { if (busy) Icon(Icons.Default.Stop, "Parar a compilação", tint = MaterialTheme.colorScheme.error) else Icon(Icons.Default.PlayArrow, if (vm.console) "Compilar e correr" else "Compilar e instalar", tint = MaterialTheme.colorScheme.primary) }
-        Box(each, contentAlignment = Alignment.Center) {
-            var views by remember { mutableStateOf(false) }
-            IconButton(onClick = { views = true }) { Icon(when (vm.mode) { Mode.CODE -> Icons.Default.SmartDisplay; Mode.SPLIT -> Icons.Default.Splitscreen; Mode.DESIGN -> Icons.Default.Smartphone }, "Vista") }
-            DropdownMenu(views, { views = false }) { listOf(Mode.CODE to "Código", Mode.SPLIT to "Dividir", Mode.DESIGN to "Design").forEach { (m, l) -> DropdownMenuItem(text = { Text(l, color = if (vm.mode == m) MaterialTheme.colorScheme.primary else Color.Unspecified) }, onClick = { views = false; vm.mode = m }) } }
+        Act(if (busy) Icons.Default.Stop else Icons.Outlined.PlayArrow, if (busy) "Parar a compilação" else if (vm.console) "Compilar e correr" else "Compilar e instalar", !vm.deploying, if (busy) colors.error else LocalCode.current.play) { if (vm.phase == BuildPhase.RUNNING) vm.cancelBuild() else vm.build() }
+        // as três vistas, cada uma a um toque; um programa de consola não tem ecrã para mostrar
+        if (!vm.console) listOf(Triple(Mode.DESIGN, Icons.Default.Palette, "Design"), Triple(Mode.SPLIT, Icons.Outlined.SmartDisplay, "Dividir"), Triple(Mode.CODE, Icons.Outlined.EditNote, "Código")).forEach { (m, icon, label) ->
+            val on = vm.mode == m
+            IconButton(onClick = { vm.mode = m }, modifier = each.semantics { selected = on }) { Icon(icon, label, tint = if (on) colors.primary else colors.onSurface) }
         }
-        IconButton(onClick = { vm.finding = !vm.finding; if (vm.mode == Mode.DESIGN) vm.mode = Mode.CODE }, modifier = each, enabled = f != null) { Icon(Icons.Default.Search, "Procurar no ficheiro") }
-        IconButton(onClick = { vm.sync() }, modifier = each) { Icon(Icons.Default.Sync, "Sincronizar o projeto") }
-        if (!vm.console) IconButton(onClick = { vm.launchApp() }, modifier = each) { Icon(Icons.AutoMirrored.Filled.OpenInNew, "Abrir a app") }
+        Act(Icons.Default.Search, "Procurar no ficheiro", f != null) { vm.finding = !vm.finding; if (vm.mode == Mode.DESIGN) vm.mode = Mode.CODE }
+        Act(Icons.Default.Sync, "Sincronizar o projeto") { vm.sync() }
+        Act(Icons.Outlined.AppSettingsAlt, "Ferramentas") { vm.studio.show(Tool.HOME) }
         Box(each, contentAlignment = Alignment.Center) {
             IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "Mais ações") }
             DropdownMenu(menu, { menu = false }) {
                 @Composable fun It(l: String, on: Boolean = true, go: () -> Unit) = DropdownMenuItem(text = { Text(l) }, onClick = { menu = false; go() }, enabled = on)
-                It("Ferramentas") { vm.studio.show(Tool.HOME) }
+                if (!vm.console) It("Abrir a app") { vm.launchApp() }
                 if (vm.console) It("Argumentos do programa") { arguments = true }
                 HorizontalDivider()
                 if (f != null) {
@@ -342,19 +352,38 @@ private fun Bar(vm: IdeViewModel, wide: Boolean, openTree: () -> Unit, onRename:
     }
 }
 
+/** Os ficheiros abertos. Tocar escolhe; tocar no que já está escolhido, ou segurar, mostra como fechar. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun Tabs(vm: IdeViewModel) {
-    Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow), verticalAlignment = Alignment.CenterVertically) {
-    Row(Modifier.weight(1f).horizontalScroll(rememberScrollState())) {
-        vm.tabs.forEach { f ->
-            val on = f == vm.current
-            Row(Modifier.background(if (on) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceContainerLow).clickable { vm.openFile(f.path) }.padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(f.name + if (f.dirty) " •" else "", style = MaterialTheme.typography.bodyMedium, color = if (f.problems.any { it.severity == Severity.ERROR }) MaterialTheme.colorScheme.error else if (on) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
-                IconButton(onClick = { vm.closeTab(f) }) { Icon(Icons.Default.Close, "Fechar ${f.name}", Modifier.size(16.dp)) }
+    val cs = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.weight(1f).horizontalScroll(rememberScrollState())) {
+            vm.tabs.forEach { f ->
+                key(f) {
+                    val on = f == vm.current
+                    var menu by remember { mutableStateOf(false) }
+                    val show = remember { BringIntoViewRequester() }
+                    LaunchedEffect(on) { if (on) show.bringIntoView() }
+                    val color = if (f.problems.any { it.severity == Severity.ERROR }) cs.error else if (on) cs.primary else cs.onSurfaceVariant
+                    Box(Modifier.bringIntoViewRequester(show)) {
+                        Column(Modifier.width(IntrinsicSize.Max).combinedClickable(onClickLabel = if (on) "Opções do separador" else "Abrir", onLongClick = { menu = true }) { if (on) menu = true else vm.openFile(f.path) }.semantics { selected = on }) {
+                            Row(Modifier.height(45.dp).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(fileLook(f.name, f.path).first, null, Modifier.size(20.dp), tint = color)
+                                Text(f.name + if (f.dirty) " •" else "", Modifier.padding(start = 8.dp), style = MaterialTheme.typography.titleSmall, maxLines = 1, color = color)
+                            }
+                            Box(Modifier.fillMaxWidth().padding(horizontal = 10.dp).height(3.dp).background(if (on) color else Color.Transparent, RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp)))
+                        }
+                        DropdownMenu(menu, { menu = false }) {
+                            DropdownMenuItem(text = { Text("Fechar") }, onClick = { menu = false; vm.closeTab(f) })
+                            DropdownMenuItem(text = { Text("Fechar os outros") }, onClick = { menu = false; vm.closeOthers(f) }, enabled = vm.tabs.size > 1)
+                            DropdownMenuItem(text = { Text("Fechar todos") }, onClick = { menu = false; vm.closeTabs() })
+                        }
+                    }
+                }
             }
         }
-    }
-    IconButton(onClick = { vm.studio.show(Tool.SEARCH) }) { Icon(Icons.Default.Search, "Procurar em todo o lado") }
+        IconButton(onClick = { vm.studio.show(Tool.SEARCH) }) { Icon(Icons.AutoMirrored.Filled.ManageSearch, "Procurar em todo o lado", tint = cs.onSurfaceVariant) }
     }
 }
 

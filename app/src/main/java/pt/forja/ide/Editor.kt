@@ -75,6 +75,8 @@ import kotlin.math.ceil
 
 private const val MARGIN = 60
 private const val MAX_HIGHLIGHT = 300_000
+/** Altura da linha em relação à letra. */
+internal const val LINE = 1.3f
 
 @Composable
 fun Editor(vm: IdeViewModel, f: OpenFile, modifier: Modifier = Modifier) {
@@ -91,7 +93,7 @@ private fun CodeArea(vm: IdeViewModel, f: OpenFile, modifier: Modifier) {
     val density = LocalDensity.current
     val colors = LocalCode.current
     val cs = MaterialTheme.colorScheme
-    val lineSp = (vm.fontSize * 1.5f).sp
+    val lineSp = (vm.fontSize * LINE).sp
     val guess = with(density) { lineSp.toPx() }
     val linePx by remember(f, guess) { derivedStateOf { f.layout?.let { (it.getLineBottom(it.lineCount - 1) - it.getLineTop(0)) / it.lineCount }?.takeIf { it > 0 } ?: guess } }
     val height = f.window.height
@@ -142,15 +144,16 @@ private fun CodeArea(vm: IdeViewModel, f: OpenFile, modifier: Modifier) {
                     if (i < lines) append('\n')
                 }
             },
-            Modifier.onSizeChanged { gutter = it.width }.background(cs.surfaceContainerLow).pointerInput(f, linePx) { detectTapGestures { p -> val l = ((p.y - 8.dp.toPx()) / linePx).toInt() + 1; if (l in 1..f.value.text.count { it == '\n' } + 1) vm.breakpoints.toggle(f, l) } }.drawBehind {
+            Modifier.onSizeChanged { gutter = it.width }.pointerInput(f, linePx) { detectTapGestures { p -> val l = ((p.y - 8.dp.toPx()) / linePx).toInt() + 1; if (l in 1..f.value.text.count { it == '\n' } + 1) vm.breakpoints.toggle(f, l) } }.drawBehind {
+                // a linha do cursor atravessa também os números
+                row(f, line)?.let { (y, h) -> drawRect(cs.surfaceContainerHighest, Offset(0f, 8.dp.toPx() + y), Size(size.width, h)) }
                 stops.forEach { l -> drawRect(cs.error.copy(alpha = 0.45f), Offset(0f, 8.dp.toPx() + (l - 1) * linePx), Size(size.width, linePx)) }
                 swatches.forEach { (l, c) -> drawRect(c, Offset(2.dp.toPx(), 8.dp.toPx() + (l - 0.5f) * linePx - 4.dp.toPx()), Size(6.dp.toPx(), 8.dp.toPx())) }
-            }.padding(start = 10.dp, end = 8.dp, top = 8.dp, bottom = 200.dp), style = style.copy(textAlign = TextAlign.End), softWrap = false
+            }.padding(start = if (swatches.isEmpty()) 6.dp else 10.dp, end = 4.dp, top = 8.dp, bottom = 200.dp), style = style.copy(textAlign = TextAlign.End), softWrap = false
         )
         Box(Modifier.weight(1f).drawBehind {
             val l = f.layout ?: return@drawBehind
-            val i = (line - 1).coerceAtMost(l.lineCount - 1)
-            drawRect(cs.surfaceContainer, Offset(0f, 8.dp.toPx() + l.getLineTop(i)), Size(size.width, l.getLineBottom(i) - l.getLineTop(i)))
+            row(f, line)?.let { (y, h) -> drawRect(cs.surfaceContainerHighest, Offset(0f, 8.dp.toPx() + y), Size(size.width, h)) }
             halted?.let { h -> if (h <= l.lineCount) drawRect(cs.tertiaryContainer, Offset(0f, 8.dp.toPx() + l.getLineTop(h - 1)), Size(size.width, l.getLineBottom(h - 1) - l.getLineTop(h - 1))) }
         }.horizontalScroll(hs)) {
             BasicTextField(
@@ -164,6 +167,13 @@ private fun CodeArea(vm: IdeViewModel, f: OpenFile, modifier: Modifier) {
         BulbLayer(vm, f, gutter, line)
     }
     }
+}
+
+/** Topo e altura de uma linha tal como foi desenhada. */
+private fun row(f: OpenFile, line: Int): Pair<Float, Float>? {
+    val l = f.layout ?: return null
+    val i = (line - 1).coerceIn(0, l.lineCount - 1)
+    return l.getLineTop(i) to l.getLineBottom(i) - l.getLineTop(i)
 }
 
 @OptIn(ExperimentalFoundationApi::class)

@@ -109,7 +109,7 @@ fun BoxScope.BulbLayer(vm: IdeViewModel, f: OpenFile, gutter: Int, line: Int) {
             .clickable(interactionSource = null, indication = null) { if (b.open) b.close() else b.show(f) },
         contentAlignment = Alignment.CenterStart
     ) {
-        Box(Modifier.size(with(d) { gutter.toDp() }, with(d) { (bottom - top).toDp() }).background(cs.surfaceContainerLow), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(with(d) { gutter.toDp() }, with(d) { (bottom - top).toDp() }).background(cs.surfaceContainerHighest), contentAlignment = Alignment.Center) {
             Icon(Icons.Default.Lightbulb, if (error) "Corrigir erro" else "Ações para esta linha", Modifier.size(with(d) { (bottom - top).toDp() }.coerceAtMost(22.dp)), tint = tint)
         }
     }

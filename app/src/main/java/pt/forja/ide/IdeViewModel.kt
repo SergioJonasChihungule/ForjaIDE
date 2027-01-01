@@ -45,6 +45,7 @@ import pt.forja.core.Problem
 import pt.forja.core.Project
 import pt.forja.core.ProjectIndex
 import pt.forja.core.RemoteChanged
+import pt.forja.core.Session
 import pt.forja.core.Severity
 import pt.forja.core.Symbol
 import pt.forja.core.Templates
@@ -285,7 +286,7 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
 
     fun open(p: Project) {
         output.clear(); AppLog.lines.clear(); AppLog.open = true; AppLog.expected = p.applicationId()
-        project = p; wanted = Variants.chosen(p.root); tabs.clear(); current = null; mode = Mode.CODE; panel = null; hits = emptyList()
+        restored = false; project = p; wanted = Variants.chosen(p.root); tabs.clear(); current = null; mode = Mode.CODE; panel = null; hits = emptyList()
         phase = BuildPhase.IDLE; finish(null); steps = emptyList(); buildStatus = ""
         terminal.open(p.root); otherProblems = emptyList()
         studio.opened(); breakpoints.opened()
@@ -294,13 +295,19 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
         io {
             loadTexts()
             val main = tree.firstOrNull { it.endsWith("MainActivity.kt") } ?: tree.firstOrNull { it.endsWith(".kt") }
-            if (main != null) openFile(main)
+            val back = withContext(Dispatchers.IO) { Session.read(p.root).mapNotNull { t -> if (!Project.isText(t.path.substringAfterLast('/'))) null else try { t to p.read(t.path).replace("\r\n", "\n") } catch (_: Exception) { null } } }
+            if (project !== p) return@io
+            // um toque na árvore enquanto se lia o disco ganha ao que estava aberto da última vez
+            val chosen = current
+            for ((t, text) in back) if (tabs.none { it.path == t.path }) tabs.add(OpenFile(t.path, text).also { f -> f.value = f.value.copy(selection = TextRange(t.at.coerceIn(0, text.length))); f.jump = Editing.lineOf(text, f.value.selection.start) })
+            restored = true
+            if (chosen == null) ((back.firstOrNull { it.first.active } ?: back.firstOrNull())?.first?.path ?: main)?.let { openFile(it) }
             analyze(0)
             link()?.pending?.let { sha -> select(Panel.BUILD); watch(sha) }
         }
     }
     fun close() {
-        analyzer.stop(); saveAll(); offline?.cancel(); offline = null; buildJob?.cancel(); github?.cancelled = true
+        analyzer.stop(); saveAll(); keepTabs(); offline?.cancel(); offline = null; buildJob?.cancel(); github?.cancelled = true
         AppLog.open = false; DebugLink.release()
         project = null; tabs.clear(); current = null; preview.clear(); refreshProjects()
     }
@@ -337,6 +344,8 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
         val i = tabs.indexOf(f); tabs.remove(f)
         if (current == f) current = tabs.getOrNull(minOf(i, tabs.size - 1))
     }
+    fun closeOthers(f: OpenFile) { tabs.filter { it !== f }.forEach { save(it) }; tabs.removeAll { it !== f }; current = f }
+    fun closeTabs() { saveAll(); tabs.clear(); current = null }
     /** Cria o que se escolheu no "+" de uma pasta. O plano é refeito aqui: o manifesto pode ter mudado desde que foi mostrado. */
     fun create(folder: String, o: NewFile.Option, name: String) = io {
         val m = editing.withLock { NewFile.plan(texts, tree, folder, o, name).also { rewrite(it.files) } }
@@ -569,7 +578,7 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
         analyzer.start(p.root) { analyze(0); val first = analysis; viewModelScope.launch { first?.join(); one.withLock { analyzer.warm(sources()) } } }
     }
     /** Ao sair da app, a análise para: ocuparia memória sem utilidade. */
-    fun pause() { active = false; saveAll(); analyzer.stop() }
+    fun pause() { active = false; saveAll(); keepTabs(); analyzer.stop() }
     fun resume() { if (!active) { active = true; if (project != null && phase != BuildPhase.RUNNING) startAnalyzer() } }
 
     private suspend fun compile() {
@@ -637,6 +646,13 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
     fun refreshStructure() { structure = current?.let { index.outline(it.path) } ?: emptyList() }
 
     fun saveAll() { val p = project ?: return; tabs.filter { it.dirty }.forEach { write(p, it) } }
+    /** Guarda o que está aberto, para voltar igual da próxima vez. */
+    private var restored = false
+    private fun keepTabs() {
+        val p = project ?: return
+        if (!restored) return
+        try { Session.write(p.root, tabs.map { Session.Tab(it.path, it.value.selection.start, it == current) }) } catch (_: java.io.IOException) { }
+    }
     private fun save(f: OpenFile) { project?.let { if (f.dirty) write(it, f) } }
     private fun write(p: Project, f: OpenFile) {
         try { p.write(f.path, f.value.text); f.dirty = false } catch (e: Exception) { message = "Não foi possível guardar ${f.name}: ${e.message}" }
