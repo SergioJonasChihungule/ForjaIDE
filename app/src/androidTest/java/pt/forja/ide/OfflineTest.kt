@@ -211,7 +211,7 @@ class OfflineTest {
         tool(Tool.TRANSLATE, By.textContains("por traduzir"), "traducoes")
         ide { it.vm.studio.extras.translate("en", "app_name", "My app's \"best\"") }; until("traduzir") { "My app" in it.allTexts["app/src/main/res/values-en/strings.xml"]!! }
         tool(Tool.THEME, By.text("Principal"), "tema"); tool(Tool.JSON, By.text("Exemplo de JSON"), "json")
-        ide { it.vm.studio.show(Tool.CRASH) }; see(By.clazz("android.widget.EditText"))
+        ide { it.vm.studio.show(Tool.CRASH) }; see(By.clazz("android.widget.EditText")); Thread.sleep(800)
         d.findObject(By.clazz("android.widget.EditText")).text = "java.lang.NumberFormatException: For input string: \"a\"\n\tat com.exemplo.minhaapp.MainActivity.onCreate(MainActivity.kt:12)"
         see(By.textContains("toIntOrNull")); shot("9-erro"); ide { it.vm.studio.hide() }
 
