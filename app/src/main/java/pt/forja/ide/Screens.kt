@@ -202,10 +202,10 @@ private fun IdeScreen(vm: IdeViewModel) {
         val wide = maxWidth >= 840.dp
         BackHandler { if (drawer.isOpen) scope.launch { drawer.close() } else if (vm.panel != null) vm.panel = null else if (vm.mode == Mode.DESIGN) vm.mode = Mode.CODE else vm.close() }
         if (wide) Row(Modifier.fillMaxSize()) {
-            FileTree(vm, Modifier.width(260.dp).fillMaxHeight()) {}
+            SidePanel(vm, true, Modifier.width(if (vm.side == Side.GIT) 360.dp else 260.dp).fillMaxHeight()) {}
             VerticalDivider()
             Work(vm, true, Modifier.weight(1f)) {}
-        } else ModalNavigationDrawer(drawerState = drawer, gesturesEnabled = drawer.isOpen, drawerContent = { ModalDrawerSheet(windowInsets = WindowInsets(0, 0, 0, 0)) { FileTree(vm, Modifier.fillMaxSize()) { scope.launch { drawer.close() } } } }) {
+        } else ModalNavigationDrawer(drawerState = drawer, gesturesEnabled = drawer.isOpen, drawerContent = { ModalDrawerSheet(windowInsets = WindowInsets(0, 0, 0, 0)) { SidePanel(vm, drawer.isOpen, Modifier.fillMaxSize()) { scope.launch { drawer.close() } } } }) {
             Work(vm, false, Modifier.fillMaxSize()) { scope.launch { drawer.open() } }
         }
         StudioOverlay(vm)

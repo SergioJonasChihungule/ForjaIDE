@@ -106,15 +106,19 @@ class Workbench(private val vm: IdeViewModel, private val app: Application, priv
     /** Título e texto da comparação aberta. */
     var diff by mutableStateOf<Pair<String, String>?>(null)
     var blame by mutableStateOf<Pair<String, List<Git.Blame>>?>(null)
+    /** Mensagem do próximo commit: fica ao fechar o menu para ver um ficheiro. */
+    var draft by mutableStateOf("")
     /** Nome do remoto novo, à espera do endereço. */
     var naming by mutableStateOf<String?>(null)
 
     private fun forgetGit() {
         hasGit = false; status = null; commits = emptyList(); narrow = null; onlyPath = null; onlyBranch = null; limit = PAGE
-        branches = emptyList(); stashes = emptyList(); tags = emptyList(); remotes = emptyList(); diff = null; blame = null; naming = null
+        branches = emptyList(); stashes = emptyList(); tags = emptyList(); remotes = emptyList(); diff = null; blame = null; naming = null; draft = ""
     }
     private class Loaded(val status: Git.Status, val commits: List<Git.Commit>, val narrow: List<Git.Commit>?, val branches: List<Git.Branch>, val stashes: List<Git.Stash>, val tags: List<Git.Tag>, val remotes: List<Git.Remote>)
     fun refresh() = go { load() }
+    /** Ao abrir o menu lateral. A meio de outra operação não é preciso: ela própria volta a ler no fim. */
+    fun peek() { if (!busy) refresh() }
     private suspend fun load() {
         val g = git ?: return
         vm.saveAll()

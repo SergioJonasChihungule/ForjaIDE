@@ -75,7 +75,7 @@ private fun Letter(s: Git.State) {
 }
 
 @Composable
-internal fun GitPage(vm: IdeViewModel) {
+internal fun GitPage(vm: IdeViewModel, close: () -> Unit = {}) {
     val w = vm.studio.work; val s = w.status
     var tab by remember { mutableStateOf(GitTab.CHANGES) }
     var ask by remember { mutableStateOf<Ask?>(null) }
@@ -109,11 +109,11 @@ internal fun GitPage(vm: IdeViewModel) {
             s.doing?.let { Halted(w, it, s) { a -> ask = a } }
             Progress(w)
             when (tab) {
-                GitTab.CHANGES -> ChangesTab(vm, s) { ask = it }
+                GitTab.CHANGES -> ChangesTab(vm, s, close) { ask = it }
                 GitTab.HISTORY -> HistoryTab(vm, s) { ask = it }
                 GitTab.BRANCHES -> BranchesTab(vm, s, { tab = GitTab.HISTORY }) { ask = it }
                 GitTab.REMOTES -> RemotesTab(vm, s) { ask = it }
-                GitTab.SETTINGS -> SettingsTab(vm)
+                GitTab.SETTINGS -> SettingsTab(vm, close)
             }
         }
     }
@@ -146,9 +146,9 @@ private fun Section(title: String, count: Int, action: String?, enabled: Boolean
 }
 
 @Composable
-private fun ColumnScope.ChangesTab(vm: IdeViewModel, s: Git.Status, ask: (Ask) -> Unit) {
+private fun ColumnScope.ChangesTab(vm: IdeViewModel, s: Git.Status, close: () -> Unit, ask: (Ask) -> Unit) {
     val w = vm.studio.work
-    var message by remember { mutableStateOf("") }
+    val message = w.draft
     var amend by remember { mutableStateOf(false) }
     val last = w.commits.firstOrNull()
     LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
@@ -162,7 +162,7 @@ private fun ColumnScope.ChangesTab(vm: IdeViewModel, s: Git.Status, ask: (Ask) -
                 ))
             }
         }
-        changes("Preparado", s.staged, true, w, vm, ask); changes("Por preparar", s.unstaged, false, w, vm, ask)
+        changes("Preparado", s.staged, true, w, vm, close, ask); changes("Por preparar", s.unstaged, false, w, vm, close, ask)
         if (w.stashes.isNotEmpty()) {
             item { Section("Guardado de lado", w.stashes.size, null, false) {} }
             items(w.stashes, key = { "g${it.index}" }) { x ->
@@ -174,10 +174,10 @@ private fun ColumnScope.ChangesTab(vm: IdeViewModel, s: Git.Status, ask: (Ask) -
         }
     }
     if (s.doing != Git.Doing.REBASE) Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
-        OutlinedTextField(value = message, onValueChange = { message = it }, modifier = Modifier.fillMaxWidth(), label = { Text(if (amend) "Mensagem corrigida" else "O que mudou") }, maxLines = 4)
+        OutlinedTextField(value = message, onValueChange = { w.draft = it }, modifier = Modifier.fillMaxWidth(), label = { Text(if (amend) "Mensagem corrigida" else "O que mudou") }, maxLines = 4)
         Row(verticalAlignment = Alignment.CenterVertically) {
-            if (last != null && s.doing == null) Row(Modifier.weight(1f).clickable { amend = !amend; if (amend && message.isBlank()) message = last.message else if (!amend && message == last.message) message = "" }, verticalAlignment = Alignment.CenterVertically) { Checkbox(amend, null, Modifier.padding(12.dp)); Small("Refazer o último") } else Spacer(Modifier.weight(1f))
-            fun go(push: Boolean) { w.commitStaged(message, amend, push) { message = ""; amend = false } }
+            if (last != null && s.doing == null) Row(Modifier.weight(1f).clickable { amend = !amend; if (amend && message.isBlank()) w.draft = last.message else if (!amend && message == last.message) w.draft = "" }, verticalAlignment = Alignment.CenterVertically) { Checkbox(amend, null, Modifier.padding(12.dp)); Small("Refazer o último") } else Spacer(Modifier.weight(1f))
+            fun go(push: Boolean) { w.commitStaged(message, amend, push) { w.draft = ""; amend = false } }
             val ready = !w.busy && message.isNotBlank() && (amend || s.staged.isNotEmpty() || s.doing != null)
             Button(onClick = { go(false) }, enabled = ready) { Text("Commit") }
             Menu("commit", ready && s.remote != null && !amend, listOf(Act("Commit e enviar") { go(true) }))
@@ -186,7 +186,7 @@ private fun ColumnScope.ChangesTab(vm: IdeViewModel, s: Git.Status, ask: (Ask) -
     }
 }
 
-private fun LazyListScope.changes(title: String, l: List<Git.Change>, staged: Boolean, w: Workbench, vm: IdeViewModel, ask: (Ask) -> Unit) {
+private fun LazyListScope.changes(title: String, l: List<Git.Change>, staged: Boolean, w: Workbench, vm: IdeViewModel, close: () -> Unit, ask: (Ask) -> Unit) {
     if (l.isEmpty()) return
     item(key = title) { Section(title, l.size, if (staged) "Tirar tudo" else null, !w.busy) { w.unstage(l.map { it.path }) } }
     items(l, key = { title + it.path }) { c ->
@@ -196,7 +196,7 @@ private fun LazyListScope.changes(title: String, l: List<Git.Change>, staged: Bo
             Box(Modifier.weight(1f)) { Line(name(c.path), if (conflict) "em conflito" else c.path.substringBeforeLast('/', ""), if (conflict) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface, end = { Row {
                 IconButton(onClick = { if (staged) w.unstage(listOf(c.path)) else w.stage(listOf(c.path)) }, enabled = !w.busy) { Icon(if (staged) Icons.Default.Remove else Icons.Default.Add, (if (staged) "Tirar " else "Adicionar ") + name(c.path)) }
                 Menu(name(c.path), !w.busy, buildList {
-                    if (c.state != Git.State.DELETED) add(Act("Abrir") { vm.studio.hide(); vm.openFile(c.path) })
+                    if (c.state != Git.State.DELETED) add(Act("Abrir") { vm.studio.hide(); vm.openFile(c.path); close() })
                     if (conflict) { add(Act("Ficar com a minha versão") { w.resolve(c.path, true) }); add(Act("Ficar com a que chegou") { w.resolve(c.path, false) }) }
                     if (c.state != Git.State.NEW) add(Act("Histórico do ficheiro") { w.look(path = c.path) })
                     if (c.state == Git.State.NEW && !staged) add(Act("Ignorar") { w.ignore(c.path) })
@@ -322,7 +322,7 @@ private fun ColumnScope.RemotesTab(vm: IdeViewModel, s: Git.Status, ask: (Ask) -
 }
 
 @Composable
-private fun ColumnScope.SettingsTab(vm: IdeViewModel) {
+private fun ColumnScope.SettingsTab(vm: IdeViewModel, close: () -> Unit) {
     val w = vm.studio.work
     var name by remember { mutableStateOf(vm.store.gitName) }
     var email by remember { mutableStateOf(vm.store.gitEmail) }
@@ -343,7 +343,7 @@ private fun ColumnScope.SettingsTab(vm: IdeViewModel) {
         Small(if (vm.store.login.isEmpty()) "Sem conta ligada." else "Ligado como ${vm.store.login}")
         OutlinedButton(onClick = { vm.askToken = true }) { Text(if (vm.store.login.isEmpty()) "Ligar conta" else "Mudar token") }
         HorizontalDivider()
-        OutlinedButton(onClick = { w.openIgnore() }) { Text("Abrir .gitignore") }
+        OutlinedButton(onClick = { w.openIgnore(); close() }) { Text("Abrir .gitignore") }
         Small("Diz que ficheiros o Git não vê.")
         Spacer(Modifier.height(16.dp))
     }

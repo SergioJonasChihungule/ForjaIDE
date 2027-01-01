@@ -549,6 +549,9 @@ class OfflineTest {
         tap(By.text("Remotos")); see(By.text("Ligar repositório")); shot("12-git-remotos"); tap(By.text("Definições")); see(By.text("Quem assina os commits")); shot("12-git-definicoes")
         ide { a -> a.vm.studio.extras.create("lado.txt", "x") }; Thread.sleep(1500); ide { it.vm.studio.show(Tool.GIT); }; idle("ler"); ide { it.vm.studio.work.stash("meio") }; idle("guardar de lado"); assertEquals("" + ide { it.vm.message }, listOf("meio"), ide { a -> a.vm.studio.work.stashes.map { it.message } }); assertTrue(ide { it.vm.studio.work.status!!.changes.isEmpty() })
         ide { it.vm.studio.work.unstash(0, true) }; idle("repor"); assertEquals(listOf("lado.txt"), ide { a -> a.vm.studio.work.status!!.changes.map { it.path } })
+        // o mesmo Git, no menu lateral
+        ide { it.vm.studio.hide() }; tap(By.desc("Ficheiros")); tap(By.text("Git")); idle("abrir o Git no menu"); see(By.text("Adicionar tudo")); see(By.text("lado.txt")); shot("12-git-menu")
+        tap(By.text("Ramos")); see(By.text("Criar ramo")); tap(By.text("Ficheiros")); see(By.text("Toque longo para mais ações")); d.pressBack()
         ide { it.vm.studio.show(Tool.ASSISTANT) }; see(By.text("Chave da API")); shot("12-assistente"); ide { it.vm.studio.hide() }
     }
 

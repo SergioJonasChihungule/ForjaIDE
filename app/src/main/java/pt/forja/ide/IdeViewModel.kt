@@ -705,6 +705,8 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
     /** Erros da última compilação. Acompanham as edições, para as correções continuarem a acertar na linha certa. */
     var buildProblems by mutableStateOf<List<Problem>>(emptyList()); private set
     private fun finish(r: BuildResult?) { result = r; buildProblems = r?.problems ?: emptyList(); if (buildProblems.isNotEmpty()) analyze(0) }
+    /** A página aberta no menu lateral. */
+    var side by mutableStateOf(Side.FILES)
     var askToken by mutableStateOf(false)
     var askOverwrite by mutableStateOf<String?>(null)
     private var buildJob: Job? = null
