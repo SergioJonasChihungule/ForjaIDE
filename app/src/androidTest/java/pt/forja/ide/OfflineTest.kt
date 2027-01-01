@@ -359,7 +359,10 @@ class OfflineTest {
         start()
         create(); see(By.textContains("MainActivity.kt"))
         val src = "app/src/main/java/com/exemplo/minhaapp"; val res = "app/src/main/res"
-        tap(By.desc("Ficheiros")); see(By.desc("Criar em minhaapp")); Thread.sleep(800); shot("11-arvore"); tap(By.desc("Criar em minhaapp"))
+        tap(By.desc("Ficheiros")); for (t in listOf("manifests", "kotlin+java", "res", "Gradle Scripts")) see(By.text(t)); see(By.desc("Criar em com.exemplo.minhaapp")); Thread.sleep(800); shot("11-arvore")
+        // a outra vista mostra as pastas do disco, e volta-se à primeira sem perder o sítio
+        tap(By.desc("Mudar a vista")); tap(By.text("Projeto")); see(By.desc("Criar em minhaapp")); Thread.sleep(500); shot("11-arvore-projeto")
+        tap(By.desc("Mudar a vista")); tap(By.text("Android")); tap(By.desc("Criar em com.exemplo.minhaapp"))
         see(By.text("Ficheiro")); see(By.text("Mais usados aqui")); Thread.sleep(500); shot("11-perguntar"); tap(By.text("Pasta"))
         tap(By.text("data")); Thread.sleep(500); shot("11-pasta"); tap(By.text("Criar"))
         until("criar a pasta vazia") { "$src/data" in it.folders }

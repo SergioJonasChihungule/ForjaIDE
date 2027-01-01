@@ -22,6 +22,10 @@ class Store(context: Context) {
     var fontSize: Int
         get() = p.getInt("font", 13)
         set(v) { p.edit().putInt("font", v).apply() }
+    /** A vista da árvore de ficheiros. */
+    var treeView: pt.forja.core.ProjectTree.View
+        get() = pt.forja.core.ProjectTree.View.entries.firstOrNull { it.name == p.getString("treeView", null) } ?: pt.forja.core.ProjectTree.View.ANDROID
+        set(v) { p.edit().putString("treeView", v.name).apply() }
     /** O utilizador já passou pelo ecrã de instalação. */
     var setupSeen: Boolean
         get() = p.getBoolean("setup", false)
