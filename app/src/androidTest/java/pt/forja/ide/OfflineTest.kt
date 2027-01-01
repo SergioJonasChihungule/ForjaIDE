@@ -419,7 +419,7 @@ class OfflineTest {
     /** Git sem rede e mudanças feitas na pré-visualização. */
     @Test fun k_gitEEdicaoVisual() {
         start()
-        tap(By.text("Novo projeto")); tap(By.text("Criar")); see(By.textContains("MainActivity.kt"))
+        create(); see(By.textContains("MainActivity.kt"))
         val path = ide { it.vm.current!!.path }
         fun idle(what: String) { Thread.sleep(300); await(what, 60_000) { !it.studio.work.busy } }
         ide { it.vm.studio.show(Tool.GIT) }; idle("ler o Git"); tap(By.text("Criar repositório")); idle("criar o repositório")
@@ -445,12 +445,12 @@ class OfflineTest {
         d.executeShellCommand("svc wifi enable"); d.executeShellCommand("svc data enable")
         for (i in 1..60) { if (try { java.net.InetAddress.getByName("repo.maven.apache.org"); true } catch (_: java.io.IOException) { false }) break; Thread.sleep(1000) }
         start()
-        tap(By.text("Novo projeto")); tap(By.text("Criar")); see(By.textContains("MainActivity.kt"))
+        create(); see(By.textContains("MainActivity.kt"))
         fun idle(what: String, ms: Long = 120_000) { Thread.sleep(500); await(what, ms) { !it.studio.work.busy } }
         ide { it.vm.studio.show(Tool.LIBRARIES) }; see(By.text("Room")); shot("13-bibliotecas")
         for (r in listOf("Gson", "JUnit")) { ide { a -> a.vm.studio.work.add(pt.forja.core.Recipe.ALL.first { it.title == r }) }; idle("juntar $r"); assertTrue("$r: " + ide { it.vm.message }, ide { !it.vm.studio.work.missing }) }
         ide { it.vm.studio.hide() }
-        ide { a -> a.vm.studio.extras.create("app/src/test/java/com/exemplo/minhaapp/ContaTest.kt", "package com.exemplo.minhaapp\n\nimport com.google.gson.Gson\nimport org.junit.Assert.assertEquals\nimport org.junit.Test\n\nclass ContaTest {\n    @Test fun certo() = assertEquals(\"[1,2]\", Gson().toJson(listOf(1, 2)))\n    @Test fun errado() = assertEquals(1, 2)\n}\n") }
+        ide { a -> a.vm.studio.extras.create("app/src/test/java/com/exemplo/minhaapp/ContaTest.kt", "package com.exemplo.minhaapp\n\nimport com.google.gson.Gson\nimport org.junit.Assert.assertEquals\n\nclass ContaTest {\n    @org.junit.Test fun certo() = assertEquals(\"[1,2]\", Gson().toJson(listOf(1, 2)))\n    @org.junit.Test fun errado() = assertEquals(1, 2)\n}\n") }
         Thread.sleep(2000)
         ide { it.vm.studio.show(Tool.TESTS); it.vm.studio.work.test() }; idle("correr os testes", 300_000)
         assertEquals(ide { it.vm.output.joinToString("\n") + it.vm.message }, listOf("certo ok", "errado falhou"), ide { a -> a.vm.studio.work.tests.map { it.method + " " + it.result } }); shot("13-testes")
