@@ -20,4 +20,5 @@ for par in "vazio=Olá, Android!" "lista=Tarefas" "navegacao=Bem-vindo"; do
   adb shell pidof com.exemplo.$t || { adb logcat -d | grep -A30 "FATAL" | tail -60; exit 1; }
 done
 rm -f shots/files/*.apk
+for f in shots/files/10-*.png; do echo "IMG $(basename $f) $(base64 -w0 $f)"; done
 grep -q "^OK (9 tests)" test.txt
