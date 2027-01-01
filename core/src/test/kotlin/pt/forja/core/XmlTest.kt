@@ -52,7 +52,7 @@ class XmlTest {
         assertFalse("ViewGroup é abstrata", "ViewGroup" in labels(inside("<V|")))
         assertEquals(inside("<TextView\n        android:layout_width=\"|\"\n        android:layout_height=\"\""), take(inside("<Te|"), "TextView"))
         assertEquals("numa tag que já existe só muda o nome", inside("<Button| android:id=\"@+id/a\" />"), take(inside("<Bu| android:id=\"@+id/a\" />"), "Button"))
-        assertEquals("<LinearLayout\n    xmlns:android=\"${XmlSchema.ANDROID}\"\n    android:layout_width=\"|\"\n    android:layout_height=\"\"", take("<Lin|", "LinearLayout"))
+        assertEquals("<LinearLayout xmlns:android=\"${XmlSchema.ANDROID}\"\n    android:layout_width=\"|\"\n    android:layout_height=\"\"", take("<Lin|", "LinearLayout"))
         assertTrue(take(inside("<Gra|"), "Grafico").contains("<com.exemplo.ui.Grafico\n"))
         assertEquals(listOf("LinearLayout"), labels("<LinearLayout>\n</L|"))
         assertFalse("dentro de um texto não há vistas", "Button" in labels(inside("<TextView><|</TextView>")))
@@ -94,7 +94,7 @@ class XmlTest {
 
     @Test fun espacosDeNomes() {
         val x = take("<LinearLayout xmlns:android=\"${XmlSchema.ANDROID}\">\n    <com.exemplo.ui.Grafico esp|/>\n</LinearLayout>", "app:espessura")
-        assertEquals("<LinearLayout\n    xmlns:app=\"http://schemas.android.com/apk/res-auto\" xmlns:android=\"${XmlSchema.ANDROID}\">\n    <com.exemplo.ui.Grafico app:espessura=\"|\"/>\n</LinearLayout>", x)
+        assertEquals("<LinearLayout xmlns:app=\"http://schemas.android.com/apk/res-auto\"\n    xmlns:android=\"${XmlSchema.ANDROID}\">\n    <com.exemplo.ui.Grafico app:espessura=\"|\"/>\n</LinearLayout>", x)
         assertEquals("usa o prefixo do ficheiro", "a:text", labels("<TextView xmlns:a=\"${XmlSchema.ANDROID}\" tex|/>").first())
         assertEquals("<shape xmlns:android=\"${XmlSchema.ANDROID}\"|>", take("<shape xm|>", "xmlns:android", "$app/drawable/x.xml"))
         assertEquals(listOf("linhas", "barras"), labels("<com.exemplo.ui.Grafico app:modo=\"|\"/>"))
@@ -188,6 +188,44 @@ class XmlTest {
         assertEquals("<a b=|", show(XmlText.onType(Edit("<a b=\"\"", 6), Edit("<a b=\"", 5))))
     }
 
+    // ---- formatar e comentar ----
+
+    private fun f(s: String, p: String = layout) = XmlFormat.format(p, s)
+    @Test fun formatar() {
+        val r = "<?xml version=\"1.0\"?>\n<LinearLayout xmlns:android=\"u\"\n    android:id=\"@+id/a\">\n\n    <!-- nota -->\n    <Button\n        android:text=\"a > b\"\n        android:id=\"@+id/b\" /> <!-- ao lado -->\n    <View android:id=\"@+id/c\" />\n    <FrameLayout></FrameLayout>\n</LinearLayout>\n"
+        assertEquals(r, f("<?xml version=\"1.0\"?><LinearLayout xmlns:android=\"u\" android:id=\"@+id/a\">\n\n<!-- nota -->\n  <Button android:text = \"a > b\"   android:id=\"@+id/b\"/> <!-- ao lado -->\n<View\n  android:id=\"@+id/c\"></View><FrameLayout></FrameLayout></LinearLayout>".replace("></View>", "/>")))
+        assertEquals(r, f(r))
+        val v = "<resources>\n    <string name=\"a\" translatable=\"false\">  Olá <b>tu</b>\n e eu </string>\n    <string name=\"v\"> </string>\n    <style name=\"s\">\n        <item name=\"x\">1</item>\n    </style>\n    <string name=\"c\"><![CDATA[ <a>  ]]></string>\n</resources>\n"
+        assertEquals("o texto fica tal e qual", v, f(v.replace("    <", "<").replace("a\" t", "a\"\n t"), "$app/values/x.xml"))
+        for (x in listOf("<a><b></a>", "<a b=\"1></a>", "<a b></a>", "<a>", "</a>", "", "<a><!-- x</a>")) assertEquals(x, null, f(x))
+        val e = XmlFormat.format(layout, Edit("<a  x=\"1\"   y=\"2\"/>", 13))!!
+        assertEquals("o cursor fica na mesma letra", "<a\n    x=\"1\"\n    y|=\"2\" />\n", show(e))
+    }
+
+    @Test fun comentar() {
+        fun c(s: String): String { val n = s.count { it == '|' }; val a = s.indexOf('|'); val t = s.replace("|", ""); return XmlFormat.toggleComment(Edit(t, a, if (n > 1) s.lastIndexOf('|') - 1 else a))?.let { show(it) } ?: "nada" }
+        assertEquals("<a>\n    <!-- <b />| -->\n</a>", c("<a>\n    <b />|\n</a>"))
+        assertEquals("<a>\n    <b />|\n</a>", c("<a>\n    <!-- <b />| -->\n</a>"))
+        assertEquals("um atributo leva o elemento todo", "<a>\n    <!-- <b\n        x|=\"1\"\n        y=\"2\" /> -->\n</a>", c("<a>\n    <b\n        x|=\"1\"\n        y=\"2\" />\n</a>"))
+        assertEquals("e a tag que abre leva o que tem dentro", "<a>\n    <!-- <b>|\n        <c />\n    </b> -->\n</a>", c("<a>\n    <b>|\n        <c />\n    </b>\n</a>"))
+        val n = c("<a>\n    |<b>\n        <!-- x -->\n    </b>|\n</a>")
+        assertEquals("<a>\n    |<!-- <b>\n        &lt;!&ndash; x &ndash;&gt;\n    </b> -->\n</a>", n)
+        assertEquals("<a>\n    |<b>\n        <!-- x -->\n    </b>\n</a>", c(n))
+        assertEquals("nada", c("<a>|\n</a>")); assertEquals("nada", c("<a>\n|\n</a>")); assertEquals("nada", c("<?xml version=\"1.0\"?>|\n<a/>"))
+    }
+
+    /** Nos modelos, a partir de qualquer linha: formatar não muda nada à segunda, comentar deixa o XML válido e volta atrás. */
+    @Test fun formatarEComentarOsModelos() {
+        val d = tmp()
+        val all = Templates.ALL.flatMap { t -> Templates.create(d, t.id, "a.b", t.id).texts().filterKeys { it.endsWith(".xml") }.toList() }
+        assertTrue(all.size > 20)
+        fun valid(s: String) { javax.xml.parsers.DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(s.byteInputStream()) }
+        for ((p, s) in all) {
+            val r = f(s, p) ?: throw AssertionError("$p não se formatou"); assertEquals(p, r, f(r, p)); valid(r)
+            for (i in 0..s.length) XmlFormat.toggleComment(Edit(s, i))?.let { e -> valid(e.text); assertEquals("$p $i", s, XmlFormat.toggleComment(e)?.text) }
+        }
+    }
+
     /** Em nenhuma posição de um ficheiro normal, nem com ele cortado a meio, há erros; e o que se aceita fica onde devia. */
     @Test fun todasAsPosicoes() {
         val all = listOf(
@@ -206,7 +244,7 @@ class XmlTest {
         var s = take("<Lin|", "LinearLayout"); s = take(s, "match_parent"); s = take(s, "match_parent")
         s = type(s, " "); s = take(s, "android:orientation"); s = take(s, "vertical"); s = type(s, ">"); s = type(s, "\n")
         s = take(s.replace("|", "<Te|"), "TextView"); s = take(s, "wrap_content"); s = take(s, "wrap_content"); s = type(s, "\n"); s = take(s, "android:text"); s = take(s, "@string/ola"); s = type(s, " /")
-        assertEquals("<LinearLayout\n    xmlns:android=\"${XmlSchema.ANDROID}\"\n    android:layout_width=\"match_parent\"\n    android:layout_height=\"match_parent\" android:orientation=\"vertical\">\n    <TextView\n        android:layout_width=\"wrap_content\"\n        android:layout_height=\"wrap_content\"\n        android:text=\"@string/ola\" />|\n</LinearLayout>", s)
+        assertEquals("<LinearLayout xmlns:android=\"${XmlSchema.ANDROID}\"\n    android:layout_width=\"match_parent\"\n    android:layout_height=\"match_parent\" android:orientation=\"vertical\">\n    <TextView\n        android:layout_width=\"wrap_content\"\n        android:layout_height=\"wrap_content\"\n        android:text=\"@string/ola\" />|\n</LinearLayout>", s)
         assertTrue(ProjectIndex().syntax(layout, s.replace("|", "")).isEmpty())
     }
 

@@ -345,7 +345,7 @@ private fun shortcut(vm: IdeViewModel, f: OpenFile, k: androidx.compose.ui.input
     when (k.key) {
         Key.Z -> vm.step(f, !k.isShiftPressed)
         Key.Y -> vm.step(f, false)
-        Key.Slash -> vm.apply(f, Editing::toggleComment)
+        Key.Slash -> vm.comment(f)
         Key.D -> vm.apply(f, Editing::duplicateLine)
         Key.L -> vm.format(f)
         Key.B -> vm.goToDefinition()

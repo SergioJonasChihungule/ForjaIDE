@@ -163,7 +163,7 @@ private fun actions(vm: IdeViewModel): List<Found> {
     ThemeMode.entries.forEach { t -> add("Tema ${t.label.lowercase()}") { vm.chooseTheme(t) } }
     if (f != null) {
         add("Formatar código", f.name) { vm.format(f) }; add("Importar o que falta", f.name) { vm.fixImports(f) }; add("Ir para a definição") { vm.goToDefinition() }; add("Procurar utilizações") { vm.findUsages() }
-        add("Comentar linha") { vm.apply(f, Editing::toggleComment) }; add("Duplicar linha") { vm.apply(f, Editing::duplicateLine) }; add("Apagar linha") { vm.apply(f, Editing::deleteLine) }
+        add("Comentar linha") { vm.comment(f) }; add("Duplicar linha") { vm.apply(f, Editing::duplicateLine) }; add("Apagar linha") { vm.apply(f, Editing::deleteLine) }
         add("Extrair texto para recurso") { s.askExtract() }; add("Pôr ou tirar marcador") { s.toggleMark() }
     }
     return l

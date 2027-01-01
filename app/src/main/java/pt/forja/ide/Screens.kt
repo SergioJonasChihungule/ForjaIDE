@@ -307,7 +307,7 @@ private fun Bar(vm: IdeViewModel, wide: Boolean, openTree: () -> Unit, onRename:
                     It("Escolher cor") { vm.studio.show(Tool.COLOR) }
                     It("Pôr ou tirar marcador") { vm.studio.toggleMark() }
                     HorizontalDivider()
-                    It("Comentar linha") { vm.apply(f, Editing::toggleComment) }
+                    It("Comentar linha") { vm.comment(f) }
                     It("Duplicar linha") { vm.apply(f, Editing::duplicateLine) }
                     It("Apagar linha") { vm.apply(f, Editing::deleteLine) }
                     It("Mover linha para cima") { vm.apply(f) { Editing.moveLine(it, true) } }

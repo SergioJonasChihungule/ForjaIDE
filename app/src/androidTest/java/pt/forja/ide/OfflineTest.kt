@@ -518,6 +518,10 @@ class OfflineTest {
         type("@app"); offers("@string/app_name"); shot("11-xml-recurso"); tap(By.textStartsWith("@string/app_name")); Thread.sleep(500)
         type(" /"); Thread.sleep(700)
         assertTrue(text(), text().contains("    <Button\n        android:layout_width=\"wrap_content\"\n        android:layout_height=\"wrap_content\" android:text=\"@string/app_name\" />\n</LinearLayout>"))
+        ide { a -> a.vm.format(a.vm.current!!) }; Thread.sleep(300)
+        val good = text(); assertTrue(good, good.contains("        android:layout_height=\"wrap_content\"\n        android:text=\"@string/app_name\" />\n"))
+        ide { a -> val f = a.vm.current!!; f.value = f.value.copy(selection = androidx.compose.ui.text.TextRange(f.value.text.indexOf("android:text"))); a.vm.comment(f) }; Thread.sleep(300)
+        assertTrue(text(), text().contains("    <!-- <Button\n") && text().contains(" /> -->\n")); ide { a -> a.vm.comment(a.vm.current!!) }; assertEquals(good, text())
         File("/sdcard/ForjaProjetos/Minha app/app/src/main/res/layout/prova.xml").let { f -> ide { it.vm.deleteFile("app/src/main/res/layout/prova.xml") }; Thread.sleep(1500); assertTrue("O ficheiro de prova ficou no projeto", !f.exists()) }
     }
 

@@ -143,7 +143,7 @@ class XmlAssist(private val android: XmlCatalog) {
             need.forEachIndexed { i, a -> attrs.add("$a=\"${if (i == 0) "|" else ""}\"") }
             if (attrs.isEmpty()) return if (w.kind == XmlKind.VALUES && tag == "resources") "$tag>\n$base    |\n$base</$tag>" else "$tag|"
             val end = if (w.kind == XmlKind.VALUES && tag in VALUE_TAGS) "></$tag>" else ""
-            val t = if (attrs.size == 1) "$tag ${attrs[0]}$end" else tag + attrs.joinToString("") { "\n$base    $it" } + end
+            val t = if (attrs.size == 1) "$tag ${attrs[0]}$end" else tag + attrs.mapIndexed { i, x -> if (i == 0 && x.startsWith("xmlns:")) " $x" else "\n$base    $x" }.joinToString("") + end
             return if ('|' in t) t else "$t|"
         }
         val q = s.substring(p.start, at)
@@ -215,7 +215,7 @@ class XmlAssist(private val android: XmlCatalog) {
         val common = XmlSchema.COMMON_ATTRS.withIndex().associate { it.value to it.index }
         val need = XmlSchema.required(w.kind, node.name, p.stack.lastOrNull()?.name)
         val spaces = XmlSchema.SPACES.mapValues { (_, uri) -> prefixOf(p.stack, node, uri) }
-        fun declare(k: String) = if (spaces[k] != null) emptyList() else { val e = root.start + 1 + root.name.length; listOf(Change(e, e, "\n" + s.substring(Editing.lineStart(s, root.start)).takeWhile { it == ' ' } + "    xmlns:$k=\"${XmlSchema.SPACES[k]}\"")) }
+        fun declare(k: String) = if (spaces[k] != null) emptyList() else { val e = root.start + 1 + root.name.length; listOf(Change(e, e, " xmlns:$k=\"${XmlSchema.SPACES[k]}\"" + if (s.getOrNull(e) == ' ') "\n" + s.substring(Editing.lineStart(s, root.start)).takeWhile { it == ' ' } + "   " else "")) }
         val out = ArrayList<Item>()
         fun add(space: String, n: String, a: XmlAttr?, rank: Int) {
             val full = (spaces[space] ?: space) + ":" + n

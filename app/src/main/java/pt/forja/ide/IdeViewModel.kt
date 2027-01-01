@@ -49,6 +49,7 @@ import pt.forja.core.Symbol
 import pt.forja.core.Templates
 import pt.forja.core.XmlAssist
 import pt.forja.core.XmlCatalog
+import pt.forja.core.XmlFormat
 import pt.forja.core.XmlText
 import java.io.File
 
@@ -442,8 +443,18 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
     }
     fun goToLine(n: Int) { current?.let { goTo(it, Editing.offsetOfLine(it.value.text, n)) } }
     fun format(f: OpenFile) {
-        if (!f.path.endsWith(".kt") && !f.path.endsWith(".kts")) { message = "Só é possível formatar Kotlin"; return }
+        if (XmlFormat.handles(f.path)) {
+            val e = f.edit
+            val r = XmlFormat.format(f.path, e) ?: run { message = "Há uma tag ou umas aspas por fechar. Corrige isso primeiro e formata depois."; return }
+            if (r.text != e.text) replace(f, r)
+            return
+        }
+        if (!f.path.endsWith(".kt") && !f.path.endsWith(".kts")) { message = "Só é possível formatar Kotlin e XML"; return }
         apply(f) { val t = Editing.format(it.text); Edit(t, Editing.offsetOfLine(t, Editing.lineOf(it.text, it.start))) }
+    }
+    fun comment(f: OpenFile) {
+        if (!XmlFormat.handles(f.path)) { apply(f, Editing::toggleComment); return }
+        replace(f, XmlFormat.toggleComment(f.edit) ?: run { message = "Põe o cursor no elemento que queres comentar. A raiz não pode ficar em comentário."; return })
     }
     fun fixImports(f: OpenFile) {
         val fixes = f.problems.flatMap { p ->
