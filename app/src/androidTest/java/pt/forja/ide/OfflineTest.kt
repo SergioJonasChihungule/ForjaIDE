@@ -344,10 +344,10 @@ class OfflineTest {
     /** A galeria: experimenta-se o ecrã antes de criar, e um projeto de Kotlin puro não propõe nada do Compose. */
     @Test fun k_galeriaDeModelos() {
         start()
-        tap(By.text("Novo projeto")); see(By.text("Loja com carrinho")); Thread.sleep(2500); shot("12-compose")
+        tap(By.text("Novo projeto")); see(By.text("Lista de tarefas")); Thread.sleep(2500); shot("12-compose")
         tap(By.text("Atividade Compose vazia")); see(By.text("Tocaste 0 vezes")); tap(By.text("Tocar")); see(By.text("Tocaste 1 vezes")); shot("12-experimentar")
-        d.pressBack(); see(By.text("Loja com carrinho")); tap(By.text("Kotlin puro")); see(By.text("Bloco de notas")); Thread.sleep(2500); shot("12-kotlin")
-        assertTrue("O Compose não pode aparecer aqui", !d.hasObject(By.text("Loja com carrinho")))
+        d.pressBack(); see(By.text("Lista de tarefas")); tap(By.text("Kotlin puro")); see(By.text("Atividade Kotlin vazia")); Thread.sleep(2500); shot("12-kotlin")
+        assertTrue("O Compose não pode aparecer aqui", !d.hasObject(By.text("Lista de tarefas")))
         tap(By.text("Ecrã com XML")); see(By.text("Criar projeto")); Thread.sleep(1000); shot("12-xml"); tap(By.text("Criar projeto")); see(By.textContains("MainActivity.kt"))
         until("abrir o projeto") { vm -> vm.tree.any { it.endsWith("layout/activity_main.xml") } }
         ide { it.vm.mode = Mode.DESIGN }; see(By.textContains("Kotlin puro, sem Compose")); ide { it.vm.mode = Mode.CODE }

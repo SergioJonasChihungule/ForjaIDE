@@ -55,7 +55,8 @@ fun NewProjectScreen(onClose: () -> Unit, onCreate: (String, String, String) -> 
         }
         key(group) {
             LazyVerticalGrid(
-                GridCells.Adaptive(148.dp), Modifier.weight(1f), state = grids.getValue(group), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 24.dp),
+                // cabem dois cartões por fila mesmo num ecrã de 320 dp
+                GridCells.Adaptive(132.dp), Modifier.weight(1f), state = grids.getValue(group), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 24.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 item(span = { GridItemSpan(maxLineSpan) }) { Text(group.about, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -80,7 +81,7 @@ private fun Tile(t: Templates.Template, e: PreviewEngine, go: () -> Unit) {
         // as linhas reservadas deixam os cartões de cada fila com a mesma altura
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(t.title, style = MaterialTheme.typography.titleSmall, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(t.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, minLines = 3, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            Text(t.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, minLines = 4, maxLines = 4, overflow = TextOverflow.Ellipsis)
         }
     }
 }
