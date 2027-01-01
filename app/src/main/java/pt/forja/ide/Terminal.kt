@@ -13,6 +13,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -116,7 +117,7 @@ fun TerminalView(t: Terminal, size: Int, modifier: Modifier = Modifier, readOnly
             }
         }
         if (!readOnly) {
-            var v by remember { mutableStateOf(TextFieldValue("")) }
+            var v by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue("")) }
             var back by remember { mutableIntStateOf(0) }
             fun put(x: String, at: Int = x.length) { v = TextFieldValue(x, TextRange(at.coerceIn(0, x.length))) }
             fun recall(d: Int) { back = (back + d).coerceIn(0, t.history.size); put(if (back == 0) "" else t.history[t.history.size - back]) }

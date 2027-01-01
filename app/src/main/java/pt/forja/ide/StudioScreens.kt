@@ -159,7 +159,7 @@ private fun actions(vm: IdeViewModel): List<Found> {
     Tool.entries.filter { it != Tool.HOME && it != Tool.SEARCH }.forEach { t -> add(t.label, t.about) { s.show(t) } }
     add("Compilar e instalar") { vm.build() }; add("Compilar no GitHub") { vm.buildOnline() }; add("Fechar projeto") { vm.close() }
     Mode.entries.zip(listOf("Código", "Dividir", "Design")).forEach { (m, n) -> add("Vista $n") { vm.mode = m } }
-    Panel.entries.forEach { p -> add("Painel ${p.label}") { vm.panel = p } }
+    Panel.entries.forEach { p -> add("Painel ${p.label}") { vm.ask(p) } }
     ThemeMode.entries.forEach { t -> add("Tema ${t.label.lowercase()}") { vm.chooseTheme(t) } }
     if (f != null) {
         add("Formatar código", f.name) { vm.format(f) }; add("Importar o que falta", f.name) { vm.fixImports(f) }; add("Ir para a definição") { vm.goToDefinition() }; add("Procurar utilizações") { vm.findUsages() }

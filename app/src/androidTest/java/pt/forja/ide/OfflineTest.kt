@@ -101,7 +101,7 @@ class OfflineTest {
         // a app abre sozinha e os registos dela chegam ao IDE
         see(By.pkg("com.exemplo.minhaapp").text("Olá, Android!"), 60_000); shot("7-app"); Thread.sleep(3000)
         ctx.startActivity(ctx.packageManager.getLaunchIntentForPackage(ctx.packageName)!!.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        see(By.text("Registos da app")); Thread.sleep(1500)
+        see(By.desc("Painel inferior")); assertEquals("Abrir a app não pode tapar o código", null, ide { it.vm.panel }); tap(By.desc("Painel inferior")); see(By.text("Registos da app")); Thread.sleep(1500)
         val logs = ide { AppLog.lines.toList() }; shot("7-registos")
         println("FORJA registos da app: ${logs.size} linhas, ${logs.take(2)}")
         assertTrue("Não chegaram registos da app: $logs", logs.size > 3 && logs[0].contains("com.exemplo.minhaapp arrancou"))
@@ -128,9 +128,36 @@ class OfflineTest {
         ide { a -> a.vm.apply(a.vm.current!!) { Edit(it.text.replaceFirst("import ", "import android.util.Log\nimport "), 0) } }
         Thread.sleep(3000)
         println("FORJA sugestão " + ide { a -> val f = a.vm.current!!; "aba=${f.problems.map { it.message }} direto=${a.vm.index.problems(f.path, f.value.text).map { it.message }} abas=${a.vm.tabs.size} mensagem=${a.vm.message}" } + " início=" + ide { it.vm.current!!.value.text.take(90) }.replace('\n', '|'))
-        tap(By.text("Problemas 1")); see(By.text("Import não utilizado")); see(By.text("Corrigir tudo")); shot("7b-sugestao")
+        ide { it.vm.ask(Panel.PROBLEMS) }; see(By.text("Problemas 1")); see(By.text("Import não utilizado")); see(By.text("Corrigir tudo")); shot("7b-sugestao")
         tap(By.text("Remover import")); see(By.text("Sem problemas."))
         assertEquals(before, ide { it.vm.current!!.value.text })
+    }
+
+    /** A folha de baixo segue o dedo, fica onde é largada e sai da frente quando se escreve código. */
+    @Test fun db_painelArrastavel() {
+        d.executeShellCommand("settings put secure show_ime_with_hard_keyboard 1")
+        start(); tap(By.text("Minha app")); see(By.clazz("android.widget.EditText")); see(By.desc("Painel inferior")); Thread.sleep(1500)
+        fun pill() = d.findObject(By.desc("Painel inferior")).visibleCenter
+        fun drag(by: Int) { val p = pill(); d.swipe(p.x, p.y, p.x, p.y + by, 60); Thread.sleep(900) }
+        fun editor() = ide { it.vm.current!!.window.height }
+        assertTrue("Fechada, a folha não mostra separadores", !d.hasObject(By.text("Saída de compilação")))
+        val whole = editor(); val y0 = pill().y; shot("7c-fechada")
+        drag(-200); see(By.text("Saída de compilação")); val y1 = pill().y; shot("7c-aberta")
+        assertTrue("A barra devia ter subido com o dedo: $y0 para $y1", y0 - y1 in 150..230)
+        drag(-80); val y2 = pill().y; assertTrue("Devia ficar mais alta: $y1 para $y2", y1 - y2 in 40..110); shot("7c-mais-alta")
+        assertTrue("O editor devia ter encolhido", editor() < whole - 150)
+        // a escrever código: a folha dá lugar aos símbolos e volta depois
+        ide { a -> a.vm.sheetHeight = 200f }; Thread.sleep(900)
+        val box = d.findObject(By.clazz("android.widget.EditText")).visibleBounds; d.click(box.centerX(), box.top + 40)
+        see(By.desc("Anular")); Thread.sleep(1200); shot("7c-teclado")
+        assertTrue("O teclado devia estar aberto", ide { it.window.decorView.rootWindowInsets.isVisible(android.view.WindowInsets.Type.ime()) })
+        assertTrue("Com o teclado aberto a folha não pode aparecer", !d.hasObject(By.text("Saída de compilação")) && !d.hasObject(By.desc("Painel inferior")))
+        d.pressBack(); see(By.text("Saída de compilação")); see(By.desc("Painel inferior"))
+        // a escrever dentro da folha, é ela que fica
+        ide { it.vm.ask(Panel.LOGCAT) }; tap(By.text("Filtrar por etiqueta ou texto")); Thread.sleep(1800); shot("7c-filtro")
+        assertTrue("O filtro tem de continuar à vista", d.hasObject(By.text("Filtrar por etiqueta ou texto")) && !d.hasObject(By.desc("Anular")))
+        d.pressBack(); see(By.desc("Painel inferior")); Thread.sleep(900)
+        drag(350); assertEquals("Arrastar até baixo fecha", null, ide { it.vm.panel }); assertTrue(!d.hasObject(By.text("Saída de compilação")))
     }
 
     private fun cursor(what: String) {
@@ -164,7 +191,9 @@ class OfflineTest {
         start()
         tap(By.text("Minha app")); see(By.clazz("android.widget.EditText")); Thread.sleep(2000)
         val b = d.findObject(By.clazz("android.widget.EditText")).visibleBounds
-        d.click(b.centerX(), b.bottom - 30)
+        // a barra de estado flutua sobre o fundo: toca logo acima dela
+        fun low() = ide { it.vm.current!!.window.height } - 30
+        d.click(b.centerX(), b.top + low())
         cursor("tocar-em-baixo$s")
         assertTrue("O toque devia ter ido para uma linha baixa", ide { Editing.lineOf(it.vm.current!!.value.text, it.vm.current!!.value.selection.start) } > 8)
         repeat(30) { d.pressEnter() }; cursor("trinta-linhas$s")
@@ -175,7 +204,7 @@ class OfflineTest {
         // fechar o teclado e tocar por baixo da última linha: ao reabrir, o teclado não pode tapar o cursor
         d.pressBack(); Thread.sleep(1500)
         val c = d.findObject(By.clazz("android.widget.EditText")).visibleBounds
-        d.click(c.centerX(), c.bottom - 30); cursor("reabrir$s")
+        d.click(c.centerX(), c.top + low()); cursor("reabrir$s")
     }
 
     private fun until(what: String, f: (IdeViewModel) -> Boolean) { for (i in 1..100) { if (ide { f(it.vm) }) return; Thread.sleep(100) }; shot("falhou"); throw AssertionError("Não aconteceu: $what. Mensagem: ${ide { it.vm.message }}") }
@@ -278,6 +307,8 @@ class OfflineTest {
     @Test fun g_editorComCompilador() {
         start(); tap(By.text("Minha app"))
         await("a análise não arrancou") { it.analyzer.state == AnalysisState.READY }
+        // os testes do cursor deixam este ficheiro com texto a meio dos imports
+        ide { a -> a.vm.apply(a.vm.current!!) { Edit("package com.exemplo.minhaapp\n\nimport androidx.compose.material3.Text\nimport androidx.compose.runtime.Composable\n\n@Composable\nfun Saudar() {\n    Text(\"Bom dia\")\n}\n\n", 0) } }; Thread.sleep(1500)
         val end = ide { a -> a.vm.current!!.value.text.length }
         ide { a -> a.vm.goTo(a.vm.current!!.path, end) }
         tap(By.clazz("android.widget.EditText")); ide { a -> val f = a.vm.current!!; f.value = f.value.copy(selection = androidx.compose.ui.text.TextRange(f.value.text.length)) }; Thread.sleep(500)

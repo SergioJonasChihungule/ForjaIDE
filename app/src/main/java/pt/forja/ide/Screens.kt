@@ -29,9 +29,6 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material3.*
-import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.gestures.draggable
-import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Search
@@ -41,7 +38,14 @@ import androidx.compose.material.icons.filled.Splitscreen
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.ui.graphics.Color
+import androidx.compose.runtime.saveable.SaveableStateHolder
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -67,7 +71,7 @@ fun Root(vm: IdeViewModel) {
     LaunchedEffect(vm.message) { vm.message?.let { vm.message = null; launch { snack.currentSnackbarData?.dismiss(); snack.showSnackbar(it) } } }
     Box(Modifier.fillMaxSize().safeDrawingPadding()) {
         if (vm.setup) SetupScreen(vm) else if (vm.project == null) ProjectsScreen(vm) else IdeScreen(vm)
-        SnackbarHost(snack, Modifier.align(Alignment.BottomCenter))
+        SnackbarHost(snack, Modifier.align(Alignment.BottomCenter).padding(bottom = if (vm.project != null) 72.dp else 0.dp))
     }
     vm.crash?.let { t ->
         AlertDialog(
@@ -229,12 +233,25 @@ private fun Work(vm: IdeViewModel, wide: Boolean, modifier: Modifier, openTree: 
     var surrounding by remember { mutableStateOf(false) }
     var line by remember { mutableStateOf(false) }
     LaunchedEffect(vm.current) { vm.refreshStructure() }
+    val sheet = rememberSheet(vm)
+    val ime = WindowInsets.isImeVisible
+    // guarda filtros e comandos a meio enquanto a folha está escondida
+    val saved = rememberSaveableStateHolder()
+    val keyboard = LocalSoftwareKeyboardController.current
+    LaunchedEffect(vm.asked) { if (vm.asked > 0) keyboard?.hide() }
+    // com o ecrã desligado o Android pode parar o compilador a meio
+    val view = LocalView.current
+    DisposableEffect(vm.phase) { view.keepScreenOn = vm.phase == BuildPhase.RUNNING; onDispose { view.keepScreenOn = false } }
     Column(modifier) {
         Bar(vm, wide, openTree, { renaming = vm.word() }, { surrounding = true }, { line = true })
         Tabs(vm)
-        Box(Modifier.weight(1f)) {
-            val f = vm.current
-            val isKt = f?.path?.endsWith(".kt") == true
+        val f = vm.current
+        val isKt = f?.path?.endsWith(".kt") == true
+        // por cima do código flutua; a pré-visualização fica inteira, com a barra por baixo
+        val floats = vm.mode != Mode.DESIGN && !(vm.mode == Mode.SPLIT && isKt && wide)
+        LaunchedEffect(floats) { if (!floats) vm.cover = 0 }
+        Column(Modifier.weight(1f).onSizeChanged { sheet.area = it.height }) {
+        Box(Modifier.weight(1f).fillMaxWidth()) {
             val editor: @Composable (Modifier) -> Unit = { m -> if (f == null) Box(m, contentAlignment = Alignment.Center) { Text("Abre um ficheiro na árvore do projeto.") } else key(f) { Editor(vm, f, m) } }
             when {
                 vm.mode == Mode.DESIGN -> PreviewPane(vm, Modifier.fillMaxSize())
@@ -242,8 +259,12 @@ private fun Work(vm: IdeViewModel, wide: Boolean, modifier: Modifier, openTree: 
                 vm.mode == Mode.SPLIT && isKt -> Column(Modifier.fillMaxSize()) { PreviewPane(vm, Modifier.weight(1f).fillMaxWidth()); HorizontalDivider(); editor(Modifier.weight(1f).fillMaxWidth()) }
                 else -> editor(Modifier.fillMaxSize())
             }
+            if (floats) Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { vm.cover = it.height }, horizontalAlignment = Alignment.CenterHorizontally) { Bottom(vm, f, sheet, ime) }
         }
-        Panels(vm)
+        if (!floats) Column(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) { Bottom(vm, null, sheet, ime) }
+        // a escrever código, o teclado fica com o espaço da folha; ela volta quando ele fechar
+        if (!ime || sheet.focused) Panels(vm, sheet, ime, saved)
+        }
     }
     vm.current?.let { f -> if (surrounding) SurroundDialog(vm, f) { surrounding = false } }
     if (line) NameDialog("Ir para a linha", "", "Ir", { line = false }, "Número") { n -> n.toIntOrNull()?.let { vm.goToLine(it) } }
@@ -278,6 +299,9 @@ private fun Bar(vm: IdeViewModel, wide: Boolean, openTree: () -> Unit, onRename:
                 It("Ferramentas") { vm.studio.show(Tool.HOME) }
                 HorizontalDivider()
                 if (f != null) {
+                    It("Anular", f.canUndo) { vm.step(f, true) }
+                    It("Refazer", f.canRedo) { vm.step(f, false) }
+                    HorizontalDivider()
                     It("Formatar código") { vm.format(f) }
                     It("Importar o que falta") { vm.fixImports(f) }
                     It("Organizar imports", f.path.endsWith(".kt")) { vm.apply(f) { e -> val t = Editing.optimizeImports(e.text); e.copy(text = t, start = (e.start + t.length - e.text.length).coerceIn(0, t.length), end = (e.start + t.length - e.text.length).coerceIn(0, t.length)) } }
@@ -399,36 +423,36 @@ private fun NameDialog(title: String, initial: String, confirm: String, onClose:
 
 // ---- painéis inferiores ----
 
+/** O que fica no fundo do editor: os símbolos com o teclado aberto, a barra de estado sem ele. */
 @Composable
-private fun Panels(vm: IdeViewModel) {
-    val editor = vm.tabs.flatMap { it.problems } + vm.otherProblems
-    // os da última compilação só contam onde o editor ainda não diz o mesmo
-    val problems = editor + vm.buildProblems.filter { b -> editor.none { it.file == b.file && it.line == b.line && it.severity == b.severity } }
-    var height by remember { mutableFloatStateOf(260f) }
+private fun Bottom(vm: IdeViewModel, f: OpenFile?, sheet: Sheet, ime: Boolean) {
     val density = LocalDensity.current
-    if (vm.phase == BuildPhase.RUNNING || vm.deploying) Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-        Column(Modifier.fillMaxWidth()) {
-            LinearProgressIndicator(progress = { vm.progress }, modifier = Modifier.fillMaxWidth())
-            Text(vm.buildStatus, Modifier.padding(horizontal = 16.dp, vertical = 10.dp), style = MaterialTheme.typography.titleSmall)
-        }
-    }
-    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer)) {
-        // com o teclado aberto, as linhas de código precisam mais deste espaço
-        if (vm.panel != null || !WindowInsets.isImeVisible) Row(
-            Modifier.fillMaxWidth().draggable(rememberDraggableState { d -> height = (height - d / density.density).coerceIn(140f, 620f) }, Orientation.Vertical).horizontalScroll(rememberScrollState())
-        ) {
+    val room by remember(density) { derivedStateOf { sheet.area - sheet.px > with(density) { 220.dp.toPx() } } }
+    if (f != null && (if (ime) !sheet.focused else room)) { PairHint(vm, f); LineFixes(vm, f) }
+    if (!ime) StatusPill(vm, sheet) else if (f != null && f.focused && !sheet.focused) SymbolBar(vm, f)
+}
+
+@Composable
+private fun Panels(vm: IdeViewModel, sheet: Sheet, ime: Boolean, saved: SaveableStateHolder) {
+    val visible by remember { derivedStateOf { sheet.px > 0f } }
+    DisposableEffect(sheet) { onDispose { sheet.focused = false } }
+    if (!visible && vm.panel == null) return
+    val problems = allProblems(vm)
+    Column(Modifier.fillMaxWidth().sheetHeight(sheet, ime).background(MaterialTheme.colorScheme.surfaceContainer).onFocusChanged { sheet.focused = it.hasFocus }) {
+        Row(Modifier.fillMaxWidth().dragsSheet(vm, sheet).horizontalScroll(rememberScrollState())) {
             Panel.entries.forEach { p ->
-                val on = vm.panel == p
-                Column(Modifier.width(IntrinsicSize.Max).clickable { vm.panel = if (on) null else p }) {
+                val on = vm.tab == p
+                Column(Modifier.width(IntrinsicSize.Max).clickable { vm.panel = p }) {
                     val n = if (p == Panel.PROBLEMS && problems.isNotEmpty()) " ${problems.size}" else ""
                     Text(p.label + n, Modifier.padding(horizontal = 14.dp, vertical = 13.dp), style = MaterialTheme.typography.labelLarge, maxLines = 1, color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                     Box(Modifier.fillMaxWidth().height(3.dp).background(if (on) MaterialTheme.colorScheme.primary else Color.Transparent))
                 }
             }
         }
-        vm.panel?.let { p ->
-            HorizontalDivider()
-            Box(Modifier.fillMaxWidth().height(height.dp)) {
+        HorizontalDivider()
+        val p = vm.tab
+        saved.SaveableStateProvider(p) {
+            Box(Modifier.fillMaxWidth().weight(1f)) {
                 when (p) {
                     Panel.PROBLEMS -> Column { Text(vm.analyzer.state.label, Modifier.padding(horizontal = 12.dp, vertical = 4.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant); if (fixable(problems)) TextButton(onClick = { vm.fixAll() }) { Text("Corrigir tudo") }; ProblemList(vm, problems.sortedBy { it.severity }, "Sem problemas.") }
                     Panel.SEARCH -> SearchPanel(vm)
@@ -472,9 +496,9 @@ fun FixChips(l: List<Pair<Problem, Fix>>, onFix: (Problem, Fix) -> Unit) {
 
 @Composable
 private fun SearchPanel(vm: IdeViewModel) {
-    var q by remember { mutableStateOf("") }
-    var regex by remember { mutableStateOf(false) }
-    var case by remember { mutableStateOf(false) }
+    var q by rememberSaveable { mutableStateOf("") }
+    var regex by rememberSaveable { mutableStateOf(false) }
+    var case by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(q, regex, case) { if (q.isNotEmpty()) { kotlinx.coroutines.delay(200); vm.search(q, regex, case) } }
     Column {
         Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

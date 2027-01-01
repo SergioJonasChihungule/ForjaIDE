@@ -9,6 +9,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -19,6 +20,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
@@ -72,8 +74,6 @@ fun Editor(vm: IdeViewModel, f: OpenFile, modifier: Modifier = Modifier) {
     Column(modifier) {
         if (vm.finding) FindBar(vm, f)
         CodeArea(vm, f, Modifier.weight(1f).fillMaxWidth())
-        LineFixes(vm, f)
-        SymbolBar(vm, f)
     }
 }
 
@@ -106,7 +106,6 @@ private fun CodeArea(vm: IdeViewModel, f: OpenFile, modifier: Modifier) {
         VisualTransformation { t -> TransformedText(paint(t.text, spans, from, to, colors, problems.filter { it.end <= t.text.length }.map { Triple(it.start, it.end, it.severity == Severity.ERROR) }, marks, cs), OffsetMapping.Identity) }
     }
     val line = remember(text, f.value.selection) { Editing.lineOf(text, f.value.selection.start) }
-    val pair = remember(text, f.value.selection) { matching(text, f.value.selection.start) }
 
     LaunchedEffect(f.jump, height, f.layout != null) {
         val l = f.layout
@@ -115,11 +114,15 @@ private fun CodeArea(vm: IdeViewModel, f: OpenFile, modifier: Modifier) {
 
     FollowCursor(f, density)
 
+    // o que flutua sobre o fundo do editor não conta como espaço visível: o cursor e as sugestões ficam por cima
+    var size by remember(f) { mutableStateOf(IntSize.Zero) }
+    LaunchedEffect(f, size, vm.cover) { f.window = IntSize(size.width, (size.height - vm.cover).coerceAtLeast(0)) }
+
     // o Compose tentaria mostrar o campo de texto inteiro e mexia o ecrã sozinho; quem segue o cursor é FollowCursor
     CompositionLocalProvider(LocalBringIntoViewSpec provides STILL) {
     val swatches = remember(text) { if (text.length > MAX_HIGHLIGHT) emptyList() else COLOR.findAll(text).map { Editing.lineOf(text, it.range.first) to Color(it.groupValues[1].toLong(16)) }.toList() }
     var gutter by remember { mutableIntStateOf(0) }
-    Box(modifier.background(cs.surface).onSizeChanged { f.window = it }) {
+    Box(modifier.background(cs.surface).onSizeChanged { size = it }) {
     Row(Modifier.fillMaxSize().verticalScroll(vs)) {
         val worst = remember(problems) { problems.groupBy { it.line }.mapValues { (_, l) -> l.any { it.severity == Severity.ERROR } } }
         Text(
@@ -150,7 +153,6 @@ private fun CodeArea(vm: IdeViewModel, f: OpenFile, modifier: Modifier) {
         BulbLayer(vm, f, gutter, line)
     }
     }
-    if (pair != null) Text("Fecha na linha ${Editing.lineOf(text, pair)}", Modifier.fillMaxWidth().background(cs.surfaceContainerLow).clickable { vm.goTo(f.path, pair) }.padding(horizontal = 12.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -305,7 +307,7 @@ private fun shortcut(vm: IdeViewModel, f: OpenFile, k: androidx.compose.ui.input
         Key.D -> vm.apply(f, Editing::duplicateLine)
         Key.L -> vm.format(f)
         Key.B -> vm.goToDefinition()
-        Key.F -> if (k.isShiftPressed) vm.panel = Panel.SEARCH else vm.finding = true
+        Key.F -> if (k.isShiftPressed) vm.ask(Panel.SEARCH) else vm.finding = true
         Key.Spacebar -> vm.suggest(f)
         Key.W -> vm.apply(f, Editing::expand)
         Key.Q -> vm.describe()
@@ -315,14 +317,23 @@ private fun shortcut(vm: IdeViewModel, f: OpenFile, k: androidx.compose.ui.input
     return true
 }
 
+/** Onde fecha o bloco que abre antes do cursor, quando é noutra linha. */
+@Composable
+fun PairHint(vm: IdeViewModel, f: OpenFile) {
+    val cs = MaterialTheme.colorScheme
+    val text = f.value.text
+    val pair = remember(text, f.value.selection) { matching(text, f.value.selection.start) } ?: return
+    Text("Fecha na linha ${Editing.lineOf(text, pair)}", Modifier.padding(start = 12.dp, end = 12.dp, bottom = 6.dp).clip(RoundedCornerShape(12.dp)).background(cs.surfaceContainerHigh).clickable { vm.goTo(f.path, pair) }.padding(horizontal = 12.dp, vertical = 4.dp), style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
+}
+
 /** O problema da linha do cursor e como resolvê-lo, sem sair do editor. */
 @Composable
-private fun LineFixes(vm: IdeViewModel, f: OpenFile) {
+fun LineFixes(vm: IdeViewModel, f: OpenFile) {
     val at = f.value.selection.start
     val line = remember(f.value.text, at) { Editing.lineOf(f.value.text, at) }
     val l = vm.fixesAt(f, line)
     val p = l.firstOrNull()?.first ?: f.problems.filter { it.line == line }.minByOrNull { if (at in it.start..it.end) it.end - it.start else 100_000 } ?: return
-    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(vertical = if (l.isEmpty()) 6.dp else 0.dp)) {
+    Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 6.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(vertical = if (l.isEmpty()) 6.dp else 0.dp)) {
         Text(p.message, Modifier.padding(start = 12.dp, end = 12.dp, top = if (l.isEmpty()) 0.dp else 6.dp), style = MaterialTheme.typography.bodySmall, color = if (p.severity == Severity.ERROR) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.secondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
         if (l.isNotEmpty()) FixChips(l, vm::fix)
     }
@@ -330,14 +341,20 @@ private fun LineFixes(vm: IdeViewModel, f: OpenFile) {
 
 private val SYMBOLS = listOf("{", "}", "(", ")", "\"", ".", ",", "=", ":", "<", ">", "@", "$", "?", "!", "&", "|", "[", "]", "+", "-", "*", "/", "_", ";")
 
+/** Símbolos à mão enquanto o teclado está aberto. Ocupa o lugar da barra de estado. */
 @Composable
-private fun SymbolBar(vm: IdeViewModel, f: OpenFile) {
-    Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer), verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = { vm.step(f, true) }, enabled = f.canUndo) { Icon(Icons.AutoMirrored.Filled.Undo, "Anular") }
-        IconButton(onClick = { vm.step(f, false) }, enabled = f.canRedo) { Icon(Icons.AutoMirrored.Filled.Redo, "Refazer") }
-        LazyRow(Modifier.weight(1f)) {
-            item { SymbolKey("Tab") { vm.apply(f, Editing::indent) } }
-            items(SYMBOLS) { s -> SymbolKey(s) { vm.insert(f, s) } }
+fun SymbolBar(vm: IdeViewModel, f: OpenFile) {
+    Surface(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 6.dp), shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.95f), shadowElevation = 6.dp) {
+        Column {
+            if (vm.phase == BuildPhase.RUNNING || vm.deploying) LinearProgressIndicator(progress = { vm.progress }, modifier = Modifier.fillMaxWidth().height(3.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = { vm.step(f, true) }, enabled = f.canUndo) { Icon(Icons.AutoMirrored.Filled.Undo, "Anular") }
+                IconButton(onClick = { vm.step(f, false) }, enabled = f.canRedo) { Icon(Icons.AutoMirrored.Filled.Redo, "Refazer") }
+                LazyRow(Modifier.weight(1f)) {
+                    item { SymbolKey("Tab") { vm.apply(f, Editing::indent) } }
+                    items(SYMBOLS) { s -> SymbolKey(s) { vm.insert(f, s) } }
+                }
+            }
         }
     }
 }

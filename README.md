@@ -19,6 +19,7 @@ Um assistente pede o acesso a todos os ficheiros (opcional) e descarrega as ferr
 | Editor | Realce de Kotlin, XML, JSON, YAML e TOML, separadores, fecho automático, indentação, anular e refazer, formatação, procurar e substituir, ocorrências e parênteses realçados, amostras de cor, atalhos de teclado físico |
 | Assistência | O compilador de Kotlin corre em segundo plano: erros de tipos e de sintaxe, regras do Compose, sugestões com membros, extensões, argumentos com nome e variáveis em strings, parâmetros da chamada, correções com um toque (importar, converter, criar função, implementar membros, completar `when`, `@OptIn`…) |
 | 💡 Ações | Lâmpada na linha do cursor (ou `Alt+Enter`): corrigir erros, envolver com Box/Column/Row, retirar o widget de fora, extrair textos para `strings.xml`, criar `@Preview`, juntar `modifier`, `remember`, converter `if` em `when`, nomes nos argumentos e mais |
+| Painéis | Uma barra com o estado da compilação abre a saída, os registos, os problemas e o terminal: arrasta-se para cima e para baixo e fica onde a largares. Com o teclado aberto dá lugar aos símbolos |
 | Refactoring | Mudar nomes no projeto, extrair variável, envolver com, organizar imports, alargar a seleção |
 | Navegação | Ir para a definição, procurar utilizações, tipo e assinatura, estrutura, pesquisa com regex |
 | Pré-visualização | Interativa e com estado, vários `@Preview`, tema escuro, rotação, quatro tamanhos de ecrã, escala de texto, inspeção de elementos com salto para o código |

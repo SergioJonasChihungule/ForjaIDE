@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.Environment
 import androidx.compose.foundation.ScrollState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -93,7 +94,7 @@ class OpenFile(val path: String, text: String) {
     var window by mutableStateOf(IntSize.Zero)
     /** Texto tal como foi desenhado. As posições das linhas vêm sempre daqui: com a letra do sistema aumentada, `sp` não é proporcional. */
     var layout by mutableStateOf<TextLayoutResult?>(null)
-    var focused = false
+    var focused by mutableStateOf(false)
     private val undo = ArrayDeque<Edit>()
     private val redo = ArrayDeque<Edit>()
     private var lastPush = 0L
@@ -139,7 +140,20 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
     val tabs = mutableStateListOf<OpenFile>()
     var current by mutableStateOf<OpenFile?>(null)
     var mode by mutableStateOf(Mode.CODE)
-    var panel by mutableStateOf<Panel?>(null)
+    private var shown by mutableStateOf<Panel?>(null)
+    /** O painel aberto; null com a folha de baixo fechada. */
+    var panel: Panel? get() = shown; set(p) { shown = p; if (p != null) tab = p }
+    /** O separador que aparece quando a folha abrir. */
+    var tab by mutableStateOf(Panel.BUILD); private set
+    /** Altura em dp com que a folha abre: a última em que foi deixada. */
+    var sheetHeight by mutableFloatStateOf(260f)
+    /** Conta os pedidos para mostrar um painel já: o teclado do editor sai da frente. */
+    var asked by mutableIntStateOf(0); private set
+    fun ask(p: Panel) { panel = p; asked++ }
+    /** Escolhe o separador sem abrir a folha: o estado já se vê na barra. */
+    private fun select(p: Panel) { if (panel != null) panel = p else tab = p }
+    /** Altura em píxeis do que flutua sobre o fundo do editor. */
+    var cover by mutableIntStateOf(0)
     var message by mutableStateOf<String?>(null)
     var crash by mutableStateOf<String?>(null); private set
 
@@ -190,7 +204,7 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
     private fun forjaCommand(c: String) {
         when (c) {
             "instalar" -> installTools()
-            "compilar" -> if (project == null) terminal.print("Abre primeiro um projeto.\n") else if (!toolsReady) terminal.print("Faltam as ferramentas. Escreve: forja instalar\n") else { build(true); panel = Panel.TERMINAL }
+            "compilar" -> if (project == null) terminal.print("Abre primeiro um projeto.\n") else if (!toolsReady) terminal.print("Faltam as ferramentas. Escreve: forja instalar\n") else { build(true); select(Panel.TERMINAL) }
             else -> terminal.print("forja instalar   descarrega o compilador\nforja compilar   gera e instala o APK do projeto aberto\nclear            limpa o ecrã\n\nTambém há java, kotlinc, aapt2, d8 e os comandos do Android (ls, cp, grep, unzip...).\n")
         }
     }
@@ -245,7 +259,7 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
             val main = tree.firstOrNull { it.endsWith("MainActivity.kt") } ?: tree.firstOrNull { it.endsWith(".kt") }
             if (main != null) openFile(main)
             analyze(0)
-            link()?.pending?.let { sha -> panel = Panel.BUILD; watch(sha) }
+            link()?.pending?.let { sha -> select(Panel.BUILD); watch(sha) }
         }
     }
     fun close() {
@@ -606,7 +620,7 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
             else if (d == null) message = "Sem definição de '$w' no projeto" else goTo(d.file, d.pos)
         }
     }
-    fun findUsages() { val w = word() ?: return; hits = index.usages(texts, w); panel = Panel.SEARCH }
+    fun findUsages() { val w = word() ?: return; hits = index.usages(texts, w); ask(Panel.SEARCH) }
     fun rename(old: String, new: String) = io {
         val r = withContext(Dispatchers.Default) { index.rename(texts, old, new) }
         val p = project ?: return@io
@@ -656,7 +670,7 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
         if (!toolsReady) { openSetup(); return }
         if (echo) terminal.busy = true
         analyzer.stop() // liberta memória para o compilador
-        panel = Panel.BUILD
+        select(Panel.BUILD)
         phase = BuildPhase.RUNNING; finish(null); steps = emptyList(); buildStatus = "A arrancar o compilador"
         output.clear(); executed = 0; reused = 0; say("Executar tarefas: [:app:assembleDebug]"); say("")
         val b = OfflineBuilder(app).also { offline = it }
@@ -668,6 +682,7 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
                 val r = withContext(Dispatchers.IO) { b.build(p.root, out, { s, run -> viewModelScope.launch { if (offline === b && phase == BuildPhase.RUNNING) localStep(s, run) }; if (echo) terminal.print("  $s${if (run) "" else ": sem alterações"}\n") }, { l -> viewModelScope.launch { say(l) } }) }
                 val secs = (System.currentTimeMillis() - t0) / 1000
                 finish(r); phase = if (r.success) BuildPhase.OK else BuildPhase.FAILED
+                if (!r.success && !echo) panel = Panel.BUILD
                 steps = steps.map { BuildStep(it.name, "completed", if (r.success || it !== steps.last()) "success" else "failure") }
                 buildStatus = if (r.success) "APK pronto em $secs s" else "A compilação falhou"
                 if (echo) terminal.print((if (r.success) "" else r.log.trimEnd() + "\n") + "\u001B[${if (r.success) 32 else 31}m$buildStatus\u001B[0m\n")
@@ -712,7 +727,7 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
         val p = project ?: return
         val token = store.token
         if (token == null || store.login.isEmpty()) { askToken = true; return }
-        panel = Panel.BUILD
+        select(Panel.BUILD)
         val errors = tabs.flatMap { it.problems }.count { it.severity == Severity.ERROR }
         phase = BuildPhase.RUNNING; finish(null); steps = emptyList()
         buildStatus = if (errors > 0) "A enviar, apesar de $errors erros no editor" else "A preparar o envio"
@@ -744,6 +759,7 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
         saveLink(Link(repo, sha, null))
         finish(r); phase = if (r.success) BuildPhase.OK else BuildPhase.FAILED
         buildStatus = if (r.success) "APK pronto" else "A compilação falhou"
+        if (!r.success) panel = Panel.BUILD
         if (r.success) install()
     }
     private fun failed(e: Exception) { phase = BuildPhase.FAILED; buildStatus = e.message ?: "Erro desconhecido" }
@@ -794,7 +810,7 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
     fun launchApp() {
         val id = appId ?: return
         AppLog.expected = id; AppLog.crash = null
-        if (!installer.launch(id)) message = "A app ainda não está instalada. Carrega em compilar." else panel = Panel.LOGCAT
+        if (!installer.launch(id)) message = "A app ainda não está instalada. Carrega em compilar." else select(Panel.LOGCAT)
     }
     fun appDetails() { appId?.let { if (installer.installed(it)) installer.details(it) else message = "A app ainda não está instalada" } }
     fun uninstallApp() { appId?.let { if (installer.installed(it)) installer.uninstall(it) else message = "A app ainda não está instalada" } }

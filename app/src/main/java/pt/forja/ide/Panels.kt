@@ -13,10 +13,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -56,9 +56,6 @@ private fun tone(l: String) = when {
 @Composable
 fun BuildPanel(vm: IdeViewModel) {
     val ctx = LocalContext.current
-    // com o ecrã desligado o Android pode parar o compilador a meio
-    val view = LocalView.current
-    DisposableEffect(vm.phase) { view.keepScreenOn = vm.phase == BuildPhase.RUNNING; onDispose { view.keepScreenOn = false } }
     val r = vm.result
     Column(Modifier.fillMaxSize()) {
         if (vm.output.isEmpty() && vm.buildStatus.isEmpty()) Text("O botão de compilar gera o APK neste telemóvel, sem Internet, e instala-o.", Modifier.padding(12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -75,9 +72,9 @@ fun BuildPanel(vm: IdeViewModel) {
 /** Registos da app em desenvolvimento, recebidos diretamente dela, ou o logcat que o Android deixa ver. */
 @Composable
 fun AppLogPanel(vm: IdeViewModel) {
-    var filter by remember { mutableStateOf("") }
-    var min by remember { mutableStateOf('V') }
-    var system by remember { mutableStateOf(false) }
+    var filter by rememberSaveable { mutableStateOf("") }
+    var min by rememberSaveable { mutableStateOf('V') }
+    var system by rememberSaveable { mutableStateOf(false) }
     val logcat = remember { mutableStateListOf<String>() }
     if (system) LaunchedEffect(Unit) {
         flow {
