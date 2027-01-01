@@ -6,6 +6,7 @@ import android.os.Build
 import pt.forja.core.BuildLog
 import pt.forja.core.BuildResult
 import pt.forja.core.Libraries
+import pt.forja.core.Variants
 import java.io.File
 import java.io.IOException
 
@@ -28,6 +29,9 @@ class OfflineBuilder(private val context: Context) {
         val tools = Tools(context)
         val kit = tools.installed() ?: throw IOException("Faltam as ferramentas de compilação")
         val release = mode == "publicar" || mode == "aab"
+        // a variante escolhida diz que sabores entram; para publicar conta a de publicação dela, e para testar a de testes
+        val all = Variants.read(project)
+        val variant = if (all.isEmpty()) "" else Variants.pick(all, Variants.chosen(project)).let { if (release) Variants.publishing(all, it) else Variants.testing(all, it) }.name
         val work = File(context.cacheDir, (if (release) "publicar/" else "compilar/") + project.name).apply { mkdirs() }
         // se esta falhar, não pode ficar o ficheiro da vez anterior
         if (release) out.delete()
@@ -40,7 +44,7 @@ class OfflineBuilder(private val context: Context) {
         val log = StringBuilder()
         val code = try {
             if (cancelled) throw IOException("Cancelado")
-            val p = tools.java(kit, heap, "pt.forja.builder.MainKt", project.path, kit.path, work.path, out.path, mode, only).redirectErrorStream(true).start()
+            val p = tools.java(kit, heap, "pt.forja.builder.MainKt", project.path, kit.path, work.path, out.path, mode, only, variant).redirectErrorStream(true).start()
             process = p
             p.inputStream.bufferedReader().useLines { ls ->
                 for (l in ls) if (l.startsWith("@K ")) marker = l.drop(3) else if (l.startsWith("@@ ")) onStep(l.drop(3), true) else if (l.startsWith("@= ")) onStep(l.drop(3), false) else { onLine(l); if (log.length < 400_000) log.append(l).append('\n') }

@@ -15,6 +15,12 @@ forja pt.forja.builder.MainKt "$P" "$OUT/kit" "$W" "$A/nada" testes | tee "$A/lo
 grep -q "^@T.ok.com.exemplo.completa.LerTest.leONome" "$A/log"; grep -q "^@T.falhou.com.exemplo.completa.LerTest.falhaDeProposito" "$A/log"
 t forja pt.forja.builder.MainKt "$P" "$OUT/kit" "$W-r" "$A/publicar.apk" publicar
 t forja pt.forja.builder.MainKt "$P" "$OUT/kit" "$W-b" "$A/app.aab" aab
+# outra variante: identificador, nome, manifesto e código próprios
+t forja pt.forja.builder.MainKt "$P" "$OUT/kit" "$W-e" "$A/ensaio.apk" testar "" gratisEnsaio
+AAPT=$OUT/kit/bin/aapt2; [ -x "$AAPT" ] || AAPT=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | tail -1)
+"$AAPT" dump badging "$A/ensaio.apk" > "$A/log"; head -3 "$A/log"
+grep -q "name='com.exemplo.completa.ensaio'.*versionName='1.0-ensaio'" "$A/log"; grep -q "application-label:'Completa em ensaio'" "$A/log"; grep -q "android.permission.VIBRATE" "$A/log"
+"$AAPT" dump badging "$A/publicar.apk" | tee "$A/log" | head -1; grep -q "name='com.exemplo.completa' " "$A/log"; if grep -q VIBRATE "$A/log"; then exit 1; fi
 # uma biblioteca que não vem com a Forja, escrita à mão no Gradle: é descarregada sem mais nada
 Q=$OUT/samples/vazio; G=$Q/app/build.gradle.kts
 sed -i 's/^dependencies {/&\n    implementation("com.android.tools.build:apksig:8.7.2")/' "$G"; grep -q apksig "$G"

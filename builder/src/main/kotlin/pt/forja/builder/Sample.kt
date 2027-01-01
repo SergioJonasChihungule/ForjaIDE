@@ -5,6 +5,7 @@ import pt.forja.core.Libraries
 import pt.forja.core.Project
 import pt.forja.core.Recipe
 import pt.forja.core.Templates
+import pt.forja.core.Variants
 import java.io.File
 import kotlin.system.exitProcess
 
@@ -22,12 +23,24 @@ fun main(args: Array<String>) {
 
 /** App de prova: Room, Hilt, serialização, um módulo à parte, BuildConfig e testes unitários. */
 object Sample {
+    /** Um sabor e um tipo de testes, com código, textos e manifesto próprios. */
+    private fun variants(p: Project) {
+        p.write(AppConfig.GRADLE, Variants.addFlavor(Variants.addType(p.read(AppConfig.GRADLE), "ensaio"), "gratis").replace("            applicationIdSuffix = \".gratis\"\n", ""))
+        p.write("app/src/gratis/java/com/exemplo/completa/Plano.kt", "package com.exemplo.completa\n\nobject Plano { val nome = \"gratis \" + BuildConfig.FLAVOR + \" \" + BuildConfig.BUILD_TYPE }\n")
+        // se entrasse na compilação, dava erro
+        p.write("app/src/release/java/com/exemplo/completa/SoPublicar.kt", "package com.exemplo.completa\n\nval soPublicar: Boolean = !BuildConfig.DEBUG\n")
+        p.write("app/src/ensaio/java/com/exemplo/completa/SoEnsaio.kt", "package com.exemplo.completa\n\nval soPublicar: String = Plano.nome\n")
+        p.write("app/src/ensaio/res/values/strings.xml", "<resources>\n    <string name=\"app_name\">Completa em ensaio</string>\n</resources>\n")
+        p.write("app/src/ensaio/AndroidManifest.xml", "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\">\n    <uses-permission android:name=\"android.permission.VIBRATE\" />\n    <application android:largeHeap=\"true\" />\n</manifest>\n")
+    }
+
     fun full(dir: File): Project {
         val p = Templates.create(dir, "completa", "com.exemplo.completa", "vazio")
         val files = listOf("Room", "Hilt", "Serialização de Kotlin", "JUnit").fold(p.texts()) { t, r -> t + Recipe.ALL.first { it.title == r }.apply(t) }
         files.forEach { (k, v) -> p.write(k, v) }
         val g = p.file(AppConfig.GRADLE)
         g.writeText(g.readText().replace("dependencies {\n", "dependencies {\n    implementation(project(\":dados\"))\n").replace("versionName = \"1.0\"\n", "versionName = \"1.0\"\n        buildConfigField(\"String\", \"SAUDACAO\", \"\\\"Forja\\\"\")\n").replace("compose = true\n", "compose = true\n        buildConfig = true\n"))
+        variants(p)
         p.file("settings.gradle.kts").appendText("include(\":dados\")\n")
         p.write("dados/build.gradle.kts", """
             plugins {

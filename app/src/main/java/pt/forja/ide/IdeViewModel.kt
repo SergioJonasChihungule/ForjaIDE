@@ -25,6 +25,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import pt.forja.core.AppConfig
 import pt.forja.core.BuildResult
 import pt.forja.core.BuildStep
 import pt.forja.core.Completion
@@ -47,6 +48,8 @@ import pt.forja.core.RemoteChanged
 import pt.forja.core.Severity
 import pt.forja.core.Symbol
 import pt.forja.core.Templates
+import pt.forja.core.Variant
+import pt.forja.core.Variants
 import pt.forja.core.XmlAssist
 import pt.forja.core.XmlCatalog
 import pt.forja.core.XmlFormat
@@ -276,7 +279,7 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
 
     fun open(p: Project) {
         output.clear(); AppLog.lines.clear(); AppLog.open = true; AppLog.expected = p.applicationId()
-        project = p; tabs.clear(); current = null; mode = Mode.CODE; panel = null; hits = emptyList()
+        project = p; wanted = Variants.chosen(p.root); tabs.clear(); current = null; mode = Mode.CODE; panel = null; hits = emptyList()
         phase = BuildPhase.IDLE; finish(null); steps = emptyList(); buildStatus = ""
         terminal.open(p.root); otherProblems = emptyList()
         studio.opened(); breakpoints.opened()
@@ -549,7 +552,7 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
 
     // ---- análise com o compilador ----
 
-    private fun sources(): Map<String, String> = texts.filterKeys { it.endsWith(".kt") && "/test/" !in it && "/androidTest/" !in it } + ("@R.kt" to resources)
+    private fun sources(): Map<String, String> = texts.filterKeys { it.endsWith(".kt") && "/test/" !in it && "/androidTest/" !in it && Variants.includes(it, variant) } + ("@R.kt" to resources)
     private val one = Mutex()
     private var turn = 0
     private var active = true
@@ -767,7 +770,8 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
         analyzer.stop() // liberta memória para o compilador
         select(Panel.BUILD)
         phase = BuildPhase.RUNNING; finish(null); steps = emptyList(); buildStatus = "A arrancar o compilador"
-        output.clear(); executed = 0; reused = 0; say("Executar tarefas: [:app:assembleDebug]"); say("")
+        output.clear(); executed = 0; reused = 0; val chosen = variant; val closed = chosen?.debuggable == false
+        say("Executar tarefas: [:app:assemble${(chosen?.name ?: "debug").replaceFirstChar { it.uppercase() }}]"); say("")
         val b = OfflineBuilder(app).also { offline = it }
         val t0 = System.currentTimeMillis()
         buildJob = viewModelScope.launch {
@@ -776,8 +780,9 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
                 val out = File(app.cacheDir, "apk/${p.name}/app-debug.apk")
                 breakpoints.sync()
                 val id = appId; val probes = counting || breakpoints.list.isNotEmpty()
-                val same = if (id != null && android.os.Build.VERSION.SDK_INT >= 27) withContext(Dispatchers.IO) { Patch.marker(app, id) } ?: "" else ""
-                val r = withContext(Dispatchers.IO) { b.build(p.root, out, { s, run -> viewModelScope.launch { if (offline === b && phase == BuildPhase.RUNNING) localStep(s, run) }; if (echo) terminal.print("  $s${if (run) "" else ": sem alterações"}\n") }, { l -> viewModelScope.launch { say(l) } }, if (probes) "depurar" else "testar", same) }
+                if (closed) say("Variante de publicação: sem registos nem pontos de paragem")
+                val same = if (!closed && id != null && android.os.Build.VERSION.SDK_INT >= 27) withContext(Dispatchers.IO) { Patch.marker(app, id) } ?: "" else ""
+                val r = withContext(Dispatchers.IO) { b.build(p.root, out, { s, run -> viewModelScope.launch { if (offline === b && phase == BuildPhase.RUNNING) localStep(s, run) }; if (echo) terminal.print("  $s${if (run) "" else ": sem alterações"}\n") }, { l -> viewModelScope.launch { say(l) } }, if (closed) "publicar" else if (probes) "depurar" else "testar", same) }
                 val fast = r.success && b.code.isNotEmpty()
                 val secs = (System.currentTimeMillis() - t0) / 1000
                 finish(r); phase = if (r.success) BuildPhase.OK else BuildPhase.FAILED
@@ -852,6 +857,7 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
         if (phase == BuildPhase.RUNNING) return
         val p = project ?: return
         if (console) { message = "Um programa de consola corre aqui no terminal: não precisa do GitHub para compilar"; return }
+        if (variant?.name?.let { it != "debug" } == true) { message = "O GitHub compila a variante debug. Para compilares a ${variant?.name}, usa o botão de compilar."; return }
         val token = store.token
         if (token == null || store.login.isEmpty()) { askToken = true; return }
         select(Panel.BUILD)
@@ -911,6 +917,33 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
     var deploying by mutableStateOf(false); private set
     private var installed by mutableIntStateOf(0)
     val appId: String? get() = project?.applicationId()
+
+    // ---- variantes ----
+
+    /** O nome guardado: pode já não existir no Gradle. Para saber qual vale, usar [variant]. */
+    private var wanted by mutableStateOf("")
+    /** Lidas do texto aberto, para acompanharem o que se escreve no build.gradle.kts. */
+    val variants: List<Variant> get() = texts[AppConfig.GRADLE].let { g -> known?.takeIf { it.first == g }?.second ?: (if (g == null || console) emptyList() else Variants.of(g)).also { known = g to it } }
+    private var known: Pair<String?, List<Variant>>? = null
+    val variant: Variant? get() = variants.takeIf { it.isNotEmpty() }?.let { Variants.pick(it, wanted) }
+    fun choose(v: Variant) {
+        val p = project ?: return
+        if (phase == BuildPhase.RUNNING || deploying) { message = "Espera que a compilação em curso termine"; return }
+        try { Variants.choose(p.root, v.name) } catch (e: java.io.IOException) { message = "Não foi possível guardar a escolha: ${e.message}"; return }
+        wanted = v.name; finish(null); phase = BuildPhase.IDLE; buildStatus = ""; AppLog.expected = appId
+        // entram e saem ficheiros: o compilador tem de voltar a ver o projeto
+        tabs.forEach { it.forgetCompiler() }; analyze(0)
+    }
+    /** Cria um tipo de testes ou um sabor e escolhe-o. */
+    fun newVariant(name: String, flavor: Boolean) = io {
+        editing.withLock {
+            val g = texts[AppConfig.GRADLE] ?: error("Falta ${AppConfig.GRADLE}")
+            rewrite(mapOf(AppConfig.GRADLE to if (flavor) Variants.addFlavor(g, name) else Variants.addType(g, name)))
+            saveNow()
+        }
+        val now = variant
+        (variants.firstOrNull { if (flavor) name in it.flavors && it.type == (now?.type ?: "debug") else it.type == name && it.flavors == now?.flavors } ?: variants.firstOrNull { name in it.flavors || it.type == name })?.let { choose(it); message = "Variante ${it.name} criada e escolhida" }
+    }
 
     /** Só mudou código: a app instalada recebe-o e recomeça, sem instalador. */
     private suspend fun swap(id: String, dex: List<File>) {

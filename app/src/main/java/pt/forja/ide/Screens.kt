@@ -150,28 +150,30 @@ private fun ProjectsScreen(vm: IdeViewModel) {
 
 @Composable
 private fun SettingsDialog(vm: IdeViewModel, onClose: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onClose, title = { Text("Definições") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Tema", style = MaterialTheme.typography.titleSmall)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { ThemeMode.entries.forEach { t -> FilterChip(selected = vm.theme == t, onClick = { vm.chooseTheme(t) }, label = { Text(t.label) }) } }
-                Text("Letra do editor: ${vm.fontSize}", style = MaterialTheme.typography.titleSmall)
-                Slider(value = vm.fontSize.toFloat(), onValueChange = { vm.chooseFont(it.toInt()) }, valueRange = 9f..24f)
-                Text("Projetos", style = MaterialTheme.typography.titleSmall)
-                val ask = rememberStorageRequest { vm.storageAnswered() }
-                Text(if (vm.storage) "Os projetos novos ficam na pasta ForjaProjetos da memória do telemóvel." else "Os projetos ficam dentro da app e são apagados se a desinstalares.")
-                if (!vm.fullStorage) {
-                    TextButton(onClick = { ask() }) { Text("Dar acesso a todos os ficheiros") }
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) { var on by remember { mutableStateOf(vm.store.openAfter) }; Text("Abrir a app depois de instalar", Modifier.weight(1f)); Switch(on, { on = it; vm.store.openAfter = it }) }
-                Text("GitHub", style = MaterialTheme.typography.titleSmall)
-                Text(if (vm.store.login.isEmpty()) "Sem ligação. Só é preciso para compilar no GitHub." else "Ligado como ${vm.store.login}")
-                Row { TextButton(onClick = { onClose(); vm.askToken = true }) { Text(if (vm.store.login.isEmpty()) "Ligar" else "Mudar token") }; if (vm.store.login.isNotEmpty()) TextButton(onClick = { vm.disconnect(); onClose() }) { Text("Desligar") } }
-            }
-        },
-        confirmButton = { TextButton(onClick = onClose) { Text("Fechar") } }
-    )
+    AlertDialog(onDismissRequest = onClose, title = { Text("Definições") }, text = { SettingsContent(vm, Modifier.verticalScroll(rememberScrollState()), onClose) }, confirmButton = { TextButton(onClick = onClose) { Text("Fechar") } })
+}
+
+/** As definições da Forja, na janela da lista de projetos e no menu lateral. [leave] fecha a janela antes de abrir outra. */
+@Composable
+internal fun SettingsContent(vm: IdeViewModel, modifier: Modifier, leave: () -> Unit) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("Tema", style = MaterialTheme.typography.titleSmall)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { ThemeMode.entries.forEach { t -> FilterChip(selected = vm.theme == t, onClick = { vm.chooseTheme(t) }, label = { Text(t.label) }) } }
+        Text("Letra do editor: ${vm.fontSize}", style = MaterialTheme.typography.titleSmall)
+        Slider(value = vm.fontSize.toFloat(), onValueChange = { vm.chooseFont(it.toInt()) }, valueRange = 9f..24f)
+        Text("Projetos", style = MaterialTheme.typography.titleSmall)
+        val ask = rememberStorageRequest { vm.storageAnswered() }
+        Text(if (vm.storage) "Os projetos novos ficam na pasta ForjaProjetos da memória do telemóvel." else "Os projetos ficam dentro da app e são apagados se a desinstalares.")
+        if (!vm.fullStorage) {
+            TextButton(onClick = { ask() }) { Text("Dar acesso a todos os ficheiros") }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) { var on by remember { mutableStateOf(vm.store.openAfter) }; Text("Abrir a app depois de instalar", Modifier.weight(1f)); Switch(on, { on = it; vm.store.openAfter = it }) }
+        Text("GitHub", style = MaterialTheme.typography.titleSmall)
+        // o nome está guardado fora do estado do Compose: lê-se outra vez quando a ligação muda
+        val login = remember(vm.askToken, vm.message) { vm.store.login }
+        Text(if (login.isEmpty()) "Sem ligação. Só é preciso para compilar no GitHub." else "Ligado como $login")
+        Row { TextButton(onClick = { leave(); vm.askToken = true }) { Text(if (login.isEmpty()) "Ligar" else "Mudar token") }; if (login.isNotEmpty()) TextButton(onClick = { vm.disconnect(); leave() }) { Text("Desligar") } }
+    }
 }
 
 @Composable
@@ -202,7 +204,7 @@ private fun IdeScreen(vm: IdeViewModel) {
         val wide = maxWidth >= 840.dp
         BackHandler { if (drawer.isOpen) scope.launch { drawer.close() } else if (vm.panel != null) vm.panel = null else if (vm.mode == Mode.DESIGN) vm.mode = Mode.CODE else vm.close() }
         if (wide) Row(Modifier.fillMaxSize()) {
-            SidePanel(vm, true, Modifier.width(if (vm.side == Side.GIT) 360.dp else 260.dp).fillMaxHeight()) {}
+            SidePanel(vm, true, Modifier.width(if (vm.side == Side.FILES) 300.dp else 360.dp).fillMaxHeight()) {}
             VerticalDivider()
             Work(vm, true, Modifier.weight(1f)) {}
         } else ModalNavigationDrawer(drawerState = drawer, gesturesEnabled = drawer.isOpen, drawerContent = { ModalDrawerSheet(windowInsets = WindowInsets(0, 0, 0, 0)) { SidePanel(vm, drawer.isOpen, Modifier.fillMaxSize()) { scope.launch { drawer.close() } } } }) {

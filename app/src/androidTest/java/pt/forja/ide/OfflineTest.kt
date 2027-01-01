@@ -570,6 +570,19 @@ class OfflineTest {
         ide { it.vm.studio.show(Tool.ASSISTANT) }; see(By.text("Chave da API")); shot("12-assistente"); ide { it.vm.studio.hide() }
     }
 
+    /** As outras páginas do menu lateral: assistente, definições, variantes e fechar o projeto. */
+    @Test fun m_menuLateral() {
+        start(); create(); see(By.textContains("MainActivity.kt"))
+        tap(By.desc("Ficheiros")); tap(By.text("IA")); see(By.text("Assistente de IA")); see(By.text("Chave da API")); shot("12-menu-ia")
+        tap(By.text("Definições")); see(By.text("Letra do editor: 13")); shot("12-menu-definicoes")
+        tap(By.text("Variantes")); see(By.text("debug")); tap(By.text("release")); see(By.text("Compilar release")); assertEquals("release", ide { it.vm.variant!!.name }); shot("12-menu-variantes")
+        ide { it.vm.newVariant("ensaio", false) }; see(By.text("Compilar ensaio")); assertEquals("com.exemplo.minhaapp.ensaio", ide { it.vm.appId })
+        val own = ide { it.vm.project!! }; val built = File(ctx.cacheDir, "ensaio.apk")
+        val r = OfflineBuilder(ctx).build(own.root, built, { _, _ -> }); assertTrue(r.log, r.success)
+        @Suppress("DEPRECATION") ctx.packageManager.getPackageArchiveInfo(built.path, 0)!!.let { assertEquals("com.exemplo.minhaapp.ensaio 1.0-ensaio", it.packageName + " " + it.versionName) }
+        tap(By.text("Fechar")); see(By.text("Novo projeto")); assertEquals(null, ide { it.vm.project })
+    }
+
     /** Volta a ligar a rede: descarrega uma biblioteca com um toque, compila com ela e corre testes unitários. */
     @Test fun z_bibliotecasETestes() {
         d.executeShellCommand("svc wifi enable"); d.executeShellCommand("svc data enable")

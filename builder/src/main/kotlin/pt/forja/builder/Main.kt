@@ -16,6 +16,8 @@ import pt.forja.core.Console
 import pt.forja.core.Gradle
 import pt.forja.core.Libraries
 import pt.forja.core.Module
+import pt.forja.core.Variant
+import pt.forja.core.Variants
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.PrintStream
@@ -46,10 +48,10 @@ class Failure(message: String) : Exception(message)
 /** O que se quer: APK de testes, o mesmo com pontos de paragem, APK de publicação, pacote para a Play Store ou correr os testes unitários. */
 enum class Mode { TESTAR, DEPURAR, PUBLICAR, AAB, TESTES, CONSOLA }
 
-/** Uso: projeto pacote-de-ferramentas pasta-de-trabalho saída modo [classe#teste, ou a marca do que está instalado]. Termina com 4 se faltar memória. */
+/** Uso: projeto pacote-de-ferramentas pasta-de-trabalho saída modo [classe#teste, ou a marca do que está instalado] [variante]. Termina com 4 se faltar memória. */
 fun main(args: Array<String>) {
     val code = try {
-        Build(File(args[0]).canonicalFile, File(args[1]).canonicalFile, File(args[2]), File(args[3]), Mode.valueOf((args.getOrNull(4) ?: "testar").uppercase()), args.getOrNull(5) ?: "").run(); 0
+        Build(File(args[0]).canonicalFile, File(args[1]).canonicalFile, File(args[2]), File(args[3]), Mode.valueOf((args.getOrNull(4) ?: "testar").uppercase()), args.getOrNull(5) ?: "", args.getOrNull(6) ?: "").run(); 0
     } catch (e: Failure) {
         println(e.message); 1
     } catch (e: OutOfMemoryError) {
@@ -63,35 +65,38 @@ fun main(args: Array<String>) {
 
 internal fun wrong(m: String): Nothing = throw Failure("* What went wrong:\n$m")
 
-/** Lê do build.gradle.kts da app só o que é preciso. Não executa o ficheiro. */
-class Config(text: String) {
-    private val t = Gradle.clean(text)
-    private fun str(n: String) = Regex("\\b$n\\s*=?\\s*[\"']([^\"']+)[\"']").find(t)?.groupValues?.get(1)
-    private fun int(n: String) = Regex("\\b$n(?:Version)?\\s*=?\\s*(\\d+)").find(t)?.groupValues?.get(1)?.toInt()
-    val namespace = str("namespace") ?: wrong("Falta 'namespace' em app/build.gradle.kts")
-    val applicationId = (str("applicationId") ?: namespace) + (str("applicationIdSuffix") ?: "")
-    val minSdk = int("minSdk") ?: MIN_SDK
-    val targetSdk = int("targetSdk") ?: 35
-    val versionCode = int("versionCode") ?: 1
-    val versionName = str("versionName") ?: "1.0"
-    val compilerArgs = args(t)
-    val placeholders = Regex("manifestPlaceholders\\s*\\[\\s*\"([^\"]+)\"\\s*]\\s*=\\s*\"([^\"]*)\"").findAll(t).associate { it.groupValues[1] to it.groupValues[2] }
-    private val publish = Regex("\\brelease\\s*\\{").find(t)?.let { m -> t.substring(m.range.last).substringBefore('}') } ?: ""
+/** Os valores da variante que se compila, com o que se assume quando o build.gradle.kts não os diz. */
+class Config(text: String, val variant: Variant) {
+    val namespace = variant.namespace ?: wrong("Falta 'namespace' em app/build.gradle.kts")
+    val applicationId = variant.applicationId ?: namespace
+    val minSdk = variant.minSdk ?: MIN_SDK
+    val targetSdk = variant.targetSdk ?: 35
+    val versionCode = variant.versionCode
+    val versionName = variant.versionName
+    val compilerArgs = args(text)
+    val placeholders = variant.placeholders
     /** O R8 só corre se o projeto o pedir, como no Gradle. */
-    val minify = Regex("(?:isMinifyEnabled\\s*=|minifyEnabled)\\s*true").containsMatchIn(publish)
-    val rules = Regex("\"([\\w./-]+\\.(?:pro|txt))\"").findAll(publish).map { it.groupValues[1] }.filter { !it.startsWith("proguard-android") }.toList()
+    val minify = variant.minify
+    val rules = variant.rules
 
     companion object {
         fun args(t: String) = Regex("\"(-(?:opt-in|X)[^\"]+)\"").findAll(Gradle.clean(t)).map { it.groupValues[1] }.toList()
     }
 }
 
-class Build(private val project: File, private val kit: File, private val work: File, private val out: File, private val mode: Mode = Mode.TESTAR, private val only: String = "") {
+class Build(private val project: File, private val kit: File, private val work: File, private val out: File, private val mode: Mode = Mode.TESTAR, private val only: String = "", wanted: String = "") {
     private val release = mode == Mode.PUBLICAR || mode == Mode.AAB
     /** As bibliotecas do projeto vêm antes de quem as usa; a app é a última. São compiladas em conjunto. */
     private val modules = try { Module.all(project) } catch (e: IllegalArgumentException) { wrong(if (Gradle.file(File(project, "app")) == null) "Só são suportados projetos com app/build.gradle.kts" else e.message!!) }
+    private val variant = Variants.of(modules.last().gradle).let { Variants.pick(it, wanted, release) }
+    /** Em cada biblioteca do projeto, a variante que corresponde à da app. */
+    private val variants = modules.map { m -> if (m === modules.last()) variant else Variants.matching(Variants.of(m.gradle), variant) }
     private val mains = modules.map { File(it.dir, "src/main") }
     private val main = mains.last()
+    /** As pastas próprias da variante em cada módulo, da que vale menos para a que vale mais. */
+    private val overlays = modules.mapIndexed { i, m -> variants[i].sets.drop(1).map { File(m.dir, "src/$it") }.filter { it.isDirectory } }
+    /** Tudo o que entra: cada `src/main` e, a seguir, o que a variante lhe junta. */
+    private val roots = modules.indices.flatMap { listOf(mains[it]) + overlays[it] }
     private val androidJar = File(kit, "android.jar")
     private val libs = File(kit, "libs").listFiles()!!.filter { it.extension == "jar" }.sortedBy { it.name }
     private val localJars = modules.flatMap { m -> File(m.dir, "libs").listFiles()?.filter { it.extension == "jar" } ?: emptyList() }
@@ -145,7 +150,7 @@ class Build(private val project: File, private val kit: File, private val work: 
         task("compilarJava", key, classes) { javac(files("java", sources), classes, listOf(classes, androidJar) + own) }
         val main = only.ifEmpty { Console.configured(gradle) ?: "" }
         if (main.isEmpty() || !File(classes, main.replace('.', '/') + ".class").isFile) wrong("Não encontrei fun main()" + if (main.isEmpty()) "" else " em $main. Confirma mainClass em app/build.gradle.kts")
-        val resources = mains.map { File(it, "resources") }.filter { it.isDirectory }
+        val resources = roots.asReversed().map { File(it, "resources") }.filter { it.isDirectory }
         fun quote(s: String) = "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
         out.absoluteFile.parentFile.mkdirs()
         // sem um terminal a sério, o Java escrevia "?" no lugar dos acentos
@@ -156,11 +161,13 @@ class Build(private val project: File, private val kit: File, private val work: 
         work.mkdirs()
         if (Console.isConsole(modules.last().gradle)) return console()
         if (mode == Mode.CONSOLA) wrong("Este projeto é uma app Android, não um programa de consola")
-        val cfg = Config(modules.last().gradle)
+        val cfg = Config(modules.last().gradle, variant)
+        if (release && variant.debuggable) wrong("A variante ${variant.name} é de testes: para publicar, escolhe uma que não seja depurável")
+        if (!release && !variant.debuggable && mode != Mode.TESTES) wrong("A variante ${variant.name} é de publicação: não aceita registos nem pontos de paragem")
         val min = maxOf(cfg.minSdk, MIN_SDK)
         val base = File(work, "base.apk"); val gen = File(work, "gen"); val classes = File(work, "classes"); val dex = File(work, "dex"); val raw = File(work, "raw.apk")
-        val version = hash(FORMAT, mode == Mode.AAB, release, kit.path, modules.map { it.gradle }, extra.map { it.at }, File(javaClass.protectionDomain.codeSource.location.toURI()).let { "${it.length()}" })
-        val k1 = hash(version, mains.flatMap { listOf(File(it, "AndroidManifest.xml"), File(it, "res"), File(it, "assets")) })
+        val version = hash(FORMAT, mode == Mode.AAB, release, variant.name, kit.path, modules.map { it.gradle }, extra.map { it.at }, File(javaClass.protectionDomain.codeSource.location.toURI()).let { "${it.length()}" })
+        val k1 = hash(version, roots.flatMap { listOf(File(it, "AndroidManifest.xml"), File(it, "res"), File(it, "assets")) })
         task("recursos", k1, base) { gen.deleteRecursively(); gen.mkdirs(); resources(cfg, min, base, gen); buildConfig(cfg, gen); if (!release) { val d = File(gen, "pt/forja/registo").apply { mkdirs() }; File(d, "Registo.java").writeText(Registo.SOURCE); File(d, "Depurador.java").writeText(Registo.DEBUG) } }
         val k2 = hash(version, sources, gen, localJars)
         if (processors.isNotEmpty()) task("ksp", k2, ksp) { ksp.deleteRecursively(); Ksp(project, kit, ksp, sources + gen, compilePath, processors, extra.filter { it.role == Libraries.KSP_TOOL }.flatMap { it.jars }, options()).run { rel(it) } }
@@ -168,7 +175,7 @@ class Build(private val project: File, private val kit: File, private val work: 
         task("compilarKotlin", k2, classes) { done.remove("compilarJava"); classes.deleteRecursively(); classes.mkdirs(); kotlin(cfg, sources + listOf(File(ksp, "kotlin"), File(ksp, "java")).filter { it.isDirectory } + gen, classes, emptyList()) }
         task("compilarJava", k2, classes) { java(gen, classes); File(ksp, "classes").takeIf { it.isDirectory }?.copyRecursively(classes, true); Hilt.link(classes) }
         if (mode == Mode.TESTES) { tests(cfg, classes); return }
-        val native = mains.map { File(it, "jniLibs") }
+        val native = roots.map { File(it, "jniLibs") }
         val optimize = release && cfg.minify
         if (optimize) task("otimizar", hash(k2, min, cfg.rules.map { File(modules.last().dir, it) }), dex) { dex.deleteRecursively(); dex.mkdirs(); optimize(cfg, classes, dex, min) }
         else {
@@ -222,19 +229,21 @@ class Build(private val project: File, private val kit: File, private val work: 
         if (mode == Mode.AAB) a += "--proto-format"
         if (release) a += listOf("--proguard", File(work, "recursos.pro").path)
         File(kit, "res").listFiles()!!.sortedBy { it.name }.forEach { a += listOf("-R", it.path) }
+        // dos ficheiros de assets com o mesmo nome fica o primeiro: a variante, a app e só depois as bibliotecas
+        roots.asReversed().map { File(it, "assets") }.filter { it.isDirectory }.forEach { a += listOf("-A", it.path) }
         added.mapNotNull { it.dir }.forEach { d ->
             val res = File(d, "res"); val z = File(d, "res.zip")
             if (res.walkTopDown().any { it.isFile }) { if (!z.exists()) { aapt("compile", "--dir", res.path, "-o", z.path + ".novo"); File(z.path + ".novo").renameTo(z) }; a += listOf("-R", z.path) }
             File(d, "assets").takeIf { it.isDirectory }?.let { a += listOf("-A", it.path) }
         }
-        mains.forEachIndexed { i, m ->
+        // nos recursos é ao contrário: o último substitui os anteriores
+        roots.forEachIndexed { i, m ->
             val res = File(m, "res")
             if (res.walkTopDown().any { it.isFile }) {
-                val z = File(work, if (i == mains.size - 1) "res.zip" else "res-$i.zip")
+                val z = File(work, if (m == main) "res.zip" else "res-$i.zip")
                 aapt("compile", "--dir", res.path, "-o", z.path)
                 a += listOf("-R", z.path)
             }
-            File(m, "assets").takeIf { it.isDirectory }?.let { a += listOf("-A", it.path) }
         }
         aapt(*a.toTypedArray())
     }
@@ -242,14 +251,13 @@ class Build(private val project: File, private val kit: File, private val work: 
     private fun packageOf(f: File) = f.takeIf { it.isFile }?.let { Regex("<manifest[^>]*?\\spackage\\s*=\\s*\"([^\"]+)\"").find(it.readText())?.groupValues?.get(1) }
 
     /** A classe BuildConfig de cada módulo que a liga. */
-    private fun buildConfig(cfg: Config, gen: File) = modules.forEach { m ->
+    private fun buildConfig(cfg: Config, gen: File) = modules.forEachIndexed { i, m ->
         val t = Gradle.clean(m.gradle)
-        if (!Regex("buildConfig\\s*=?\\s*true").containsMatchIn(t)) return@forEach
-        val ns = m.namespace ?: return@forEach
-        val fields = Regex("buildConfigField\\s*\\(\\s*\"([^\"]+)\"\\s*,\\s*\"([^\"]+)\"\\s*,\\s*\"((?:\\\\.|[^\"\\\\])*)\"").findAll(t).map { Triple(it.groupValues[1], it.groupValues[2], it.groupValues[3].replace("\\\"", "\"").replace("\\\\", "\\")) }.distinctBy { it.second }
+        if (!Regex("buildConfig\\s*=?\\s*true").containsMatchIn(t)) return@forEachIndexed
+        val ns = m.namespace ?: return@forEachIndexed
         File(gen, ns.replace('.', '/') + "/BuildConfig.java").apply { parentFile.mkdirs() }.writeText("package $ns;\n\npublic final class BuildConfig {\n" +
-            "  public static final boolean DEBUG = ${!release};\n  public static final String APPLICATION_ID = \"${cfg.applicationId}\";\n  public static final String BUILD_TYPE = \"${if (release) "release" else "debug"}\";\n  public static final int VERSION_CODE = ${cfg.versionCode};\n  public static final String VERSION_NAME = \"${cfg.versionName}\";\n" +
-            fields.joinToString("") { (a, b, c) -> "  public static final $a $b = $c;\n" } + "}\n")
+            "  public static final boolean DEBUG = ${!release};\n  public static final String APPLICATION_ID = \"${cfg.applicationId}\";\n  public static final String BUILD_TYPE = \"${variants[i].type}\";\n  public static final int VERSION_CODE = ${cfg.versionCode};\n  public static final String VERSION_NAME = \"${cfg.versionName}\";\n" +
+            variants[i].fields.joinToString("") { (a, b, c) -> "  public static final $a $b = $c;\n" } + "}\n")
     }
 
     private fun parse(s: String): Document = DocumentBuilderFactory.newInstance().apply {
@@ -259,6 +267,17 @@ class Build(private val project: File, private val kit: File, private val work: 
 
     private fun children(e: Element) = (0 until e.childNodes.length).map { e.childNodes.item(it) }.filterIsInstance<Element>()
 
+    /** O manifesto de uma variante vale mais do que o de `main`: muda os atributos que repete e junta o resto. */
+    private fun overlay(from: Element, into: Element, pkg: String) {
+        fun key(e: Element) = e.tagName + e.getAttributeNS(ANDROID, "name").let { if (it.startsWith(".")) pkg + it else it }
+        (0 until from.attributes.length).map { from.attributes.item(it) }.filter { it.namespaceURI == ANDROID || it.namespaceURI == TOOLS }.forEach { into.setAttributeNS(it.namespaceURI, it.nodeName, it.nodeValue) }
+        for (c in children(from)) {
+            // cada filtro é independente dos outros: juntar dois mudava o que aceitam
+            val h = if (c.tagName == "intent-filter" || c.tagName == "queries") null else children(into).firstOrNull { key(it) == key(c) }
+            if (h == null) into.appendChild(into.ownerDocument.importNode(c, true)) else overlay(c, h, pkg)
+        }
+    }
+
     /** Junta ao manifesto da aplicação o que as bibliotecas precisam, como os inicializadores do AndroidX. */
     private fun manifest(cfg: Config, to: File) {
         fun vars(s: String) = cfg.placeholders.entries.fold(s.replace("\${applicationId}", cfg.applicationId)) { t, (k, v) -> t.replace("\${$k}", v) }
@@ -266,6 +285,10 @@ class Build(private val project: File, private val kit: File, private val work: 
         val doc = try { parse(vars(f.readText())) } catch (e: org.xml.sax.SAXParseException) { throw Failure("app/src/main/AndroidManifest.xml:${e.lineNumber}: error: ${e.message}") }
         val root = doc.documentElement
         root.setAttribute("package", cfg.namespace)
+        overlays.last().map { File(it, "AndroidManifest.xml") }.filter { it.isFile }.forEach { o ->
+            val at = o.relativeTo(project).invariantSeparatorsPath
+            overlay(try { parse(vars(o.readText())).documentElement } catch (e: org.xml.sax.SAXParseException) { throw Failure("$at:${e.lineNumber}: error: ${e.message}") }, root, cfg.namespace)
+        }
         // só nas compilações da Forja: envia os registos desta app para o IDE
         if (!release) root.appendChild(doc.createElement("queries").apply { appendChild(doc.createElement("package").apply { setAttributeNS(ANDROID, "android:name", "pt.forja.ide") }) })
         val app = children(root).firstOrNull { it.tagName == "application" } ?: wrong("Falta <application> no manifesto")
@@ -302,7 +325,7 @@ class Build(private val project: File, private val kit: File, private val work: 
 
     // ---- código ----
 
-    private val sources get() = mains.flatMap { listOf(File(it, "java"), File(it, "kotlin")) }.filter { it.isDirectory }
+    private val sources get() = roots.flatMap { listOf(File(it, "java"), File(it, "kotlin")) }.filter { it.isDirectory }
     private val compilePath get() = listOf(androidJar) + libs + addedJars + localJars
     private fun files(ext: String, dirs: List<File>) = dirs.flatMap { d -> d.walkTopDown().filter { it.isFile && it.extension == ext } }
 
@@ -402,9 +425,9 @@ class Build(private val project: File, private val kit: File, private val work: 
         } }
         java(File(kit, "resources.zip")); jars.forEach { java(it) }
         File(ksp, "resources").takeIf { it.isDirectory }?.let { d -> d.walkTopDown().filter { it.isFile }.forEach { f -> val n = f.relativeTo(d).invariantSeparatorsPath; if (!n.startsWith("META-INF/")) put(n, f.readBytes(), false) } }
-        mains.map { File(it, "resources") }.filter { it.isDirectory }.forEach { d -> d.walkTopDown().filter { it.isFile }.forEach { f -> put(f.relativeTo(d).invariantSeparatorsPath, f.readBytes(), false) } }
+        roots.asReversed().map { File(it, "resources") }.filter { it.isDirectory }.forEach { d -> d.walkTopDown().filter { it.isFile }.forEach { f -> put(f.relativeTo(d).invariantSeparatorsPath, f.readBytes(), false) } }
         services.forEach { (n, t) -> put(n, t.lines().filter { it.isNotBlank() }.distinct().joinToString("\n").toByteArray(), false) }
-        (mains.map { File(it, "jniLibs") }.asReversed() + added.mapNotNull { it.dir }.map { File(it, "jni") }).filter { it.isDirectory }.forEach { d -> d.walkTopDown().filter { it.extension == "so" }.forEach { put("lib/" + it.relativeTo(d).invariantSeparatorsPath, it.readBytes(), true) } }
+        (roots.map { File(it, "jniLibs") }.asReversed() + added.mapNotNull { it.dir }.map { File(it, "jni") }).filter { it.isDirectory }.forEach { d -> d.walkTopDown().filter { it.extension == "so" }.forEach { put("lib/" + it.relativeTo(d).invariantSeparatorsPath, it.readBytes(), true) } }
     }
 
     private fun pack(base: File, dex: List<File>, to: File) {

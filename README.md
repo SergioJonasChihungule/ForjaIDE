@@ -30,6 +30,7 @@ Um assistente pede o acesso a todos os ficheiros (opcional) e descarrega as ferr
 | Depurar | Pontos de paragem no número da linha, variáveis, avanço linha a linha, entrar e sair de funções, contagem de recomposições |
 | Testes | Testes unitários JUnit 4 no telemóvel, um a um ou todos, com salto para a linha que falhou |
 | Git | Preparar ficheiros, commits e refazer o último, diferenças, histórico do projeto e de cada ficheiro, autores de cada linha, ramos, juntar e reaplicar, conflitos, anular e copiar commits, guardar de lado, etiquetas, vários remotos, clonar, enviar e receber, sem o programa `git`. Ao abrir, pergunta ao servidor o que há de novo e mostra no histórico os commits por receber e por enviar |
+| Variantes | Cada combinação de `productFlavors` e `buildTypes`, com identificador, versão, `BuildConfig`, código, recursos e manifesto próprios. Escolhe-se no menu lateral, onde também se cria um tipo de testes ou um sabor |
 | Assistente | Perguntas a um modelo Claude sobre o projeto, com a tua chave da API, e aplicação das alterações propostas |
 | Compilação | No próprio telemóvel, com vários módulos, saída em direto, tarefas reaproveitadas quando nada mudou, código novo aplicado sem reinstalar (Android 8.1 ou superior), erros clicáveis, instalação e abertura automática. GitHub Actions como alternativa |
 | Ferramentas | Procurar em todo o lado, substituir no projeto, inspeção de código, TODO, marcadores, recursos, ícones vetoriais e ícone da app, seletor de cor com contraste, extrair texto para recurso, estrutura do projeto e permissões, analisador de APK |
@@ -47,7 +48,7 @@ Um assistente pede o acesso a todos os ficheiros (opcional) e descarrega as ferr
 - O compilador offline só existe para ARM de 64 bits. Ocupa cerca de 320 MB depois de instalado.
 - As bibliotecas que vêm com a Forja (Compose, Material 3, Activity, Lifecycle, Navigation, corrotinas) usam sempre a versão dela, mesmo que peças outra; a compilação avisa. As outras precisam de Internet na primeira vez.
 - O compilador é o Kotlin 2.0.21 e o SDK 35: bibliotecas feitas para versões mais novas podem não compilar.
-- `app/build.gradle.kts` é lido, não executado: funcionam as formas habituais (dependências, catálogo de versões, módulos, `buildConfigField`, KSP), não há lógica própria nem variantes. `kapt` é tratado como KSP. Os módulos são compilados em conjunto.
+- `app/build.gradle.kts` é lido, não executado: funcionam as formas habituais (dependências, catálogo de versões, módulos, `buildConfigField`, KSP, variantes), não há lógica própria. São ignorados `resValue` e as dependências só de uma variante, como `gratisImplementation`. `kapt` é tratado como KSP. Os módulos são compilados em conjunto.
 - O R8 só corre com `isMinifyEnabled = true` e precisa de bastante memória.
 - O depurador muda o código compilado para poder parar: serve para o código do projeto, não para o das bibliotecas. Não há profiler nem editor de layouts XML.
 - Os testes unitários correm em Java: o que usar classes do Android só funciona com substitutos. Não há testes instrumentados.
