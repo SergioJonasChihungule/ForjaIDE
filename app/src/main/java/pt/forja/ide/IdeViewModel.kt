@@ -761,9 +761,11 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
     var buildStatus by mutableStateOf(""); private set
     var steps by mutableStateOf<List<BuildStep>>(emptyList()); private set
     var result by mutableStateOf<BuildResult?>(null); private set
+    /** O APK é o da própria Forja, sem o motor: não pode substituir esta. Ver [install]. */
+    var noEngine by mutableStateOf(false); private set
     /** Erros da última compilação. Acompanham as edições, para as correções continuarem a acertar na linha certa. */
     var buildProblems by mutableStateOf<List<Problem>>(emptyList()); private set
-    private fun finish(r: BuildResult?) { result = r; buildProblems = r?.problems ?: emptyList(); if (buildProblems.isNotEmpty()) analyze(0) }
+    private fun finish(r: BuildResult?) { noEngine = false; result = r; buildProblems = r?.problems ?: emptyList(); if (buildProblems.isNotEmpty()) analyze(0) }
     /** A página aberta no menu lateral. */
     var side by mutableStateOf(Side.FILES)
     var askToken by mutableStateOf(false)
@@ -945,7 +947,7 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
                     g.push(store.login, repo, p.payload(), "Compilação a partir da Forja", old?.sha, force) { s -> viewModelScope.launch { buildStatus = s } }
                 }
                 saveLink(Link(repo, sha, sha))
-                await(g, repo, sha)
+                await(g, store.login, repo, sha); saveLink(Link(repo, sha, null))
             } catch (e: RemoteChanged) { phase = BuildPhase.IDLE; askOverwrite = e.repo } catch (e: CancellationException) { throw e } catch (e: Exception) { failed(e) }
         }
     }
@@ -953,17 +955,35 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
         val g = GitHub(store.token ?: return).also { github = it }
         val l = link() ?: return
         phase = BuildPhase.RUNNING; buildStatus = "A retomar a compilação anterior"
-        buildJob = viewModelScope.launch { try { await(g, l.repo, sha) } catch (e: CancellationException) { throw e } catch (e: Exception) { failed(e) } }
+        buildJob = viewModelScope.launch { try { await(g, store.login, l.repo, sha); saveLink(Link(l.repo, sha, null)) } catch (e: CancellationException) { throw e } catch (e: Exception) { failed(e) } }
     }
-    private suspend fun await(g: GitHub, repo: String, sha: String) {
+    private suspend fun await(g: GitHub, owner: String, repo: String, sha: String) {
         buildStatus = "À espera do GitHub Actions"
-        val out = File(app.cacheDir, "apk/${project?.name}")
-        val r = withContext(Dispatchers.IO) { g.await(store.login, repo, sha, out) { s -> viewModelScope.launch { if (phase == BuildPhase.RUNNING) { steps = s; buildStatus = s.firstOrNull { it.status == "in_progress" }?.name ?: buildStatus } } } }
-        saveLink(Link(repo, sha, null))
+        // numa pasta à parte: no lugar do APK feito aqui, a compilação seguinte tomava-o por seu e dizia "sem alterações"
+        val out = File(app.cacheDir, "apk/${project?.name}/github")
+        val r = withContext(Dispatchers.IO) { g.await(owner, repo, sha, out) { s -> viewModelScope.launch { if (phase == BuildPhase.RUNNING) { steps = s; buildStatus = s.firstOrNull { it.status == "in_progress" }?.name ?: buildStatus } } } }
         finish(r); phase = if (r.success) BuildPhase.OK else BuildPhase.FAILED
         buildStatus = if (r.success) "APK pronto" else "A compilação falhou"
         if (!r.success) panel = Panel.BUILD
         if (r.success) install()
+    }
+    /** Instala o APK que o GitHub Actions fez do commit atual, no repositório do projeto. Sem repositório, envia o projeto como em [buildOnline]. */
+    fun installFromGitHub() {
+        if (phase == BuildPhase.RUNNING) return
+        val p = project ?: return
+        val token = store.token
+        if (token == null || store.login.isEmpty()) { askToken = true; return }
+        viewModelScope.launch {
+            saveNow()
+            val sent = try { withContext(Dispatchers.IO) { pt.forja.core.Git(p.root).sent() } } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                buildStatus = "Não foi possível usar o GitHub"; say(e.message ?: "$e"); return@launch
+            }
+            if (sent == null) { buildOnline(); return@launch }
+            if (phase == BuildPhase.RUNNING) return@launch
+            phase = BuildPhase.RUNNING; finish(null); steps = emptyList(); output.clear(); offline = null
+            val g = GitHub(token).also { github = it }
+            buildJob = viewModelScope.launch { try { await(g, sent.owner, sent.repo, sent.id) } catch (e: CancellationException) { throw e } catch (e: Exception) { failed(e) } }
+        }
     }
     private fun failed(e: Exception) { phase = BuildPhase.FAILED; buildStatus = e.message ?: "Erro desconhecido" }
     fun cancelBuild() {
@@ -1026,7 +1046,9 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
         val id = appId
         // a Forja compilada aqui não traz o motor, que só o Gradle junta: instalada por cima desta, deixava de compilar
         if (id == app.packageName && java.util.zip.ZipFile(f).use { z -> z.entries().asSequence().none { it.name.startsWith("assets/motor/") } }) {
-            message = "APK pronto, mas não instalado: substituía esta Forja por uma sem motor de compilação. Para instalar, compila no GitHub."
+            // fica escrito no painel: um aviso que desaparece deixava a ideia de que a instalação tinha falhado sem motivo
+            noEngine = true; buildStatus = "APK pronto, mas não instalado"; panel = Panel.BUILD
+            say(""); say("NÃO INSTALADO: este APK é da própria Forja e, feito no telemóvel, sai sem o motor de compilação. Instalado por cima desta, deixavas de poder compilar."); say("O APK do GitHub vem completo: usa o botão em baixo.")
             return
         }
         if (!app.packageManager.canRequestPackageInstalls()) {

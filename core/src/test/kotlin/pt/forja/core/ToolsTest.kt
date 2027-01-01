@@ -109,6 +109,28 @@ class ToolsTest {
         } finally { s.stop(0) }
     }
 
+    /** Num repositório com vários fluxos, como o da própria Forja, só interessa o que faz o APK, mesmo que outro apareça antes. */
+    @Test fun escolheOFluxoDoApk() {
+        GitHub.POLL = 20; var polls = 0
+        val zip = ByteArrayOutputStream().also { ZipOutputStream(it).use { z -> z.putNextEntry(ZipEntry("app-debug.apk")); z.write("APK".toByteArray()) } }.toByteArray()
+        fun run(id: Int, f: String) = "{\"id\":$id,\"path\":\".github/workflows/$f.yml\"}"
+        val s = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        s.createContext("/") { x ->
+            val p = x.requestURI.toString()
+            val r = when {
+                "head_sha=" in p -> "{\"workflow_runs\":[${run(1, "offline")}${if (++polls < 3) "" else "," + run(2, "apk")}]}".toByteArray()
+                p.endsWith("/runs/2") -> "{\"status\":\"completed\",\"conclusion\":\"success\"}".toByteArray()
+                p.endsWith("/runs/2/artifacts") -> "{\"artifacts\":[{\"id\":9}]}".toByteArray()
+                p.endsWith("/9/zip") -> zip
+                p.endsWith("/runs/1") -> "{\"status\":\"completed\",\"conclusion\":\"failure\"}".toByteArray()
+                else -> "{}".toByteArray()
+            }
+            x.sendResponseHeaders(200, r.size.toLong()); x.responseBody.use { it.write(r) }
+        }
+        s.start()
+        try { assertEquals("APK", GitHub("t", "http://127.0.0.1:${s.address.port}").await("u", "r", "C", Files.createTempDirectory("apk").toFile()) {}.apk?.readText()) } finally { s.stop(0) }
+    }
+
     @Test fun ligarAoGitHub() {
         assertEquals("ghp_aB3", GitHub.cleanToken(" ghp_\naB3\u200B "))
         val a = "ghp_" + "a1B2".repeat(9); val b = "ghp_" + "c3D4".repeat(9); val f = "github_pat_11ABC_" + "x".repeat(76)

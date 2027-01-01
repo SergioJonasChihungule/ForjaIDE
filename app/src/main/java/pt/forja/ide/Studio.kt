@@ -207,7 +207,7 @@ class Studio(private val vm: IdeViewModel, private val app: Application, private
 
     // ---- APK ----
 
-    private fun lastApk() = vm.project?.let { File(app.cacheDir, "apk/${it.name}/app-debug.apk") }?.takeIf { it.exists() }
+    private fun lastApk() = vm.result?.apk?.takeIf { it.exists() } ?: vm.project?.let { File(app.cacheDir, "apk/${it.name}/app-debug.apk") }?.takeIf { it.exists() }
     fun analyzeUri(u: Uri) = go {
         busy = true
         val f = File(app.cacheDir, "analisar.apk")

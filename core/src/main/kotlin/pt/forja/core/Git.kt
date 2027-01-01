@@ -85,6 +85,16 @@ class Git(private val root: File, private val name: String = "", private val ema
             l(s.untracked to State.NEW, s.modified - s.conflicting to State.CHANGED, s.missing - s.conflicting to State.DELETED, s.conflicting to State.CONFLICT), doing(g), t != null
         )
     }
+    /** Um commit que já está num repositório do GitHub. */
+    class Sent(val owner: String, val repo: String, val id: String)
+    /** O commit atual, se o projeto tem um repositório no GitHub; senão, null. Falha se aqui houver trabalho que lá não está. */
+    fun sent(): Sent? {
+        if (!exists) return null
+        val s = status(); val (owner, repo) = s.remote?.let { slug(it) } ?: return null
+        check(s.changes.isEmpty()) { "Há mudanças por gravar. No Git, faz commit e envia; depois volta a tentar." }
+        check(s.tracked && s.ahead == 0) { "Há commits por enviar. No Git, envia-os e volta a tentar." }
+        return Sent(owner, repo, open { it.repository.resolve(Constants.HEAD).name })
+    }
     /** O ramo atual. A meio de uma reaplicação o Git está solto num commit, mas continua a ser esse ramo. */
     private fun branch(g: JGit): String {
         if (g.repository.repositoryState.isRebasing) listOf("rebase-merge/head-name", "rebase-apply/head-name").map { File(g.repository.directory, it) }.firstOrNull { it.exists() }?.let { return it.readText().trim().removePrefix("refs/heads/") }
@@ -460,6 +470,8 @@ class Git(private val root: File, private val name: String = "", private val ema
         private val CONFLICT = Regex("(?m)^<<<<<<< ")
         private val LABELS = mapOf("Receiving" to "A receber", "Resolving" to "A organizar", "Writing" to "A enviar", "Counting" to "A contar", "Finding" to "A preparar", "Updating" to "A atualizar", "Checking out" to "A extrair")
         private fun github(url: String?) = url != null && Regex("https://(www\\.)?github\\.com/.+").matches(url)
+        /** O dono e o nome de um repositório do GitHub, a partir do endereço do remoto. */
+        fun slug(url: String): Pair<String, String>? = Regex("(?:https://(?:[^/@]+@)?(?:www\\.)?github\\.com/|(?:ssh://)?git@github\\.com[:/])([^/]+)/([^/]+?)(?:\\.git)?/?").matchEntire(url.trim())?.let { it.groupValues[1] to it.groupValues[2] }
         /** Pasta para a configuração do JGit: a de origem não existe no Android. */
         fun home(dir: File) { FS.DETECTED.setUserHome(dir) }
         private fun <T> remote(f: () -> T): T = try { f() } catch (e: org.eclipse.jgit.api.errors.TransportException) {

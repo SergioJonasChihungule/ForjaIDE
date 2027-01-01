@@ -131,7 +131,7 @@ class GitHub(private val token: String, private val api: String = "https://api.g
         while (true) {
             if (System.currentTimeMillis() - t0 > TIMEOUT) throw IOException("A compilação excedeu 30 minutos")
             if (id == null) {
-                val run = call("GET", "$r/actions/runs?head_sha=$sha").arr("workflow_runs").firstOrNull { (it["path"] as? String)?.contains("forja") ?: true }
+                val run = call("GET", "$r/actions/runs?head_sha=$sha").arr("workflow_runs").let { apkRun(it, patient = System.currentTimeMillis() - t0 < 20 * POLL) }
                 if (run == null) {
                     if (System.currentTimeMillis() - t0 > 40 * POLL) throw IOException("O GitHub Actions não arrancou. Confirma que está ativo no repositório.")
                 } else { id = (run["id"] as Number).toLong(); url = run["html_url"] as? String ?: "" }
@@ -151,6 +151,12 @@ class GitHub(private val token: String, private val api: String = "https://api.g
             }
             Thread.sleep(POLL)
         }
+    }
+
+    /** De todos os fluxos de um commit, o que faz o APK. Os outros podem aparecer primeiro: só ao fim de um tempo se aceita um qualquer. */
+    private fun apkRun(runs: List<Map<String, Any?>>, patient: Boolean): Map<String, Any?>? {
+        fun named(s: String) = runs.firstOrNull { (it["path"] as? String)?.substringAfterLast('/')?.contains(s, true) ?: true }
+        return named("forja") ?: named("apk") ?: if (patient) null else runs.firstOrNull()
     }
 
     private fun apk(r: String, id: Long, dir: File): File {

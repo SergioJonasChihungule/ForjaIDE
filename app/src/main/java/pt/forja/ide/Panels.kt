@@ -33,7 +33,7 @@ private fun Lines(vm: IdeViewModel, lines: List<String>, modifier: Modifier) {
 
 @Composable
 private fun tone(l: String) = when {
-    l.startsWith("e: ") || "error:" in l || l.startsWith("ERRO") || l.startsWith("A COMPILAÇÃO FALHOU") -> MaterialTheme.colorScheme.error
+    l.startsWith("e: ") || "error:" in l || l.startsWith("ERRO") || l.startsWith("A COMPILAÇÃO FALHOU") || l.startsWith("NÃO INSTALADO") -> MaterialTheme.colorScheme.error
     l.startsWith("w: ") -> MaterialTheme.colorScheme.secondary
     l.startsWith("COMPILADO COM") || l.startsWith("Instalado") || l.startsWith("——") -> MaterialTheme.colorScheme.primary
     l.endsWith("SEM ALTERAÇÕES") -> MaterialTheme.colorScheme.onSurfaceVariant
@@ -50,7 +50,8 @@ fun BuildPanel(vm: IdeViewModel) {
         Lines(vm, vm.output.ifEmpty { if (r != null && !r.success) r.log.lines().takeLast(1500) else vm.steps.map { (if (it.conclusion == "success") "✓ " else if (it.conclusion == "failure") "✗ " else "… ") + it.name } }, Modifier.weight(1f).fillMaxWidth())
         if (r != null && !r.success && vm.buildProblems.isNotEmpty()) TextButton(onClick = { vm.panel = Panel.PROBLEMS }) { Text("Ver problemas e correções") }
         if (r != null && (r.success || r.url.isNotEmpty())) Row {
-            if (r.apk != null) TextButton(onClick = { vm.install() }, enabled = !vm.deploying) { Text("Instalar outra vez") }
+            if (vm.noEngine) TextButton(onClick = { vm.installFromGitHub() }) { Text("Instalar a versão do GitHub") }
+            else if (r.apk != null) TextButton(onClick = { vm.install() }, enabled = !vm.deploying) { Text("Instalar outra vez") }
             if (r.url.isNotEmpty()) TextButton(onClick = { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(r.url))) }) { Text("Ver no GitHub") }
         }
     }

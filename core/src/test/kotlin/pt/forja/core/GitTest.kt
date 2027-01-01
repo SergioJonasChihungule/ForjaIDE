@@ -47,6 +47,22 @@ class GitTest {
         d.deleteRecursively()
     }
 
+    /** Só se vai buscar ao GitHub o APK do que lá está tal como aqui. */
+    @Test fun jaEnviado() {
+        val d = tmp(); assertNull(Git(d).sent()); val (a, g) = repo(d); assertNull("sem remoto", g.sent())
+        g.setRemote("https://github.com/ana/app.git"); assertTrue("por enviar" in assertThrows(IllegalStateException::class.java) { g.sent() }.message!!)
+        val id = org.eclipse.jgit.api.Git.open(a).use { j ->
+            val h = j.repository.resolve("HEAD"); j.repository.updateRef("refs/remotes/origin/main").apply { setNewObjectId(h); update() }
+            j.repository.config.apply { setString("branch", "main", "remote", "origin"); setString("branch", "main", "merge", "refs/heads/main"); setString("remote", "origin", "fetch", "+refs/heads/*:refs/remotes/origin/*"); save() }; h.name
+        }
+        g.sent()!!.let { assertEquals("ana app $id", "${it.owner} ${it.repo} ${it.id}") }
+        File(a, "f.txt").writeText("2\n"); assertTrue("commit" in assertThrows(IllegalStateException::class.java) { g.sent() }.message!!)
+        g.save(a, "f.txt", "2\n"); assertTrue("por enviar" in assertThrows(IllegalStateException::class.java) { g.sent() }.message!!)
+        for (u in listOf("https://github.com/a/b", "https://github.com/a/b.git", "https://www.github.com/a/b/", "git@github.com:a/b.git")) assertEquals(u, "a" to "b", Git.slug(u))
+        for (u in listOf("https://gitlab.com/a/b", "https://github.com/a", "/tmp/r.git")) assertNull(u, Git.slug(u))
+        d.deleteRecursively()
+    }
+
     private fun repo(d: File, n: String = "a") = File(d, n).apply { mkdirs() }.let { it to Git(it, "Ana", "ana@x.y").apply { init(); File(it, "f.txt").writeText("1\n"); stageAll(); commitStaged("um") } }
     private fun Git.save(r: File, f: String, t: String, m: String = t.trim()): String { File(r, f).writeText(t); stageAll(); return commitStaged(m) }
     private fun letters(l: List<Git.Change>) = l.joinToString(" ") { it.path + ":" + it.state.letter }
