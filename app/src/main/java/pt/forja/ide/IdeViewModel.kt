@@ -636,7 +636,7 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
         val n = ++turn
         fun still() = n == turn && f.value.text == v.text && f.value.selection == v.selection
         viewModelScope.launch {
-            val quick = if (f.xml) { val all = texts; val paths = tree; withContext(Dispatchers.IO) { xmlAssist().complete(f.path, v.text, at, all, paths) } } else withContext(Dispatchers.Default) { index.complete(f.path, v.text, at) }
+            val quick = if (f.xml) { val all = texts; val paths = tree; withContext(Dispatchers.IO) { try { xmlAssist().complete(f.path, v.text, at, all, paths) } catch (_: java.io.IOException) { emptyList() } } } else withContext(Dispatchers.Default) { index.complete(f.path, v.text, at) }
             if (!still()) return@launch
             f.chosen = 0; f.completions = quick
             if (!f.path.endsWith(".kt") || analyzer.state != AnalysisState.READY) return@launch
@@ -648,7 +648,7 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
     private val xmlLock = Mutex()
     private var xml: XmlAssist? = null
     private var xmlFrom = ""
-    /** O catálogo do Android vem na app; o das bibliotecas sai dos .aar do projeto e é lido de novo quando a lista delas muda. */
+    /** O catálogo do Android vem na app; o das bibliotecas sai dos .aar do projeto e é lido de novo quando a lista delas muda. Lança IOException numa Forja feita no telemóvel ([NoEngine]): com um catálogo vazio, tudo parecia não existir. */
     private suspend fun xmlAssist(): XmlAssist = xmlLock.withLock {
         val x = xml ?: XmlAssist(XmlCatalog.parse(app.assets.open("xml/android.txt").use { it.readBytes().decodeToString() })).also { xml = it }
         val root = project?.root
@@ -779,7 +779,7 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
     var buildStatus by mutableStateOf(""); private set
     var steps by mutableStateOf<List<BuildStep>>(emptyList()); private set
     var result by mutableStateOf<BuildResult?>(null); private set
-    /** O APK é o da própria Forja, sem o motor: não pode substituir esta. Ver [install]. */
+    /** Falta o motor: no APK da própria Forja acabado de fazer, que não pode substituir esta (ver [install]), ou já nesta Forja ([NoEngine]). */
     var noEngine by mutableStateOf(false); private set
     /** Erros da última compilação. Acompanham as edições, para as correções continuarem a acertar na linha certa. */
     var buildProblems by mutableStateOf<List<Problem>>(emptyList()); private set
@@ -1021,7 +1021,7 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
             buildJob = viewModelScope.launch { try { await(g, sent.owner, sent.repo, sent.id) } catch (e: CancellationException) { throw e } catch (e: Exception) { failed(e) } }
         }
     }
-    private fun failed(e: Exception) { phase = BuildPhase.FAILED; buildStatus = e.message ?: "Erro desconhecido"; tellFailed() }
+    private fun failed(e: Exception) { noEngine = e is NoEngine; phase = BuildPhase.FAILED; buildStatus = e.message ?: "Erro desconhecido"; tellFailed() }
     fun cancelBuild() {
         offline?.let { b ->
             offline = null; b.cancel(); buildJob?.cancel()

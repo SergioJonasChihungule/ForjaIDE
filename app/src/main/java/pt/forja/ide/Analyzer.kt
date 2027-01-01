@@ -23,7 +23,7 @@ import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 
-enum class AnalysisState(val label: String) { OFF("Análise rápida: instala as ferramentas para veres também os erros de tipos."), STARTING("A iniciar a análise com o compilador…"), READY("Análise com o compilador de Kotlin ativa."), FAILED("A análise com o compilador parou. Continua a análise rápida.") }
+enum class AnalysisState(val label: String) { OFF("Análise rápida: instala as ferramentas para veres também os erros de tipos."), STARTING("A iniciar a análise com o compilador…"), READY("Análise com o compilador de Kotlin ativa."), NO_ENGINE("Esta Forja veio sem o motor de compilação. Instala por cima o APK feito pelo GitHub. Até lá, só há análise rápida."), FAILED("A análise com o compilador parou. Continua a análise rápida.") }
 
 class CursorInfo(val signature: String?, val params: List<String>, val active: Int, val file: String?, val pos: Int)
 
@@ -44,7 +44,7 @@ class Analyzer(private val context: Context, private val scope: CoroutineScope, 
         val kit = tools.installed() ?: run { state = AnalysisState.OFF; return }
         state = AnalysisState.STARTING
         scope.launch(Dispatchers.IO) {
-            val p = try { tools.java(kit, 640, "pt.forja.builder.Server", project.path, kit.path).redirectError(File(context.cacheDir, "analise.log")).start() } catch (e: IOException) { withContext(Dispatchers.Main) { state = AnalysisState.FAILED }; return@launch }
+            val p = try { tools.java(kit, 640, "pt.forja.builder.Server", project.path, kit.path).redirectError(File(context.cacheDir, "analise.log")).start() } catch (e: IOException) { withContext(Dispatchers.Main) { state = if (e is NoEngine) AnalysisState.NO_ENGINE else AnalysisState.FAILED }; return@launch }
             withContext(Dispatchers.Main) { process = p; sent = emptyMap() }
             try {
                 p.inputStream.bufferedReader().useLines { ls ->

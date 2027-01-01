@@ -50,6 +50,31 @@ class OfflineTest {
         assertEquals(f.readLines().size, r.problems[0].line)
     }
 
+    /** Uma Forja compilada no telemóvel não traz o motor: abrir um projeto fechava-a. */
+    @Test fun c_semMotorNaoFecha() {
+        val files = File(ctx.cacheDir, "semmotor").apply { deleteRecursively(); mkdirs() }
+        // os recursos do APK dos testes não têm a pasta "motor"
+        val bare = object : android.content.ContextWrapper(ctx) {
+            override fun getAssets() = inst.context.assets
+            override fun getFilesDir() = files
+        }
+        val tools = Tools(bare); val kit = File(files, "ferramentas/v1").apply { mkdirs() }; File(kit, "pronto").writeText("1")
+        val e = try { tools.java(kit, 64, "X"); null } catch (e: NoEngine) { e }
+        assertTrue("Devia dizer que falta o motor", e != null)
+        val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main + kotlinx.coroutines.Job())
+        val a = Analyzer(bare, scope, tools)
+        inst.runOnMainSync { a.start(files) { } }
+        val end = System.currentTimeMillis() + 10_000
+        while (a.state == AnalysisState.STARTING && System.currentTimeMillis() < end) Thread.sleep(50)
+        assertEquals(AnalysisState.NO_ENGINE, a.state)
+        // com o motor da versão anterior ainda no disco, continua a servir
+        val motor = File(files, "motor").apply { mkdirs() }
+        listOf("core", "builder", "java-sql", "java-desktop").forEach { File(motor, "forja-$it.jar").writeText("") }
+        File(motor, "versao").writeText("outra")
+        assertTrue(tools.java(kit, 64, "X").command().any { it.endsWith("forja-java-sql.jar") })
+        files.deleteRecursively()
+    }
+
     private val d = UiDevice.getInstance(inst)
     private fun shot(n: String) = d.takeScreenshot(File(shots, "$n.png"))
     private fun tap(s: BySelector) { val o = d.wait(Until.findObject(s), 8_000) ?: again { d.wait(Until.findObject(s), 22_000) }; if (o == null) fail("$s"); o.click() }

@@ -16,6 +16,9 @@ import java.util.zip.ZipInputStream
 
 class Download(val url: String, val sha256: String, val size: Long)
 
+/** Esta Forja não traz `assets/motor`, que só o Gradle junta: foi compilada no telemóvel e instalada por fora. */
+class NoEngine : IOException("Esta Forja foi instalada sem o motor de compilação, o que acontece quando é compilada no próprio telemóvel. Instala por cima o APK feito pelo GitHub: os projetos e as ferramentas ficam.")
+
 /**
  * Ferramentas de compilação. São descarregadas uma vez, na primeira abertura, e só são aceites se
  * corresponderem exatamente às assinaturas gravadas aqui.
@@ -70,14 +73,18 @@ class Tools(private val context: Context) {
     private fun engine(): List<File> {
         val stamp = context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime.toString()
         val dir = File(context.filesDir, "motor")
+        val own = context.assets.list("motor").orEmpty()
         synchronized(LOCK) {
-            if (File(dir, "versao").takeIf { it.exists() }?.readText() != stamp) {
+            // sem motor no APK, o que ficou da versão anterior ainda serve: não se apaga
+            if (own.isNotEmpty() && File(dir, "versao").takeIf { it.exists() }?.readText() != stamp) {
                 dir.deleteRecursively(); dir.mkdirs()
-                context.assets.list("motor").orEmpty().forEach { n -> context.assets.open("motor/$n").use { i -> File(dir, n).outputStream().use { i.copyTo(it) } } }
+                own.forEach { n -> context.assets.open("motor/$n").use { i -> File(dir, n).outputStream().use { i.copyTo(it) } } }
                 File(dir, "versao").writeText(stamp)
             }
         }
-        return dir.listFiles().orEmpty().filter { it.extension == "jar" }.sortedBy { it.name }
+        val jars = dir.listFiles().orEmpty().filter { it.extension == "jar" }.sortedBy { it.name }
+        if (ENGINE.any { n -> jars.none { it.name == n } }) throw NoEngine()
+        return jars
     }
 
     /** Prepara um processo Java com as ferramentas de [kit]. */
@@ -210,6 +217,10 @@ class Tools(private val context: Context) {
     companion object {
         const val VERSION = 1
         private val LOCK = Any()
+        /** O que a tarefa `copyEngine` do Gradle põe em `assets/motor`. */
+        private val ENGINE = listOf("forja-core.jar", "forja-builder.jar", "forja-java-sql.jar", "forja-java-desktop.jar")
+        /** Onde o fluxo `apk.yml` deixa cada APK da Forja. */
+        const val APKS = "https://github.com/SergioJonasChihungule/ForjaIDE/actions/workflows/apk.yml"
         private const val NEEDED = 900_000_000L
         private const val BOLD = "\u001B[1m"; private const val RESET = "\u001B[0m"; private const val GREEN = "\u001B[32m"; private const val RED = "\u001B[31m"; private const val CYAN = "\u001B[36m"
         private const val BANNER = "\u001B[1;32m" +
