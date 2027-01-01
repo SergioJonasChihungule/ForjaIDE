@@ -104,4 +104,20 @@ class ToolsTest {
             fail = true; val e = g.await("u", "r", c, d) {}.problems.single(); assertEquals("app/src/main/java/a/A.kt", e.file); assertEquals(12, e.line)
         } finally { s.stop(0) }
     }
+
+    @Test fun terminal() {
+        val b = TermBuffer()
+        b.feed("10%\r20%\n\u001B[1;32mok\u001B[0m fim\u001B["); b.feed("31mX")
+        assertEquals("20%\nok fimX", b.text()); assertEquals(listOf(2, -1, 1), b.lines()[1].map { it.color })
+        val q = java.util.concurrent.LinkedBlockingQueue<Pair<Int, String>>(); val t = TermBuffer()
+        val sh = ShellSession("/bin/sh", java.io.File("/tmp"), mapOf("X" to "olá"), { t.feed(it) }, { c, d -> q.add(c to d) })
+        fun done() = q.poll(10, java.util.concurrent.TimeUnit.SECONDS)
+        assertEquals(0 to "/tmp", done())
+        sh.run("echo \"\$X 'a'\"; Y=3"); assertEquals(0 to "/tmp", done()); assertEquals("olá 'a'\n", t.text() + "\n")
+        sh.run("cd / && echo \$Y"); assertEquals(0 to "/", done()); assertTrue(t.text().endsWith("3"))
+        sh.run("read a; echo li \$a"); sh.type("isto\n"); done(); assertTrue(t.text().endsWith("li isto"))
+        sh.run("naoexiste"); assertEquals(127, done()!!.first)
+        sh.run("sleep 60"); Thread.sleep(300); sh.interrupt(); assertTrue(done()!!.first != 0)
+        sh.run("echo vivo"); assertEquals(0, done()!!.first); sh.close()
+    }
 }

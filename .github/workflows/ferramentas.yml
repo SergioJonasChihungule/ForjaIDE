@@ -1,0 +1,28 @@
+name: Publicar ferramentas
+# Corre quando muda o número em toolchain/VERSAO. A app descarrega estes ficheiros na primeira abertura.
+on:
+  push:
+    paths: [toolchain/VERSAO]
+permissions:
+  contents: write
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: "8.9" }
+      - run: toolchain/libs.sh
+      - run: python3 toolchain/make.py zip aarch64 && python3 toolchain/make.py zip x86_64
+      - name: Confirmar o pacote do Android SDK da Google
+        run: |
+          curl -fsSLo p.zip https://dl.google.com/android/repository/platform-35_r02.zip
+          echo "PLATAFORMA $(sha256sum p.zip | cut -d' ' -f1) $(stat -c%s p.zip)"; unzip -l p.zip | grep android.jar
+      - env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          V=$(cat toolchain/VERSAO)
+          gh release create "ferramentas-$V" toolchain/out/ferramentas-*.zip --target "$GITHUB_SHA" --latest=false --title "Ferramentas de compilação $V" \
+            --notes "Descarregadas pela Forja na primeira abertura. Incluem OpenJDK 17 e aapt2 (binários do Termux), compilador de Kotlin, R8, apksig e bibliotecas AndroidX, cada um com a sua licença."

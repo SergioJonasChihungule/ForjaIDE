@@ -2,7 +2,9 @@
 """Monta o pacote de ferramentas offline.
 
 make.py common                 bibliotecas, DEX e recursos, iguais em todas as arquiteturas
-make.py zip aarch64|x86_64     junta o Java e o aapt2 do Termux e cria app/src/main/assets/toolchain.zip
+make.py zip aarch64|x86_64     junta o Java e o aapt2 do Termux e cria toolchain/out/ferramentas-ARQ.zip
+
+O android.jar fica de fora: a app descarrega-o da Google.
 """
 import glob, hashlib, io, os, re, shutil, subprocess, sys, urllib.request, zipfile
 import xml.etree.ElementTree as ET
@@ -192,24 +194,23 @@ def pack(arch):
     print("nativas:", sorted(os.listdir(nat)))
     for f in glob.glob(f"{jre}/**/*.debuginfo", recursive=True):
         os.remove(f)
-    assets = f"{ROOT}/app/src/main/assets"
-    os.makedirs(assets, exist_ok=True)
-    total, h = 0, hashlib.sha256()
-    with zipfile.ZipFile(f"{assets}/toolchain.zip", "w", zipfile.ZIP_DEFLATED, compresslevel=6) as z:
+    dest = f"{OUT}/ferramentas-{arch}.zip"
+    total = 0
+    with zipfile.ZipFile(dest, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as z:
         for d, _, fs in sorted(os.walk(KIT)):
             for f in sorted(fs):
                 p = os.path.join(d, f)
                 r = os.path.relpath(p, KIT)
-                h.update(r.encode() + open(p, "rb").read())
+                if r == "android.jar":
+                    continue
                 total += os.path.getsize(p)
                 # lidos muitas vezes e já comprimidos por dentro
                 z.write(p, r, zipfile.ZIP_STORED if f.endswith((".jar", ".zip")) else zipfile.ZIP_DEFLATED)
-    open(f"{assets}/toolchain.txt", "w").write(f"{h.hexdigest()[:16]} {total}")
     for d in sorted(os.listdir(KIT)):
         p = f"{KIT}/{d}"
         s = os.path.getsize(p) if os.path.isfile(p) else sum(os.path.getsize(os.path.join(a, f)) for a, _, fs in os.walk(p) for f in fs)
         print(f"{d:20} {s / 1e6:8.1f} MB")
-    print("zip", os.path.getsize(f"{assets}/toolchain.zip") / 1e6, "MB, extraído", total / 1e6)
+    print("FERRAMENTAS", arch, hashlib.sha256(open(dest, "rb").read()).hexdigest(), os.path.getsize(dest), total, flush=True)
 
 
 if sys.argv[1] == "common":
