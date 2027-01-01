@@ -10,7 +10,10 @@ import java.net.URLClassLoader
  * resultado, classe, método, milissegundos e mensagem. Com [only], só `Classe#metodo` ou `Classe`.
  */
 class Tests(path: List<File>, private val classes: File, private val only: String) {
-    private val loader = URLClassLoader(path.map { it.toURI().toURL() }.toTypedArray(), ClassLoader.getPlatformClassLoader())
+    private val loader = object : URLClassLoader(path.map { it.toURI().toURL() }.toTypedArray(), getPlatformClassLoader()) {
+        // o android.jar também traz classes java.*: o que o Java daqui não tiver é como se não existisse, em vez de um erro de segurança
+        override fun findClass(name: String): Class<*> = if (name.startsWith("java.")) throw ClassNotFoundException(name) else super.findClass(name)
+    }
     private fun load(n: String) = Class.forName(n, false, loader)
 
     fun run(): Boolean {

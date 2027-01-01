@@ -482,7 +482,7 @@ class OfflineTest {
         ide { a -> a.vm.studio.extras.create("app/src/test/java/com/exemplo/minhaapp/ContaTest.kt", "package com.exemplo.minhaapp\n\nimport com.google.gson.Gson\nimport org.junit.Assert.assertEquals\n\nclass ContaTest {\n    @org.junit.Test fun certo() = assertEquals(\"[1,2]\", Gson().toJson(listOf(1, 2)))\n    @org.junit.Test fun errado() = assertEquals(1, 2)\n}\n") }
         Thread.sleep(2000)
         ide { it.vm.studio.show(Tool.TESTS); it.vm.studio.work.test() }; idle("correr os testes", 300_000)
-        assertEquals(ide { it.vm.output.joinToString("\n") + it.vm.message }, listOf("certo ok", "errado falhou"), ide { a -> a.vm.studio.work.tests.map { it.method + " " + it.result } }); shot("13-testes")
+        assertEquals(ide { a -> a.vm.studio.work.tests.joinToString("\n") { it.message } }, listOf("certo ok", "errado falhou"), ide { a -> a.vm.studio.work.tests.map { it.method + " " + it.result } }); shot("13-testes")
         val p = ide { it.vm.project!! }
         val r = OfflineBuilder(ctx).build(p.root, File(ctx.cacheDir, "gson.apk"), { s, run -> println("FORJA gson $s $run") }); assertTrue(r.log, r.success)
         ide { it.vm.studio.hide() }

@@ -260,6 +260,13 @@ internal fun VisualEditor(vm: IdeViewModel, n: UiNode) {
     fun put(p: String, code: String?, vararg i: String) = vm.visual(n.file, n.pos, { Visual.set(it, n.pos, p, code, i.toList()) })
     fun mod(op: String, a: String?, vararg i: String) = vm.visual(n.file, n.pos, { Visual.modifier(it, n.pos, op, a, i.toList()) })
     Column(Modifier.heightIn(max = 230.dp).verticalScroll(rememberScrollState())) {
+        // em cima: num ecrã pequeno, o resto só se vê deslocando
+        Row(Modifier.horizontalScroll(rememberScrollState())) {
+            fun move(by: Int) { var to = n.pos; vm.visual(n.file, n.pos, { t -> Visual.move(t, n.pos, by)?.let { to = it.second; it.first } }, { to }) }
+            TextButton(onClick = { move(-1) }) { Text("Subir") }; TextButton(onClick = { move(1) }) { Text("Descer") }
+            TextButton(onClick = { vm.visual(n.file, n.pos, { Visual.duplicate(it, n.pos) }) }) { Text("Duplicar") }
+            TextButton(onClick = { vm.visual(n.file, n.pos, { Visual.delete(it, n.pos) }, { -1 }) }) { Text("Apagar", color = MaterialTheme.colorScheme.error) }
+        }
         if ("text" in params) Visual.literal(Visual.get(s, n.pos, "text"))?.let { t ->
             var v by remember(n.pos, t) { mutableStateOf(t) }
             Row(verticalAlignment = Alignment.CenterVertically) { OutlinedTextField(value = v, onValueChange = { v = it }, modifier = Modifier.weight(1f), label = { Text("Texto") }, maxLines = 3); TextButton(onClick = { put("text", Visual.quote(v)) }, enabled = v != t) { Text("Mudar") } }
@@ -286,12 +293,6 @@ internal fun VisualEditor(vm: IdeViewModel, n: UiNode) {
                 Box(Modifier.size(32.dp).clip(CircleShape).background(shade(k)).border(if (now == code) 3.dp else 1.dp, MaterialTheme.colorScheme.outline, CircleShape).clickable(onClickLabel = k) { if (back) mod("background", code, "androidx.compose.foundation.background", THEME) else put(color!!, code, THEME) })
             }
             if (now != null) TextButton(onClick = { if (back) mod("background", null) else put(color!!, null) }) { Text("Tirar") }
-        }
-        Row(Modifier.horizontalScroll(rememberScrollState())) {
-            fun move(by: Int) { var to = n.pos; vm.visual(n.file, n.pos, { t -> Visual.move(t, n.pos, by)?.let { to = it.second; it.first } }, { to }) }
-            TextButton(onClick = { move(-1) }) { Text("Subir") }; TextButton(onClick = { move(1) }) { Text("Descer") }
-            TextButton(onClick = { vm.visual(n.file, n.pos, { Visual.duplicate(it, n.pos) }) }) { Text("Duplicar") }
-            TextButton(onClick = { vm.visual(n.file, n.pos, { Visual.delete(it, n.pos) }, { -1 }) }) { Text("Apagar", color = MaterialTheme.colorScheme.error) }
         }
     }
 }
