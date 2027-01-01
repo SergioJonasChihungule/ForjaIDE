@@ -1166,15 +1166,17 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
         BuildService.result(app, n)
     }
     private fun tellFailed() {
-        val first = buildProblems.firstOrNull { it.severity == Severity.ERROR && it.file in texts }
-        tell(BuildNotice.failed(project?.name ?: "Forja", buildStatus, buildProblems), first?.let { e -> { openFile(e.file, e.line) } })
+        val at = buildProblems.filter { it.severity == Severity.ERROR }.firstNotNullOfOrNull { logTarget("${it.file}:${it.line}") }
+        // só depois de o ecrã se desenhar: antes disso, o campo de texto podia repor o cursor onde estava
+        tell(BuildNotice.failed(project?.name ?: "Forja", buildStatus, buildProblems), at?.let { (path, line) -> { viewModelScope.launch { delay(250); openFile(path, line) } } })
     }
     private fun forget() { later = null; tapped = null; unseen = false; waiting = false; BuildService.clear(app) }
     /** A Forja está outra vez no ecrã. [followed]: por um toque na notificação. */
     fun arrive(followed: Boolean) {
-        val l = later; val t = tapped
-        later = null; tapped = null; unseen = false; BuildService.clear(app)
-        if (l != null) l() else if (followed) t?.invoke()
+        val l = later; later = null; unseen = false; BuildService.clear(app)
+        // o ecrã pode voltar um instante antes de chegar o toque: [tapped] fica guardado até ele vir
+        val t = if (followed) tapped.also { tapped = null } else null
+        if (l != null) { tapped = null; l() } else t?.invoke()
     }
     private val notice: BuildNotice? get() {
         val name = project?.name ?: return null

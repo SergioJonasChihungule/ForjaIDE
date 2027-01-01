@@ -250,7 +250,7 @@ class OfflineTest {
         write("$before\nval errado: Int = \"texto\"\n"); ide { it.vm.build() }; d.pressHome()
         result("A compilação falhou"); follow("MainActivity.kt:")
         see(By.desc("Painel inferior")); Thread.sleep(1000)
-        assertEquals(before.lines().size + 1, ide { a -> val f = a.vm.current!!; Editing.lineOf(f.value.text, f.value.selection.start) })
+        assertEquals("Erros: " + ide { a -> a.vm.buildProblems.map { "${it.file}:${it.line} ${it.severity} ${a.vm.logTarget("${it.file}:${it.line}")}" } + "painel ${a.vm.panel}" }, before.lines().size + 1, ide { a -> val f = a.vm.current!!; Editing.lineOf(f.value.text, f.value.selection.start) })
         assertEquals("Ao voltar, a notificação sai", null, title(BuildService.RESULT))
 
         // tirar a Forja dos recentes não para a compilação, e o projeto continua aberto

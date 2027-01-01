@@ -70,6 +70,8 @@ class BuildService : Service() {
         const val RESULT = 2
         /** O ecrã foi aberto por um toque na notificação. */
         const val FOLLOW = "pt.forja.ide.SEGUIR"
+        /** Um toque enquanto compila só abre a Forja. */
+        private const val OPEN = "pt.forja.ide.ABRIR"
         private const val STOP = "pt.forja.ide.PARAR"
         private const val WORK = "compilar"
         private const val END = "resultado"
@@ -97,18 +99,18 @@ class BuildService : Service() {
 
         /** O fim, que fica na gaveta até a pessoa voltar. */
         fun result(c: Context, n: BuildNotice) {
-            val b = base(c, END, n).setAutoCancel(true).setShowWhen(true)
+            val b = base(c, END, n, FOLLOW).setAutoCancel(true).setShowWhen(true)
             if (n.lines.size > 1) b.setStyle(Notification.InboxStyle().also { s -> n.lines.forEach { s.addLine(it) } }) else b.setStyle(Notification.BigTextStyle().bigText(n.text))
             manager(c).notify(RESULT, b.build())
         }
         fun clear(c: Context) = manager(c).cancel(RESULT)
 
-        private fun base(c: Context, channel: String, n: BuildNotice) = Notification.Builder(c, channel)
+        private fun base(c: Context, channel: String, n: BuildNotice, action: String) = Notification.Builder(c, channel)
             .setSmallIcon(R.drawable.ic_notificacao).setColor(0xFF5B63D3.toInt()).setContentTitle(n.title).setContentText(n.text)
-            .setContentIntent(PendingIntent.getActivity(c, 0, Intent(c, MainActivity::class.java).setAction(FOLLOW).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
+            .setContentIntent(PendingIntent.getActivity(c, 0, Intent(c, MainActivity::class.java).setAction(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
 
         private fun ongoing(c: Context, n: BuildNotice, since: Long): Notification {
-            val b = base(c, WORK, n).setOngoing(true).setOnlyAlertOnce(true).setCategory(Notification.CATEGORY_PROGRESS).setShowWhen(true).setWhen(since).setUsesChronometer(true)
+            val b = base(c, WORK, n, OPEN).setOngoing(true).setOnlyAlertOnce(true).setCategory(Notification.CATEGORY_PROGRESS).setShowWhen(true).setWhen(since).setUsesChronometer(true)
             if (n.progress >= 0) b.setProgress(100, n.progress, false)
             if (Build.VERSION.SDK_INT >= 31) b.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
             // a instalação é do sistema: já não se pode parar
