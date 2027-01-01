@@ -133,7 +133,8 @@ private fun CodeArea(vm: IdeViewModel, f: OpenFile, modifier: Modifier) {
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     val timing = LocalViewConfiguration.current.let { remember(it, touch) { NoLongPress(it, touch) } }
-    SideEffect { f.touch = touch }
+    // o campo de texto acabou de receber o valor atual
+    SideEffect { f.touch = touch; f.sent = null }
     touch.Menu()
 
     // o que flutua sobre o fundo do editor não conta como espaço visível: o cursor e as sugestões ficam por cima
@@ -179,7 +180,7 @@ private fun CodeArea(vm: IdeViewModel, f: OpenFile, modifier: Modifier) {
             halted?.let { h -> if (h <= l.lineCount) drawRect(cs.tertiaryContainer, Offset(0f, 8.dp.toPx() + l.getLineTop(h - 1)), Size(size.width, l.getLineBottom(h - 1) - l.getLineTop(h - 1))) }
         }.horizontalScroll(hs)) {
             CompositionLocalProvider(LocalViewConfiguration provides timing, LocalTextToolbar provides NoToolbar) { BasicTextField(
-                value = f.value, onValueChange = { vm.onEdit(f, it) }, textStyle = style, cursorBrush = SolidColor(cs.primary), visualTransformation = transform, onTextLayout = { f.layout = it },
+                value = f.value, onValueChange = { vm.onField(f, it) }, textStyle = style, cursorBrush = SolidColor(cs.primary), visualTransformation = transform, onTextLayout = { f.layout = it },
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = KeyboardType.Ascii),
                 modifier = Modifier.focusRequester(focus).onFocusChanged { f.focused = it.isFocused }.widthIn(min = 1200.dp).padding(start = 8.dp, end = 80.dp, top = 8.dp, bottom = 200.dp).squiggles(f, problems, from, to, colors).onPreviewKeyEvent { k -> shortcut(vm, f, k) }
             ) }

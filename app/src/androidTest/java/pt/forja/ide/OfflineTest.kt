@@ -581,7 +581,7 @@ class OfflineTest {
         fun text() = ide { it.vm.current!!.value.text }
         fun sel() = ide { a -> a.vm.current!!.value.selection.let { it.min to it.max } }
         val before = text()
-        val code = (10..89).joinToString("\n") { "val nome$it = $it" } + "\n"
+        val code = (10..99).joinToString("\n") { "val nome$it = $it" } + "\n"
         ide { a -> a.vm.apply(a.vm.current!!) { Edit(code, 0) } }; Thread.sleep(1500)
         val dp = ctx.resources.displayMetrics.density
         fun at(o: Int) = ide { a -> val t = a.vm.current!!.touch!!; t.spot(o)!!.center + t.origin }
@@ -609,7 +609,7 @@ class OfflineTest {
         val edge = ide { x -> x.vm.current!!.touch!!.origin.y + x.vm.current!!.window.height - 4 }
         val scrolled = ide { it.vm.current!!.vertical.value }
         down(h.x, h.y); move(h.x, h.y, h.x, edge); Thread.sleep(1500); shot("9-selecao-desliza")
-        val end = sel().second; val y = at(end).y
+        val y = ide { x -> val t = x.vm.current!!.touch!!; t.spot(x.vm.current!!.value.selection.max)!!.center.y + t.origin.y }
         up(h.x, edge)
         assertTrue("O texto devia deslizar: $scrolled", ide { it.vm.current!!.vertical.value } > scrolled + 50)
         assertEquals("O início não pode mexer", a, sel().first)

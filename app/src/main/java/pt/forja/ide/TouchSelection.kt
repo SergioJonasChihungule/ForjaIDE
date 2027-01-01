@@ -56,7 +56,7 @@ internal class TouchSelection(private val vm: IdeViewModel, private val f: OpenF
     private val pad = with(density) { 8.dp.toPx() }
     private val knob = with(density) { KNOB.toPx() }
     private val zone = with(density) { 48.dp.toPx() }
-    private val fast = with(density) { 900.dp.toPx() }
+    private val fast = with(density) { 700.dp.toPx() }
     private val bare = with(density) { 24.dp.toPx() }
     /** Largura dos números das linhas. */
     var gutter = 0
@@ -198,10 +198,11 @@ internal class TouchSelection(private val vm: IdeViewModel, private val f: OpenF
     private fun scroll(at: Offset, from: Offset, dt: Float) {
         // quem começa já junto a uma ponta só faz deslizar se passar para lá de onde começou
         val y = Editing.pull(at.y, minOf(zone, from.y), maxOf(f.window.height - zone, from.y), zone)
-        if (y != 0f) f.vertical.dispatchRawDelta(y * abs(y) * fast * dt + y * 0.1f * fast * dt)
+        val l = f.layout ?: return
+        // para baixo, só até à última linha: o resto é espaço vazio
+        if (y < 0f || y > 0f && l.getLineBottom(l.lineCount - 1) + pad - f.vertical.value > f.window.height) f.vertical.dispatchRawDelta(y * abs(y) * fast * dt + y * 0.1f * fast * dt)
         val x = Editing.pull(at.x, minOf(gutter + zone / 2, from.x), maxOf(f.window.width - zone / 2, from.x), zone)
         // para a direita, só até ao fim da linha onde está o dedo
-        val l = f.layout ?: return
         val end = l.getLineRight(l.getLineForVerticalPosition(inside(at).y - pad + f.vertical.value)) + gutter + pad + bare - f.horizontal.value
         if (x < 0f || x > 0f && end > f.window.width) f.horizontal.dispatchRawDelta(x * fast / 2 * dt)
     }

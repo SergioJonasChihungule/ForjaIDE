@@ -71,6 +71,13 @@ class PairsTest {
         assertNull(Editing.wrapLate(sel, gone, Edit("x z y", 3))); assertNull(Editing.wrapLate(sel, Edit("x  y", 1), Edit("x( y", 2)))
         assertEquals("x | y", show(Editing.onType(sel, gone)))
     }
+    /** Duas teclas antes de o ecrã se atualizar: a segunda não pode apagar o fecho que a Forja pôs. */
+    @Test fun teclasSeguidas() {
+        val raw = Edit("f(\")", 3); val real = Edit("f(\"\")", 3)
+        assertEquals("f(\"a|\")", show(Editing.rebase(raw, real, Edit("f(\"a)", 4))!!)); assertEquals(real, Editing.rebase(raw, real, raw))
+        assertEquals("(x|)", show(Editing.rebase(Edit("(", 1), Edit("(abc)", 1, 4), Edit("(x", 2))!!))
+        assertNull(Editing.rebase(raw, real, Edit("f()", 2))); assertNull(Editing.rebase(raw, real, Edit("f(\")", 1)))
+    }
     @Test fun palavraNoDedo() {
         val s = "val nome_1 = f(x)\n\n  \uD83D\uDE00"
         for (i in 4..10) assertEquals(4 to 10, Editing.wordAt(s, i))

@@ -116,6 +116,20 @@ object Editing {
         return Pairs.wrapped(selected, new)
     }
 
+    /**
+     * Uma tecla que chegou antes de o campo de texto saber o que a Forja mudou: [next] foi escrito sobre [raw], o que o teclado tinha,
+     * e não sobre [real], o que está no editor. Devolve o mesmo passo feito sobre [real], ou null se não foi só escrever.
+     */
+    fun rebase(raw: Edit, real: Edit, next: Edit): Edit? {
+        val at = raw.start
+        if (raw.end != at || next.start != next.end || next.text.length < raw.text.length || !next.text.startsWith(raw.text.substring(0, at)) || !next.text.endsWith(raw.text.substring(at))) return null
+        val typed = next.text.substring(at, next.text.length - (raw.text.length - at))
+        if (next.start != at + typed.length) return null
+        if (typed.isEmpty()) return real
+        val a = minOf(real.start, real.end)
+        return Edit(real.text.replaceRange(a, maxOf(real.start, real.end), typed), a + typed.length)
+    }
+
     /** O nome ou número em [i], ou o sinal que lá estiver. Num espaço ou numa linha vazia não há nada: começa e acaba em [i]. */
     fun wordAt(s: String, i: Int): Pair<Int, Int> {
         val at = i.coerceIn(0, s.length)

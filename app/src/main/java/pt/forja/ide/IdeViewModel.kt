@@ -112,6 +112,8 @@ class OpenFile(val path: String, text: String) {
     /** O dedo está a arrastar a seleção ou o cursor. */
     var held by mutableStateOf(false)
     internal var touch: TouchSelection? = null
+    /** O que o campo de texto julga ter, enquanto não recebe o que foi mudado ao escrever: ver [Editing.rebase]. */
+    internal var sent: Edit? = null
     /** A seleção que o teclado acabou de apagar, e quando: ver [Editing.wrapLate]. */
     internal var cut: Pair<Edit, Long>? = null
     private val undo = ArrayDeque<Edit>()
@@ -383,6 +385,13 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
 
     // ---- edição ----
 
+    /** O que vem do campo de texto. Com duas teclas antes de o ecrã se atualizar, a segunda ainda não conta com o que se mudou na primeira. */
+    fun onField(f: OpenFile, v: TextFieldValue) {
+        val next = Edit(v.text, v.selection.start, v.selection.end)
+        val real = f.sent?.let { Editing.rebase(it, f.edit, next) }
+        if (real == null) onEdit(f, v) else if (real != f.edit) onEdit(f, TextFieldValue(real.text, TextRange(real.start, real.end)))
+        f.sent = if (f.edit == next) null else next
+    }
     fun onEdit(f: OpenFile, v: TextFieldValue) {
         val old = f.edit
         if (v.text == old.text) {
