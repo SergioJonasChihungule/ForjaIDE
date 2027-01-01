@@ -10,6 +10,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.IntSize
@@ -50,7 +51,8 @@ class OpenFile(val path: String, text: String) {
     val vertical = ScrollState(0)
     val horizontal = ScrollState(0)
     var window by mutableStateOf(IntSize.Zero)
-    var lineHeight = 1f
+    /** Texto tal como foi desenhado. As posições das linhas vêm sempre daqui: com a letra do sistema aumentada, `sp` não é proporcional. */
+    var layout by mutableStateOf<TextLayoutResult?>(null)
     var focused = false
     private val undo = ArrayDeque<Edit>()
     private val redo = ArrayDeque<Edit>()

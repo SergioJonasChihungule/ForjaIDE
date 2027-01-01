@@ -106,28 +106,43 @@ class OfflineTest {
         val s = ide { a ->
             val f = a.vm.current!!
             val line = Editing.lineOf(f.value.text, f.value.selection.start)
-            val y = (line - 1) * f.lineHeight
-            val ok = y >= f.vertical.value && y + f.lineHeight <= f.vertical.value + f.window.height
+            // posição no texto desenhado, não calculada: foi a conta que falhou com a letra do sistema aumentada
+            val r = f.layout!!.getCursorRect(f.value.selection.start)
+            val pad = 8 * a.resources.displayMetrics.density
+            val y = r.top + pad
+            val ok = y >= f.vertical.value && r.bottom + pad <= f.vertical.value + f.window.height
+            val sp = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, a.vm.fontSize * 1.5f, a.resources.displayMetrics)
             val ime = a.window.decorView.rootWindowInsets.isVisible(android.view.WindowInsets.Type.ime())
-            Triple(ok && ime, line, "$what: linha $line, y $y, deslocado ${f.vertical.value}, janela ${f.window}, teclado $ime")
+            Triple(ok && ime, line, "$what: linha $line, y $y, deslocado ${f.vertical.value}, janela ${f.window}, teclado $ime, letra ${a.resources.configuration.fontScale}, linha real ${f.layout!!.getLineTop(2) - f.layout!!.getLineTop(1)}, em sp $sp")
         }
         println("FORJA cursor ${s.third}"); shot("8-$what")
         assertTrue(s.third, s.first)
     }
 
     /** O cursor tem de continuar à vista com o teclado aberto, ao escrever e em linhas compridas. */
-    @Test fun e_cursorComTeclado() {
+    @Test fun e_cursorComTeclado() = cursorComTeclado("")
+
+    @Test fun f_cursorComLetraGrande() {
+        d.executeShellCommand("settings put system font_scale 1.3"); Thread.sleep(2000)
+        try { cursorComTeclado("-letra-grande") } finally { d.executeShellCommand("settings put system font_scale 1.0") }
+    }
+
+    private fun cursorComTeclado(s: String) {
         d.executeShellCommand("settings put secure show_ime_with_hard_keyboard 1")
         start()
         tap(By.text("Minha app")); see(By.clazz("android.widget.EditText")); Thread.sleep(2000)
         val b = d.findObject(By.clazz("android.widget.EditText")).visibleBounds
         d.click(b.centerX(), b.bottom - 30)
-        cursor("tocar-em-baixo")
+        cursor("tocar-em-baixo$s")
         assertTrue("O toque devia ter ido para uma linha baixa", ide { Editing.lineOf(it.vm.current!!.value.text, it.vm.current!!.value.selection.start) } > 8)
-        repeat(30) { d.pressEnter() }; cursor("trinta-linhas")
-        inst.sendStringSync("x".repeat(90)); cursor("linha-comprida")
+        repeat(30) { d.pressEnter() }; cursor("trinta-linhas$s")
+        inst.sendStringSync("x".repeat(90)); cursor("linha-comprida$s")
         assertTrue("Devia deslizar para o lado", ide { it.vm.current!!.horizontal.value } > 0)
-        d.pressEnter(); cursor("linha-nova")
+        d.pressEnter(); cursor("linha-nova$s")
         assertEquals("Devia voltar ao início da linha", 0, ide { it.vm.current!!.horizontal.value })
+        // fechar o teclado e tocar por baixo da última linha: ao reabrir, o teclado não pode tapar o cursor
+        d.pressBack(); Thread.sleep(1500)
+        val c = d.findObject(By.clazz("android.widget.EditText")).visibleBounds
+        d.click(c.centerX(), c.bottom - 30); cursor("reabrir$s")
     }
 }
