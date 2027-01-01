@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -49,6 +50,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
@@ -362,21 +364,24 @@ private fun FileTree(vm: IdeViewModel, modifier: Modifier, onOpen: () -> Unit) {
     val open = remember(vm.project) { mutableStateListOf("app", "app/src", "app/src/main") }
     var target by remember { mutableStateOf<Entry?>(null) }
     var action by remember { mutableStateOf<String?>(null) }
+    /** Pasta onde se carregou no "+"; vazio é a raiz do projeto. */
+    var creating by remember(vm.project) { mutableStateOf<String?>(null) }
+    fun reveal(path: String) { var p = path; while (p.isNotEmpty()) { if (p !in open) open.add(p); p = p.substringBeforeLast('/', "") } }
     // abre as pastas até ao ficheiro atual
-    LaunchedEffect(vm.current) { var p = vm.current?.path?.substringBeforeLast('/', "") ?: ""; while (p.isNotEmpty()) { if (p !in open) open.add(p); p = p.substringBeforeLast('/', "") } }
-    val rows = remember(vm.tree, open.toList()) {
+    LaunchedEffect(vm.current) { reveal(vm.current?.path?.substringBeforeLast('/', "") ?: "") }
+    val rows = remember(vm.tree, vm.folders, open.toList()) {
         val out = ArrayList<Entry>()
         fun add(prefix: String, depth: Int) {
-            val kids = vm.tree.filter { it.startsWith(prefix) }.map { it.removePrefix(prefix) }
-            kids.filter { '/' in it }.map { it.substringBefore('/') }.distinct().sorted().forEach { d -> out.add(Entry(prefix + d, d, depth, true)); if (prefix + d in open) add("$prefix$d/", depth + 1) }
-            kids.filter { '/' !in it }.sorted().forEach { out.add(Entry(prefix + it, it, depth, false)) }
+            fun kids(l: List<String>) = l.filter { it.startsWith(prefix) }.map { it.removePrefix(prefix) }.filter { '/' !in it }.sorted()
+            kids(vm.folders).forEach { d -> out.add(Entry(prefix + d, d, depth, true)); if (prefix + d in open) add("$prefix$d/", depth + 1) }
+            kids(vm.tree).forEach { out.add(Entry(prefix + it, it, depth, false)) }
         }
         add("", 0); out
     }
     Column(modifier.background(MaterialTheme.colorScheme.surfaceContainerLow)) {
         Row(Modifier.fillMaxWidth().padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(vm.project?.name ?: "", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            IconButton(onClick = { target = Entry(vm.current?.path?.substringBeforeLast('/', "") ?: "", "", 0, true); action = "file" }) { Icon(Icons.Default.Add, "Novo ficheiro") }
+            IconButton(onClick = { creating = "" }) { Icon(Icons.Default.Add, "Criar no projeto") }
         }
         LazyColumn(Modifier.weight(1f)) {
             items(rows, key = { it.path }) { e ->
@@ -384,13 +389,15 @@ private fun FileTree(vm: IdeViewModel, modifier: Modifier, onOpen: () -> Unit) {
                     Row(
                         Modifier.fillMaxWidth().background(if (e.path == vm.current?.path) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerLow)
                             .combinedClickable(onLongClick = { target = e; action = null }) { if (!e.dir) { vm.openFile(e.path); onOpen() } else if (e.path in open) open.remove(e.path) else open.add(e.path) }
-                            .padding(start = (12 + e.depth * 14).dp, end = 8.dp).heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically
+                            .padding(start = (12 + e.depth * 14).dp, end = if (e.dir) 2.dp else 8.dp).heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(if (e.dir) (if (e.path in open) "▾ " else "▸ ") else "   ", color = MaterialTheme.colorScheme.outline, fontFamily = FontFamily.Monospace)
-                        Text(e.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (e.name.endsWith(".kt")) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+                        Text(e.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (e.name.endsWith(".kt")) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+                        // um IconButton obrigava a linha a ter 48 dp e a árvore ficava aos saltos
+                        if (e.dir) Box(Modifier.size(46.dp, 40.dp).clip(CircleShape).clickable { creating = e.path }, contentAlignment = Alignment.Center) { Icon(Icons.Default.Add, "Criar em ${e.name}", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
                     }
                     DropdownMenu(target?.path == e.path && action == null, { target = null }) {
-                        if (e.dir) { DropdownMenuItem(text = { Text("Novo ficheiro") }, onClick = { action = "file" }); DropdownMenuItem(text = { Text("Nova pasta") }, onClick = { action = "dir" }) }
+                        if (e.dir) DropdownMenuItem(text = { Text("Criar ficheiro ou pasta") }, onClick = { target = null; creating = e.path })
                         DropdownMenuItem(text = { Text("Mudar nome") }, onClick = { action = "rename" })
                         DropdownMenuItem(text = { Text("Apagar") }, onClick = { action = "delete" })
                     }
@@ -399,11 +406,10 @@ private fun FileTree(vm: IdeViewModel, modifier: Modifier, onOpen: () -> Unit) {
         }
         Text("Toque longo para mais ações", Modifier.padding(12.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
+    creating?.let { NewDialog(vm, it, onFolder = { reveal(it) }, onFile = onOpen) { creating = null } }
     val t = target
     val done = { target = null; action = null }
     if (t != null) when (action) {
-        "file" -> NameDialog("Novo ficheiro em ${t.path.ifEmpty { "/" }.substringAfterLast('/')}", "NovoScreen.kt", "Criar", done) { vm.createFile(t.path, it, false) }
-        "dir" -> NameDialog("Nova pasta", "", "Criar", done) { vm.createFile(t.path, it, true) }
         "rename" -> NameDialog("Mudar nome", t.name, "Mudar nome", done) { vm.renameFile(t.path, it) }
         "delete" -> AlertDialog(
             onDismissRequest = done, title = { Text("Apagar ${t.name}?") }, text = { Text(if (t.dir) "A pasta e todos os ficheiros lá dentro são apagados." else "O ficheiro é apagado do projeto.") },

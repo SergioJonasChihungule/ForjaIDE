@@ -26,7 +26,7 @@ Um assistente pede o acesso a todos os ficheiros (opcional) e descarrega as ferr
 | Projeto | Três modelos, importar e exportar ZIP, histórico local de cada ficheiro com comparação |
 | Compilação | No próprio telemóvel, sem Internet, com saída em direto, tarefas reaproveitadas quando nada mudou, erros clicáveis, instalação e abertura automática. GitHub Actions como alternativa |
 | Ferramentas | Procurar em todo o lado, substituir no projeto, inspeção de código, TODO, marcadores, recursos, ícones vetoriais e ícone da app, seletor de cor com contraste, extrair texto para recurso, estrutura do projeto e permissões, analisador de APK |
-| Criar | Ficheiros a partir de 10 modelos, JSON para data classes com leitura, tema Material 3 claro e escuro a partir de uma cor |
+| Criar | "+" em cada pasta: propõe os ficheiros e pastas que fazem sentido ali, com nome e estrutura prontos. 23 modelos Kotlin, recursos Android, JSON para data classes com leitura, tema Material 3 claro e escuro a partir de uma cor |
 | Publicar | Traduções com o que falta, análise de stack traces com explicação e salto para o código, chave própria e APK de publicação assinado |
 | Terminal | Shell do Android com `java`, `kotlinc`, `aapt2`, `d8` e os comandos `forja instalar` e `forja compilar` |
 | Registos | Os da app em desenvolvimento, enviados por ela, com níveis, filtro, avisos de falha e salto para o código |

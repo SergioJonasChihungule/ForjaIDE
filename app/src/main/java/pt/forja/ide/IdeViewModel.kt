@@ -37,6 +37,7 @@ import pt.forja.core.Hit
 import pt.forja.core.Intention
 import pt.forja.core.Json
 import pt.forja.core.Kind
+import pt.forja.core.NewFile
 import pt.forja.core.Problem
 import pt.forja.core.Project
 import pt.forja.core.ProjectIndex
@@ -138,6 +139,8 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
     var projects by mutableStateOf<List<Project>>(emptyList()); private set
     var project by mutableStateOf<Project?>(null); private set
     var tree by mutableStateOf<List<String>>(emptyList()); private set
+    /** Inclui as pastas vazias, que não se veem em [tree]. */
+    var folders by mutableStateOf<List<String>>(emptyList()); private set
     val tabs = mutableStateListOf<OpenFile>()
     var current by mutableStateOf<OpenFile?>(null)
     var mode by mutableStateOf(Mode.CODE)
@@ -271,9 +274,9 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
 
     private suspend fun loadTexts() {
         val p = project ?: return
-        val (t, all) = withContext(Dispatchers.IO) { p.texts() to p.all().map { p.rel(it) } }
+        val (t, all, dirs) = withContext(Dispatchers.IO) { Triple(p.texts(), p.all().map { p.rel(it) }, p.folders()) }
         // entretanto pode ter-se editado: o que está aberto e por guardar vale mais do que o que estava no disco
-        texts = t + tabs.filter { it.dirty && it.path in t }.associate { it.path to it.value.text }; tree = all
+        texts = t + tabs.filter { it.dirty && it.path in t }.associate { it.path to it.value.text }; tree = all; folders = dirs
     }
 
     // ---- ficheiros ----
@@ -301,11 +304,13 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
         val i = tabs.indexOf(f); tabs.remove(f)
         if (current == f) current = tabs.getOrNull(minOf(i, tabs.size - 1))
     }
-    fun createFile(folder: String, name: String, isDir: Boolean) = io {
-        val path = if (folder.isEmpty()) name else "$folder/$name"
-        withContext(Dispatchers.IO) { project!!.create(path, isDir) }
-        loadTexts(); if (!isDir) openFile(path) else message = "Pasta criada. Fica visível quando tiver ficheiros."
+    /** Cria o que se escolheu no "+" de uma pasta. O plano é refeito aqui: o manifesto pode ter mudado desde que foi mostrado. */
+    fun create(folder: String, o: NewFile.Option, name: String) = io {
+        val m = editing.withLock { NewFile.plan(texts, tree, folder, o, name).also { rewrite(it.files) } }
+        openFile(m.open); if (mode == Mode.DESIGN) mode = Mode.CODE
+        message = "Criado " + m.files.keys.filter { it.startsWith(m.open.substringBeforeLast('/')) }.joinToString(" e ") { it.substringAfterLast('/') }
     }
+    fun createFolder(path: String) = io { withContext(Dispatchers.IO) { project!!.createFolder(path) }; loadTexts() }
     fun renameFile(path: String, name: String) = io {
         saveNow()
         withContext(Dispatchers.IO) { project!!.rename(path, name) }

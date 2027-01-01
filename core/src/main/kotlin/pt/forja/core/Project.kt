@@ -48,10 +48,12 @@ class Project(val root: File) {
     }
     fun history(path: String): List<Snapshot> = histDir(path).listFiles()?.mapNotNull { f -> f.name.toLongOrNull()?.let { Snapshot(it, f) } }?.sortedByDescending { it.time } ?: emptyList()
 
-    fun create(path: String, dir: Boolean) {
+    /** Todas as pastas, mesmo as vazias: uma pasta acabada de criar tem de aparecer na árvore. */
+    fun folders(): List<String> = root.walkTopDown().onEnter { it == root || it.name !in SKIP }.filter { it.isDirectory && it != root }.map { rel(it) }.sorted().toList()
+    fun createFolder(path: String) {
         val f = file(path)
         require(!f.exists()) { "Já existe: $path" }
-        if (dir) f.mkdirs() else { f.parentFile!!.mkdirs(); f.writeText(Templates.newFile(this, path)) }
+        check(f.mkdirs()) { "Não foi possível criar a pasta" }
     }
     fun rename(path: String, new: String) {
         require(new.isNotBlank() && '/' !in new && new != "..") { "Nome inválido" }
@@ -106,7 +108,7 @@ class Project(val root: File) {
 
     companion object {
         val SKIP = setOf(".git", ".gradle", ".idea", ".forja", "build", ".kotlin")
-        private val TEXT = setOf("kt", "kts", "java", "xml", "json", "gradle", "properties", "toml", "yml", "yaml", "md", "txt", "pro", "gitignore", "html", "css", "js", "svg", "csv")
+        private val TEXT = setOf("kt", "kts", "java", "xml", "json", "gradle", "properties", "toml", "yml", "yaml", "md", "txt", "pro", "gitignore", "html", "css", "js", "svg", "csv", "sh", "markdown")
         const val MAX_TEXT = 1_000_000L
         private val WRITING = Any()
         private const val SNAP_GAP = 60_000L
@@ -174,7 +176,7 @@ object Templates {
         t("gradle/wrapper/gradle-wrapper.properties", WRAPPER)
         b("gradle/wrapper/gradle-wrapper.jar", "wrapper.bin"); b("gradlew", "gradlew"); b("gradlew.bat", "gradlew.bat")
         b("app/debug.keystore", "debug.keystore")
-        t(".gitignore", "*.iml\n.gradle/\n.idea/\n.kotlin/\n.forja/\nbuild/\nlocal.properties\n")
+        t(".gitignore", IGNORE)
         t(".github/workflows/forja.yml", WORKFLOW)
         t("app/build.gradle.kts", APP.replace("@PKG@", pkg)); t("app/proguard-rules.pro", "# Regras do R8 para a versão release\n")
         t("app/src/main/AndroidManifest.xml", MANIFEST)
@@ -186,17 +188,9 @@ object Templates {
         return p
     }
 
-    fun newFile(p: Project, path: String): String {
-        val n = path.substringAfterLast('/').substringBeforeLast('.')
-        val pkg = p.packageOf(path)
-        return when {
-            path.endsWith(".kt") -> (if (pkg.isNotEmpty()) "package $pkg\n\n" else "") + if (n.endsWith("Screen")) "import androidx.compose.material3.Text\nimport androidx.compose.runtime.Composable\nimport androidx.compose.ui.tooling.preview.Preview\n\n@Composable\nfun $n() {\n    Text(\"$n\")\n}\n\n@Preview(showBackground = true)\n@Composable\nprivate fun ${n}Preview() {\n    $n()\n}\n" else ""
-            path.endsWith(".xml") -> "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n"
-            else -> ""
-        }
-    }
     private val JAVA_KW = setOf("int", "new", "public", "static", "void", "default", "switch", "case", "final", "native", "long", "float", "double", "short", "byte", "char", "boolean", "import", "enum")
 
+    internal const val IGNORE = "*.iml\n.gradle/\n.idea/\n.kotlin/\n.forja/\nbuild/\nlocal.properties\n"
     private const val SETTINGS = """
 pluginManagement {
     repositories {
@@ -235,7 +229,7 @@ networkTimeout=10000
 zipStoreBase=GRADLE_USER_HOME
 zipStorePath=wrapper/dists
 """
-    private const val WORKFLOW = """
+    internal const val WORKFLOW = """
 name: Forja
 on:
   push:

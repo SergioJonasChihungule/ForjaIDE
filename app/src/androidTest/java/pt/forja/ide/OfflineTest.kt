@@ -311,6 +311,27 @@ class OfflineTest {
         ide { it.vm.studio.hide() }
     }
 
+    /** O "+" de cada pasta: cria uma pasta e um ficheiro com os toques, e prova que todos os recursos propostos compilam. */
+    @Test fun j_criarNaPasta() {
+        start()
+        tap(By.text("Novo projeto")); tap(By.text("Criar")); see(By.textContains("MainActivity.kt"))
+        val src = "app/src/main/java/com/exemplo/minhaapp"; val res = "app/src/main/res"
+        tap(By.desc("Ficheiros")); see(By.desc("Criar em minhaapp")); Thread.sleep(800); shot("11-arvore"); tap(By.desc("Criar em minhaapp"))
+        see(By.text("Ficheiro")); see(By.text("Mais usados aqui")); Thread.sleep(500); shot("11-perguntar"); tap(By.text("Pasta"))
+        tap(By.text("data")); Thread.sleep(500); shot("11-pasta"); tap(By.text("Criar"))
+        until("criar a pasta vazia") { "$src/data" in it.folders }
+        tap(By.desc("Criar em data")); tap(By.text("Ficheiro")); see(By.text("Para esta pasta")); Thread.sleep(500); shot("11-tipos"); tap(By.text("Classe de dados"))
+        see(By.text("Cria Produto.kt")); Thread.sleep(800); shot("11-nome"); tap(By.text("Criar"))
+        until("abrir o ficheiro criado") { it.current?.path == "$src/data/Produto.kt" && "data class Produto(" in it.current!!.value.text }
+        // os recursos só se provam com o aapt2
+        for (f in listOf("values", "values-night", "values-en", "drawable", "layout", "menu", "anim", "animator", "color", "xml", "raw")) for (o in ide { a -> pt.forja.core.NewFile.place(a.vm.allTexts, a.vm.tree, "$res/$f").best }) {
+            val before = ide { it.vm.tree.size }
+            ide { a -> a.vm.create("$res/$f", o, pt.forja.core.NewFile.suggest(a.vm.allTexts, a.vm.tree, "$res/$f", o)) }; until("criar ${o.title} em $f") { it.tree.size > before }
+        }
+        val p = ide { it.vm.saveAll(); it.vm.project!! }
+        val r = OfflineBuilder(ctx).build(p.root, File(ctx.cacheDir, "criar.apk"), { _, _ -> }); assertTrue(r.log, r.success)
+    }
+
     private fun type(text: String) { inst.sendStringSync(text); Thread.sleep(300) }
     private fun await(what: String, ms: Long = 90_000, f: (IdeViewModel) -> Boolean) {
         val end = System.currentTimeMillis() + ms
