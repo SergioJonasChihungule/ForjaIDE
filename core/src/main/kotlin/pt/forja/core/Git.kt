@@ -349,6 +349,11 @@ class Git(private val root: File, private val name: String = "", private val ema
         idle(g); valid(name); require(g.repository.findRef("refs/heads/$name") == null) { "O ramo $name já existe" }
         moving { g.checkout().setName(name).setCreateBranch(true).setStartPoint(id).call() }
     } }
+    /** Cria um ramo sem sair do atual. */
+    fun newBranch(name: String, id: String = Constants.HEAD) { open { g ->
+        valid(name); require(g.repository.findRef("refs/heads/$name") == null) { "O ramo $name já existe" }
+        requireNotNull(g.repository.resolve(id)) { "O commit $id não existe" }; g.branchCreate().setName(name).setStartPoint(id).call()
+    } }
     private fun valid(name: String) = require(org.eclipse.jgit.lib.Repository.isValidRefName("refs/heads/$name")) { "Nome inválido" }
     private fun <T> moving(f: () -> T): T = try { f() } catch (e: org.eclipse.jgit.api.errors.CheckoutConflictException) { throw IllegalStateException("Faz primeiro um commit: a troca apagava o que mudaste em " + e.conflictingPaths.orEmpty().joinToString { it.substringAfterLast('/') }) }
     fun renameBranch(old: String, new: String) { open { g -> valid(new); require(g.repository.findRef("refs/heads/$new") == null) { "O ramo $new já existe" }; g.branchRename().setOldName(old).setNewName(new).call() } }

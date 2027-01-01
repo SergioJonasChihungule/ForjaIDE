@@ -44,6 +44,10 @@ android {
     buildFeatures {
         compose = true
     }
+    // o pseudo-terminal: ver Pty.kt
+    externalNativeBuild {
+        ndkBuild { path = file("src/main/jni/Android.mk") }
+    }
     lint {
         checkReleaseBuilds = false
     }

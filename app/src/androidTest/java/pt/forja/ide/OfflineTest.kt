@@ -607,6 +607,30 @@ class OfflineTest {
         tap(By.text("Fechar")); see(By.text("Novo projeto")); assertEquals(null, ide { it.vm.project })
     }
 
+    /** Um terminal a sério: programas de ecrã inteiro, com as teclas a irem diretamente para eles, e o `git`. */
+    @Test fun n_terminalEcraInteiro() {
+        start(); create(); see(By.textContains("MainActivity.kt")); ide { it.vm.ask(Panel.TERMINAL) }; see(By.text("CTRL+D")); Thread.sleep(1000)
+        fun seen() = ide { a -> a.vm.terminal.lines.joinToString("\n") { l -> l.joinToString("") { it.text } } }
+        fun shown() = ide { a -> a.vm.terminal.screen?.lines?.joinToString("\n") { l -> l.joinToString("") { it.text }.trimEnd() } }
+        fun run(c: String) { ide { it.vm.terminal.submit(c) }; await("não acabou: $c", 30_000) { !it.terminal.busy } }
+        run("test -t 0 && test -t 1 && echo sou um terminal"); assertTrue(seen(), "\nsou um terminal" in seen())
+        run("stty size"); println("FORJA terminal: " + seen().lines().last())
+        ide { it.vm.terminal.submit("top") }; await("o top não abriu", 20_000) { it.terminal.screen != null }; Thread.sleep(1500); shot("14-top"); assertTrue(shown()!!, "PID" in shown()!!)
+        write("q"); await("o top não fechou com q", 20_000) { it.terminal.screen == null && !it.terminal.busy }
+        run("command -v vi || echo sem vi")
+        if ("sem vi" !in seen().lines().last()) {
+            ide { it.vm.terminal.submit("vi prova.txt") }; await("o vi não abriu", 20_000) { it.terminal.screen != null }; Thread.sleep(800)
+            write("iescrito no vi"); await("o vi não recebeu o texto", 20_000) { a -> a.terminal.screen!!.lines.any { l -> "escrito no vi" in l.joinToString("") { it.text } } }; shot("14-vi")
+            tap(By.text("ESC")); Thread.sleep(300); write(":wq\n"); await("o vi não gravou", 20_000) { it.terminal.screen == null && !it.terminal.busy }
+            run("cat prova.txt && rm prova.txt"); assertTrue(seen(), seen().trimEnd().endsWith("escrito no vi"))
+        } else println("FORJA este Android não traz vi")
+        run("git init"); run("git add . && git commit -m 'Do terminal'"); run("git log --oneline"); assertTrue(seen(), seen().trimEnd().endsWith("Do terminal")); shot("14-git")
+        val f = ide { it.vm.current!! }; val before = ide { f.value.text }
+        ide { a -> a.vm.apply(f) { Edit(it.text + "\n// a mais\n", 0) } }; run("git status -s"); assertTrue("o que está no editor conta: " + seen(), "MainActivity.kt" in seen().lines().takeLast(2).joinToString(" "))
+        run("git restore ."); await("o editor não mostrou o ficheiro reposto", 20_000) { f.value.text == before }
+        run("cat /proc/self/status | git log"); assertTrue(seen(), "git help" in seen().takeLast(200)); ide { it.vm.panel = null }
+    }
+
     /** Os ficheiros abertos voltam com o projeto, no mesmo sítio, e o separador escolhido abre o menu para fechar. */
     @Test fun n_ficheirosAbertosVoltam() {
         start(); create(); see(By.textContains("MainActivity.kt"))

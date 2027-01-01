@@ -200,7 +200,9 @@ class Tools(private val context: Context) {
         mapOf(
             "java" to "$java \"\$@\"", "aapt2" to "exec $kit/bin/aapt2 \"\$@\"",
             "kotlinc" to "$java -cp $cp org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-stdlib -no-reflect -cp $libs \"\$@\"",
-            "d8" to "$java -cp $cp com.android.tools.r8.D8 --lib $kit/android.jar \"\$@\""
+            "d8" to "$java -cp $cp com.android.tools.r8.D8 --lib $kit/android.jar \"\$@\"",
+            // as linhas só com `git` são tratadas pela Forja (GitCommand); aqui só chegam as que o misturam com outras coisas
+            "git" to "echo 'O git da Forja corre sozinho na linha, sem | nem > nem outros comandos. Muda primeiro de pasta com cd. Vê: git help' >&2; exit 1"
         ).forEach { (n, s) -> File(bin, n).apply { writeText("#!/system/bin/sh\n$env$s\n"); Os.chmod(path, 448) } }
     }
     fun refresh() { installed()?.let { wrappers(it) } }

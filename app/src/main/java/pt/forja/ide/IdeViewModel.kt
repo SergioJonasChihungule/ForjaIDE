@@ -195,7 +195,7 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
     var toolsReady by mutableStateOf(tools.installed() != null); private set
     var installing by mutableStateOf(false); private set
     var setup by mutableStateOf(!toolsReady && !store.setupSeen); private set
-    val terminal = Terminal(viewModelScope, File(app.filesDir, "projetos"), tools.bin, File(app.cacheDir, "tmp"), ::forjaCommand)
+    val terminal = Terminal(viewModelScope, File(app.filesDir, "projetos"), tools.bin, File(app.cacheDir, "tmp"), ::forjaCommand, ::gitCommand)
     val terminalStop: () -> Unit = { if (installing) stopInstall() else if (phase == BuildPhase.RUNNING) cancelBuild() else terminal.interrupt() }
 
     var setupPage by mutableIntStateOf(0)
@@ -216,6 +216,14 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
             installing = false; terminal.busy = false
         }
     }
+    /** `git` no terminal. O que está por guardar no editor vai primeiro para o disco, e o que o Git mudar volta ao editor. */
+    private suspend fun gitCommand(args: List<String>, dir: File): Int {
+        saveAll()
+        val code = kotlinx.coroutines.runInterruptible(Dispatchers.IO) { pt.forja.core.GitCommand(dir, store.gitName, store.gitEmail, store.token, store.gitRebase, terminal::print).run(args) }
+        val p = project
+        if (p != null && pt.forja.core.GitCommand.changes(args) && (dir.path + "/").startsWith(p.root.path + "/")) sync(false)
+        return code
+    }
     private fun forjaCommand(c: String) {
         val p = project
         if (c.startsWith("correr ") && p != null && toolsReady && console) {
@@ -226,7 +234,7 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
         when (c.substringBefore(' ')) {
             "instalar" -> installTools()
             "compilar", "correr" -> if (project == null) terminal.print("Abre primeiro um projeto.\n") else if (!toolsReady) terminal.print("Faltam as ferramentas. Escreve: forja instalar\n") else { build(true); select(Panel.TERMINAL) }
-            else -> terminal.print("forja instalar   descarrega o compilador\nforja compilar   gera e instala o APK do projeto aberto, ou corre o programa de consola\nforja correr a b   corre o programa com estes argumentos, só desta vez\nclear            limpa o ecrã\n\nTambém há java, kotlinc, aapt2, d8 e os comandos do Android (ls, cp, grep, unzip...).\n")
+            else -> terminal.print("forja instalar   descarrega o compilador\nforja compilar   gera e instala o APK do projeto aberto, ou corre o programa de consola\nforja correr a b   corre o programa com estes argumentos, só desta vez\ngit help         commits, ramos e GitHub, sem sair daqui\nclear            limpa o ecrã\n\nTambém há java, kotlinc, aapt2, d8 e os comandos do Android (ls, cp, grep, unzip...).\n")
         }
     }
 
