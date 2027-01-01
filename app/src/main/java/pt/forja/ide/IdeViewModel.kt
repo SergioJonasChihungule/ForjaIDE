@@ -216,10 +216,16 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
         }
     }
     private fun forjaCommand(c: String) {
-        when (c) {
+        val p = project
+        if (c.startsWith("correr ") && p != null && toolsReady && console) {
+            val a = c.removePrefix("correr ").trim()
+            try { Console.split(a); runConsole(p, a) } catch (e: IllegalArgumentException) { terminal.print("${e.message}\n") }
+            return
+        }
+        when (c.substringBefore(' ')) {
             "instalar" -> installTools()
             "compilar", "correr" -> if (project == null) terminal.print("Abre primeiro um projeto.\n") else if (!toolsReady) terminal.print("Faltam as ferramentas. Escreve: forja instalar\n") else { build(true); select(Panel.TERMINAL) }
-            else -> terminal.print("forja instalar   descarrega o compilador\nforja compilar   gera e instala o APK do projeto aberto, ou corre o programa de consola\nclear            limpa o ecrã\n\nTambém há java, kotlinc, aapt2, d8 e os comandos do Android (ls, cp, grep, unzip...).\n")
+            else -> terminal.print("forja instalar   descarrega o compilador\nforja compilar   gera e instala o APK do projeto aberto, ou corre o programa de consola\nforja correr a b   corre o programa com estes argumentos, só desta vez\nclear            limpa o ecrã\n\nTambém há java, kotlinc, aapt2, d8 e os comandos do Android (ls, cp, grep, unzip...).\n")
         }
     }
 
@@ -813,9 +819,18 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
     }
     /** Um programa sem Android: compila para classes e corre no terminal, onde também se escreve para ele. */
     val console: Boolean get() = Console.isConsole(texts)
-    private fun runConsole(p: Project) {
+    /** Os argumentos guardados no projeto, como se escrevem num terminal. */
+    var arguments: String
+        get() = project?.let { Console.args(it.root) } ?: ""
+        set(s) { project?.let { p -> try { Console.saveArgs(p.root, s.trim()) } catch (e: java.io.IOException) { message = "Não foi possível guardar os argumentos: ${e.message}" } } }
+    /** O ficheiro do `main` que vai correr. */
+    fun mainFile(): String? = Console.fileOf(texts, current?.path)
+    /** Acrescenta `args: Array<String>` ao `main`, que sem isso não vê os argumentos. */
+    fun addArgs() { openFile(mainFile() ?: return); current?.let { f -> apply(f) { e -> val t = Console.addArgs(e.text); Edit(t, (e.start + t.length - e.text.length).coerceIn(0, t.length)) } } }
+    private fun runConsole(p: Project, arguments: String = this.arguments) {
         buildJob = viewModelScope.launch {
             try {
+                val args = Console.split(arguments)
                 saveNow()
                 val out = File(app.cacheDir, "consola/${p.name}/programa.args")
                 val main = Console.choose(texts, current?.path) ?: ""
@@ -824,7 +839,7 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
                 panel = Panel.TERMINAL
                 fun quote(s: String) = "'" + s.replace("'", "'\\''") + "'"
                 // dentro de ( ), a pasta do terminal não muda
-                terminal.launch(main.ifEmpty { p.name }, "(cd ${quote(p.root.path)} && exec java ${quote("@" + out.path)})") { c ->
+                terminal.launch((main.ifEmpty { p.name } + " " + arguments.trim()).trim(), "(cd ${quote(p.root.path)} && exec java ${(listOf("@" + out.path) + args).joinToString(" ") { quote(it) }})") { c ->
                     // 130, 137 e 143: foi parado com CTRL+C ou para dar lugar a outro
                     buildStatus = when (c) { 0 -> "O programa terminou"; 130, 137, 143 -> "Programa parado"; else -> "O programa terminou com o código $c" }
                     if (c != 0) terminal.print("\u001B[31m$buildStatus\u001B[0m\n")

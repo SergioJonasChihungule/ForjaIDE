@@ -105,6 +105,17 @@ class NewFileTest {
         d.deleteRecursively()
     }
 
+    @Test fun argumentosDaConsola() {
+        assertEquals(listOf("Ana", "Rio Ave", "", "it's", "a b", "\"", "C:\\x"), Console.split("  Ana \"Rio Ave\" '' \"it's\" a\\ b \\\" C:\\x "))
+        assertEquals(emptyList<String>(), Console.split("  ")); assertThrows(IllegalArgumentException::class.java) { Console.split("a \"b") }
+        val s = "// fun main(x)\nobject A { fun main() { } }\nsuspend fun main() {\n}\n"
+        assertFalse(Console.takesArgs(s)); val t = Console.addArgs(s); assertEquals(s.replace("suspend fun main()", "suspend fun main(args: Array<String>)"), t)
+        assertTrue(Console.takesArgs(t)); assertEquals(t, Console.addArgs(t)); assertTrue(Console.takesArgs("fun main(vararg a: String) = Unit")); assertFalse(Console.takesArgs("class B"))
+        val d = Files.createTempDirectory("a").toFile(); assertEquals("", Console.args(d)); Console.saveArgs(d, "a b"); assertEquals("a b", Console.args(d))
+        val x = "app/src/main/kotlin/a/X.kt"; val y = "app/src/main/kotlin/a/Y.kt"; val f = mapOf(AppConfig.GRADLE to "application { mainClass = \"a.YKt\" }", x to "package a\nfun main() { }", y to "package a\nfun main() { }")
+        assertEquals(x, Console.fileOf(f, x)); assertEquals(y, Console.fileOf(f, AppConfig.GRADLE)); d.deleteRecursively()
+    }
+
     @Test fun programaDeConsola() {
         val d = Files.createTempDirectory("c").toFile(); val p = Templates.create(d, "Minha app", "com.exemplo.jogo", "consola"); val f = p.texts(); val main = "app/src/main/kotlin/com/exemplo/jogo/Main.kt"
         assertTrue(f.none { (k, x) -> "android" in k || "android" in x.lowercase() && !k.endsWith(".kt") && k.startsWith("app/") }); assertNull(p.applicationId())

@@ -427,6 +427,14 @@ class OfflineTest {
         // correr outra vez com o programa anterior à espera tem de o parar
         ide { it.vm.build() }; await("não voltou a correr") { Regex("Pensei num").findAll(seen(it)).count() == 2 && it.terminal.busy }
         ide { it.vm.build() }; await("não substituiu o programa") { Regex("Pensei num").findAll(seen(it)).count() == 3 && it.terminal.busy }
+        // argumentos: o main passa a recebê-los com um toque, ficam guardados, e no terminal valem só dessa vez
+        ide { a -> a.vm.panel = null; a.vm.apply(a.vm.current!!) { Edit("package com.exemplo.minhaapp\n\nfun main() {\n}\n", 0) } }; Thread.sleep(1500)
+        tap(By.desc("Mais ações")); tap(By.text("Argumentos do programa")); see(By.text("Este main não recebe argumentos.")); tap(By.text("Acrescentar args ao main"))
+        until("mudar o main") { "fun main(args: Array<String>)" in it.current!!.value.text }
+        ide { a -> a.vm.apply(a.vm.current!!) { Edit(it.text.replace("{\n}", "{\n    println(\"Recebi \" + args.joinToString(\"|\"))\n}"), 0) } }
+        write("Ana 'Rio Ave'"); see(By.text("args[1] = \"Rio Ave\"")); shot("13-argumentos"); tap(By.text("Correr"))
+        await("não recebeu os argumentos") { "Recebi Ana|Rio Ave" in seen(it) && !it.terminal.busy }; assertEquals("Ana 'Rio Ave'", ide { it.vm.arguments })
+        ide { it.vm.terminal.submit("forja correr só isto") }; await("não recebeu os do terminal") { "Recebi só|isto" in seen(it) && !it.terminal.busy }; assertEquals("Ana 'Rio Ave'", ide { it.vm.arguments })
         ide { a -> val f = a.vm.current!!; a.vm.apply(f) { Edit(it.text + "\nval errado: Int = \"texto\"\n", 0) }; a.vm.build() }
         await("devia falhar") { it.phase == BuildPhase.FAILED }; assertTrue(ide { it.vm.output.joinToString("\n") }, ide { a -> a.vm.output.any { "Main.kt" in it } })
         ide { it.vm.terminal.interrupt() }

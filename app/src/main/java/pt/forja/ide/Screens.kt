@@ -275,6 +275,8 @@ private fun Work(vm: IdeViewModel, wide: Boolean, modifier: Modifier, openTree: 
 @Composable
 private fun Bar(vm: IdeViewModel, wide: Boolean, openTree: () -> Unit, onRename: () -> Unit, onSurround: () -> Unit, onLine: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
+    var arguments by remember { mutableStateOf(false) }
+    if (arguments) ArgumentsDialog(vm) { arguments = false }
     val p = vm.project ?: return
     val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { u: Uri? -> if (u != null) vm.exportProject(p, u) }
     val f = vm.current
@@ -297,6 +299,7 @@ private fun Bar(vm: IdeViewModel, wide: Boolean, openTree: () -> Unit, onRename:
             DropdownMenu(menu, { menu = false }) {
                 @Composable fun It(l: String, on: Boolean = true, go: () -> Unit) = DropdownMenuItem(text = { Text(l) }, onClick = { menu = false; go() }, enabled = on)
                 It("Ferramentas") { vm.studio.show(Tool.HOME) }
+                if (vm.console) It("Argumentos do programa") { arguments = true }
                 HorizontalDivider()
                 if (f != null) {
                     It("Anular", f.canUndo) { vm.step(f, true) }
@@ -361,6 +364,35 @@ internal fun NameDialog(title: String, initial: String, confirm: String, onClose
     AlertDialog(
         onDismissRequest = onClose, title = { Text(title) }, text = { OutlinedTextField(value = s, onValueChange = { s = it }, singleLine = true, label = { Text(label) }) },
         confirmButton = { TextButton(onClick = { onOk(s.trim()); onClose() }, enabled = s.isNotBlank()) { Text(confirm) } }, dismissButton = { TextButton(onClick = onClose) { Text("Cancelar") } }
+    )
+}
+
+/** O que chega ao `args` do programa de consola, separado à medida que se escreve. */
+@Composable
+private fun ArgumentsDialog(vm: IdeViewModel, onClose: () -> Unit) {
+    var s by rememberSaveable { mutableStateOf(vm.arguments) }
+    val list = remember(s) { try { Result.success(pt.forja.core.Console.split(s)) } catch (e: IllegalArgumentException) { Result.failure(e) } }
+    val error = list.exceptionOrNull()?.message
+    val code = vm.mainFile()?.let { vm.allTexts[it] }
+    AlertDialog(
+        onDismissRequest = onClose, title = { Text("Argumentos do programa") },
+        // como em NewDialog: senão o teclado tapava os botões em ecrãs pequenos
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false), modifier = Modifier.safeDrawingPadding().padding(horizontal = 24.dp, vertical = 8.dp),
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = s, onValueChange = { s = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Separados por espaços") }, isError = error != null, supportingText = { Text(error ?: "Usa aspas se um argumento tiver espaços") },
+                    keyboardOptions = KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.None, autoCorrectEnabled = false)
+                )
+                list.getOrNull()?.forEachIndexed { i, x -> Text("args[$i] = \"$x\"", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodyMedium) }
+                if (code != null && !pt.forja.core.Console.takesArgs(code)) {
+                    Text("Este main não recebe argumentos.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    TextButton(onClick = { vm.addArgs() }) { Text("Acrescentar args ao main") }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { vm.arguments = s; onClose(); vm.build() }, enabled = error == null && vm.phase != BuildPhase.RUNNING) { Text("Correr") } },
+        dismissButton = { Row { TextButton(onClick = onClose) { Text("Cancelar") }; TextButton(onClick = { vm.arguments = s; onClose() }, enabled = error == null) { Text("Guardar") } } }
     )
 }
 
