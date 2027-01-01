@@ -171,8 +171,13 @@ class OfflineTest {
         see(By.text("Escondidas: 2 do Android")); see(By.text("lista pronta")); see(By.text("×3")); see(By.text("Avisos 1")); see(By.text("Erros 1")); shot("7d-registos")
         assertTrue("O ruído não pode aparecer", !d.hasObject(By.textContains("mDisplayFrame")))
         tap(By.text("Mostrar")); see(By.text("Esconder ruído")); shot("7d-ruido"); tap(By.text("Esconder ruído")); see(By.text("Escondidas: 2 do Android"))
-        // a lista reorganiza-se: um toque a meio perdia-se com a linha que foi substituída
-        Thread.sleep(1500); tap(By.text("mais 2 linhas")); see(By.text("Explicar")); shot("7d-erro")
+        // o UiAutomator guarda uma cópia do ecrã que pode não acompanhar o interior de uma linha clicável
+        fun fresh(w: String) {
+            Thread.sleep(1500); if (android.os.Build.VERSION.SDK_INT >= 34) inst.uiAutomation.clearCache()
+            val o = java.io.ByteArrayOutputStream(); d.dumpWindowHierarchy(o)
+            println("FORJA registos $w: " + Regex("text=\"([^\"]+)\"[^>]*bounds=\"([^\"]*)\"").findAll(o.toString()).map { it.groupValues[1].take(30).replace("&#10;", "/") + it.groupValues[2] }.toList().takeLast(14))
+        }
+        fresh("antes"); tap(By.text("mais 2 linhas")); fresh("depois"); see(By.text("Explicar")); shot("7d-erro")
         tap(By.text("MainActivity.kt:5")); Thread.sleep(1000)
         assertEquals(5, ide { a -> val f = a.vm.current!!; Editing.lineOf(f.value.text, f.value.selection.start) })
     }
