@@ -547,6 +547,11 @@ class OfflineTest {
         val good = text(); assertTrue(good, good.contains("        android:layout_height=\"wrap_content\"\n        android:text=\"@string/app_name\" />\n"))
         ide { a -> val f = a.vm.current!!; f.value = f.value.copy(selection = androidx.compose.ui.text.TextRange(f.value.text.indexOf("android:text"))); a.vm.comment(f) }; Thread.sleep(300)
         assertTrue(text(), text().contains("    <!-- <Button\n") && text().contains(" /> -->\n")); ide { a -> a.vm.comment(a.vm.current!!) }; assertEquals(good, text())
+        // um atributo mal escrito fica assinalado, corrige-se com um toque e explica-se
+        ide { a -> a.vm.apply(a.vm.current!!) { Edit(it.text.replace("android:text=", "android:txet="), it.text.indexOf("android:text=") + 9) } }
+        await("não assinalou o atributo", 20_000) { v -> v.current!!.problems.any { "android:txet não existe" in it.message } }; shot("11-xml-aviso")
+        tap(By.text("Mudar para android:text")); await("não corrigiu o atributo", 20_000) { v -> v.current!!.value.text == good && v.current!!.problems.isEmpty() }
+        ide { it.vm.describe() }; see(By.textContains("De preferência um @string")); shot("11-xml-explicar"); tap(By.text("Fechar"))
         File("/sdcard/ForjaProjetos/Minha app/app/src/main/res/layout/prova.xml").let { f -> ide { it.vm.deleteFile("app/src/main/res/layout/prova.xml") }; Thread.sleep(1500); assertTrue("O ficheiro de prova ficou no projeto", !f.exists()) }
     }
 

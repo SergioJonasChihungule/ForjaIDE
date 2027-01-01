@@ -2,7 +2,7 @@ package pt.forja.core
 
 enum class Severity { ERROR, WARNING }
 /** Origem do problema: diz ao [Fixer] o que pode propor. */
-enum class Kind { IMPORT, UNUSED, LITERAL, OPEN, EXTRA, MISMATCH, SYNTAX, XML, BUILD, COMPILER }
+enum class Kind { IMPORT, UNUSED, LITERAL, OPEN, EXTRA, MISMATCH, SYNTAX, XML, ATTRIBUTE, BUILD, COMPILER }
 /** [name] e [ref] dependem de [kind]: o nome em falta e a posição do parêntese que ficou aberto. [col] só existe nos erros do compilador. */
 class Problem(
     val file: String, val start: Int, val end: Int, val line: Int, val message: String, val severity: Severity, val importFix: String? = null,

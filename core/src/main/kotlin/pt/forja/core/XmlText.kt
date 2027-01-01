@@ -72,6 +72,32 @@ object XmlText {
         }
     }
 
+    class AttrAt(val name: String, val start: Int, val end: Int, val value: String, val from: Int, val to: Int)
+    class ElementAt(val node: XmlNode, val stack: List<XmlNode>, val attrs: List<AttrAt>)
+    /** Todos os elementos, com o sítio de cada atributo. Só para XML bem formado. */
+    fun elements(s: String): List<ElementAt> {
+        val out = ArrayList<ElementAt>(); val stack = ArrayList<XmlNode>(); var i = 0
+        while (true) {
+            val lt = s.indexOf('<', i); if (lt < 0) return out
+            val skip = when { s.startsWith("<!--", lt) -> "-->"; s.startsWith("<![CDATA[", lt) -> "]]>"; s.startsWith("<?", lt) -> "?>"; s.startsWith("<!", lt) -> ">"; else -> null }
+            if (skip != null) { val e = s.indexOf(skip, lt + 2); if (e < 0) return out; i = e + skip.length; continue }
+            if (s.getOrNull(lt + 1) == '/') { if (stack.isNotEmpty()) stack.removeAt(stack.size - 1); i = s.indexOf('>', lt).let { if (it < 0) return out else it + 1 }; continue }
+            var j = nameEnd(s, lt + 1)
+            val node = XmlNode(s.substring(lt + 1, j), lt); val attrs = ArrayList<AttrAt>()
+            while (true) {
+                j = blankEnd(s, j)
+                if (j >= s.length || s[j] == '<') return out
+                if (s[j] == '>' || s.startsWith("/>", j)) { out.add(ElementAt(node, ArrayList(stack), attrs)); if (s[j] == '>') { stack.add(node); i = j + 1 } else i = j + 2; break }
+                val e = nameEnd(s, j); if (e == j) { j++; continue }
+                val q = blankEnd(s, e); val v = if (s.getOrNull(q) == '=') blankEnd(s, q + 1) else return out
+                val c = s.getOrNull(v); if (c != '"' && c != '\'') return out
+                val z = s.indexOf(c, v + 1); if (z < 0) return out
+                val n = s.substring(j, e); val x = s.substring(v + 1, z)
+                attrs.add(AttrAt(n, j, e, x, v + 1, z)); node.attrs.putIfAbsent(n, x); j = z + 1
+            }
+        }
+    }
+
     private val TAGS = Regex("<!--.*?-->|<!\\[CDATA\\[.*?\\]\\]>|<(/?)([\\w:.\\-]*)((?:[^<>\"]|\"[^\"<]*\")*)>", RegexOption.DOT_MATCHES_ALL)
     /** As tags de fecho depois de [from] que não têm par depois de [from]: fecham o que já vinha aberto. */
     private fun closings(s: String, from: Int): Sequence<MatchResult> = sequence {

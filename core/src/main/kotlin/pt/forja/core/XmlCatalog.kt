@@ -16,7 +16,10 @@ class XmlView(val name: String, val parent: String, val abstract: Boolean) { val
  * O que existe em XML: atributos, a que elementos pertencem, vistas e recursos públicos.
  * O do Android é gerado a partir do SDK quando a app é compilada; o de cada biblioteca sai do próprio .aar.
  */
-class XmlCatalog(val attrs: Map<String, XmlAttr>, val groups: Map<String, List<String>>, val views: Map<String, XmlView>, val lists: Map<String, List<String>>) {
+class XmlCatalog(val attrs: Map<String, XmlAttr>, val groups: Map<String, List<String>>, val views: Map<String, XmlView>, val lists: Map<String, List<String>>,
+    /** Descrições: `attr`, `Grupo/attr` quando nesse elemento quer dizer outra coisa, e `attr=valor`. */
+    val docs: Map<String, String> = emptyMap()
+) {
     val simple: Map<String, XmlView> by lazy { views.values.associateBy { it.simple } }
 
     fun write(): String = buildString {
@@ -24,13 +27,14 @@ class XmlCatalog(val attrs: Map<String, XmlAttr>, val groups: Map<String, List<S
         groups.toSortedMap().forEach { (n, l) -> append("g\t$n\t${l.joinToString(",")}\n") }
         views.toSortedMap().forEach { (n, v) -> append("v\t$n\t${v.parent}\t${if (v.abstract) "a" else ""}\n") }
         lists.toSortedMap().forEach { (n, l) -> append("l\t$n\t${l.joinToString(",")}\n") }
+        docs.toSortedMap().forEach { (n, t) -> append("d\t$n\t$t\n") }
     }
 
     companion object {
         val EMPTY = XmlCatalog(emptyMap(), emptyMap(), emptyMap(), emptyMap())
 
         fun parse(s: String): XmlCatalog {
-            val a = HashMap<String, XmlAttr>(); val g = HashMap<String, List<String>>(); val v = HashMap<String, XmlView>(); val l = HashMap<String, List<String>>()
+            val a = HashMap<String, XmlAttr>(); val g = HashMap<String, List<String>>(); val v = HashMap<String, XmlView>(); val l = HashMap<String, List<String>>(); val d = HashMap<String, String>()
             fun split(x: String) = if (x.isEmpty()) emptyList() else x.split(',')
             for (r in s.lineSequence()) {
                 val p = r.split('\t'); if (p.size < 3) continue
@@ -39,9 +43,10 @@ class XmlCatalog(val attrs: Map<String, XmlAttr>, val groups: Map<String, List<S
                     "g" -> g[p[1]] = split(p[2])
                     "v" -> v[p[1]] = XmlView(p[1], p[2], p.getOrNull(3) == "a")
                     "l" -> l[p[1]] = split(p[2])
+                    "d" -> d[p[1]] = p[2]
                 }
             }
-            return XmlCatalog(a, g, v, l)
+            return XmlCatalog(a, g, v, l, d)
         }
 
         /** Junta vários: um atributo repetido fica com tudo o que as várias declarações aceitam. */
@@ -53,16 +58,18 @@ class XmlCatalog(val attrs: Map<String, XmlAttr>, val groups: Map<String, List<S
                 c.groups.forEach { (k, x) -> g.merge(k, x) { p, q -> (p + q).distinct() } }
                 c.lists.forEach { (k, x) -> l.merge(k, x) { p, q -> (p + q).distinct() } }
             }
-            return XmlCatalog(a, g, all.fold(HashMap()) { m, c -> m.apply { putAll(c.views) } }, l)
+            return XmlCatalog(a, g, all.fold(HashMap()) { m, c -> m.apply { putAll(c.views) } }, l, all.fold(HashMap()) { m, c -> m.apply { c.docs.forEach { (k, t) -> putIfAbsent(k, t) } } })
         }
         private fun join(p: XmlAttr, q: XmlAttr) = XmlAttr(p.name, p.formats + q.formats, (p.values + q.values).distinct(), p.flags || q.flags, p.old && q.old)
 
         /** Lê `attr` e `declare-styleable` de ficheiros de valores. Um ficheiro a meio de ser escrito é ignorado. */
         fun declared(files: List<String>): XmlCatalog {
-            val a = HashMap<String, XmlAttr>(); val g = HashMap<String, List<String>>()
-            fun attr(e: Element): String {
+            val a = HashMap<String, XmlAttr>(); val g = HashMap<String, List<String>>(); val docs = HashMap<String, String>()
+            fun attr(e: Element, group: String? = null): String {
                 val n = e.getAttribute("name")
                 val kids = kids(e)
+                note(e, 3)?.let { t -> docs.putIfAbsent(n, t); if (group != null && docs[n] != t) docs.putIfAbsent("$group/$n", t) }
+                kids.forEach { k -> if (k.tagName == "enum" || k.tagName == "flag") note(k, 1)?.let { docs.putIfAbsent(n + "=" + k.getAttribute("name"), it) } }
                 val f = e.getAttribute("format").split('|').map { it.trim() }.filter { it.isNotEmpty() && it != "enum" && it != "flags" }.toSet()
                 // um atributo do Android usado por uma biblioteca já vem descrito no catálogo do Android
                 if (!n.startsWith("android:") && (f.isNotEmpty() || kids.isNotEmpty() || n !in a)) a.merge(n, XmlAttr(n, f, kids.filter { it.tagName == "enum" || it.tagName == "flag" }.map { it.getAttribute("name") }, kids.any { it.tagName == "flag" }), ::join)
@@ -72,11 +79,24 @@ class XmlCatalog(val attrs: Map<String, XmlAttr>, val groups: Map<String, List<S
                 val root = try { dom(s) } catch (_: Exception) { continue }
                 for (e in kids(root)) when (e.tagName) {
                     "attr" -> attr(e)
-                    "declare-styleable" -> g.merge(e.getAttribute("name"), kids(e).filter { it.tagName == "attr" }.map { attr(it) }) { p, q -> (p + q).distinct() }
+                    "declare-styleable" -> g.merge(e.getAttribute("name"), kids(e).filter { it.tagName == "attr" }.map { attr(it, e.getAttribute("name")) }) { p, q -> (p + q).distinct() }
                 }
             }
-            return XmlCatalog(a, g, emptyMap(), emptyMap())
+            return XmlCatalog(a, g, emptyMap(), emptyMap(), docs)
         }
+
+        /** O comentário logo antes do elemento, sem a marcação do Javadoc. */
+        private fun note(e: Element, words: Int): String? {
+            var p = e.previousSibling
+            while (p is org.w3c.dom.Text && p.data.isBlank()) p = p.previousSibling
+            val s = (p as? org.w3c.dom.Comment)?.data ?: return null
+            // `=====` e `*****` são títulos de secções do ficheiro, não descrições
+            if ("@hide" in s || RULER.containsMatchIn(s)) return null
+            val t = s.replace(LINK) { m -> m.groupValues[1].trim().let { x -> if (' ' in x) x.substringAfter(' ').trim() else x.trimStart('#').substringAfterLast('#') } }
+                .replace(Regex("</?\\w+[^>]*>"), " ").replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&").replace(Regex("\\s+"), " ").substringBefore(" @see ").substringBefore(" @attr ").trim()
+            return t.takeIf { it.isNotEmpty() && it.count { c -> c == ' ' } >= words - 1 }?.let { if (it.length > 700) it.take(700).substringBeforeLast(' ') + "…" else it }
+        }
+        private val RULER = Regex("[=*~-]{4,}"); private val LINK = Regex("\\{@\\w+\\s+([^}]*)\\}")
 
         private fun dom(s: String): Element = DocumentBuilderFactory.newInstance().apply { try { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) } catch (_: Exception) { } }
             .newDocumentBuilder().apply { setErrorHandler(null) }.parse(s.trim().removePrefix("\uFEFF").byteInputStream()).documentElement
@@ -91,12 +111,12 @@ class XmlCatalog(val attrs: Map<String, XmlAttr>, val groups: Map<String, List<S
             val styles = values.flatMap { s -> STYLE.findAll(s).map { it.groupValues[1] }.toList() }.distinct().sorted()
             val views = HashMap<String, XmlView>()
             File(dir, "classes.jar").takeIf { it.isFile }?.let { j -> scan(j) { it.startsWith("androidx/") || it.startsWith("com/") || it.startsWith("org/") || it.startsWith("io/") || it.startsWith("de/") || it.startsWith("me/") }.forEach { c -> if (c.inflatable) views[c.name] = XmlView(c.name, c.parent, c.abstract) } }
-            val c = XmlCatalog(d.attrs, d.groups, views, if (styles.isEmpty()) emptyMap() else mapOf("style" to styles))
+            val c = XmlCatalog(d.attrs, d.groups, views, if (styles.isEmpty()) emptyMap() else mapOf("style" to styles), d.docs)
             val tmp = File(dir, "forja-xml.tmp")
             try { tmp.writeText(c.write()); tmp.renameTo(done) } catch (_: java.io.IOException) { }
             return c
         }
-        private const val FORMAT = 1
+        private const val FORMAT = 2
         private val STYLE = Regex("<style\\s[^>]*?name=\"([\\w.]+)\"")
 
         /** O Android completo, a partir da pasta `platforms/android-NN` do SDK. */
@@ -125,7 +145,8 @@ class XmlCatalog(val attrs: Map<String, XmlAttr>, val groups: Map<String, List<S
             lists["action"] = constants(all, "ACTION_")
             lists["category"] = constants(listOfNotNull(by["android.content.Intent"]), "CATEGORY_")
             lists["feature"] = constants(listOfNotNull(by["android.content.pm.PackageManager"]), "FEATURE_")
-            return XmlCatalog(attrs, groups, views, lists.filterValues { it.isNotEmpty() })
+            val docs = d.docs.filterKeys { k -> k.substringAfter('/').substringBefore('=').removePrefix("android:") in attrs && ('/' !in k || k.substringBefore('/') in groups) }
+            return XmlCatalog(attrs, groups, views, lists.filterValues { it.isNotEmpty() }, docs)
         }
         private val VALUE = Regex("(?:android|com\\.android)\\.[\\w.]+")
         private val RES = listOf("anim", "animator", "array", "bool", "color", "dimen", "drawable", "fraction", "id", "integer", "interpolator", "layout", "menu", "mipmap", "string", "transition")
@@ -145,8 +166,9 @@ class XmlCatalog(val attrs: Map<String, XmlAttr>, val groups: Map<String, List<S
             need(c.views["android.widget.Button"]?.parent == "android.widget.TextView", "Faltam vistas")
             need("android.permission.INTERNET" in c.lists["permission"].orEmpty() && "android.intent.action.MAIN" in c.lists["action"].orEmpty(), "Faltam permissões ou ações")
             need("Theme.Material.Light" in c.lists["style"].orEmpty(), "Faltam estilos")
+            need(c.docs.size > 500, "Faltam descrições")
             File(args[1]).apply { parentFile!!.mkdirs(); writeText(c.write()) }
-            println("Catálogo de XML: ${c.attrs.size} atributos, ${c.groups.size} elementos, ${c.views.size} vistas, ${c.lists.values.sumOf { it.size }} nomes")
+            println("Catálogo de XML: ${c.attrs.size} atributos, ${c.groups.size} elementos, ${c.views.size} vistas, ${c.lists.values.sumOf { it.size }} nomes, ${c.docs.size} descrições")
         }
     }
 }

@@ -558,7 +558,16 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
             val p = project ?: return@launch
             val found = withContext(Dispatchers.Default) { index.update(t); open.map { f -> t[f.path]?.let { fixer.fill(index.problems(f.path, it), it) } ?: emptyList() } }
             val compiler = analyzer.state == AnalysisState.READY
-            open.forEachIndexed { i, f -> if (t[f.path] == f.value.text) f.fromText(found[i], compiler && f.path.endsWith(".kt")) }
+            open.forEachIndexed { i, f -> if (!f.xml && t[f.path] == f.value.text) f.fromText(found[i], compiler && f.path.endsWith(".kt")) }
+            // à parte, para não atrasar o Kotlin: da primeira vez lê-se o catálogo inteiro
+            launch {
+                open.forEachIndexed { i, f ->
+                    val s = t[f.path] ?: return@forEachIndexed
+                    if (!f.xml) return@forEachIndexed
+                    val more = if (found[i].isNotEmpty()) emptyList() else try { withContext(Dispatchers.IO) { xmlAssist().check(f.path, s, t, tree) } } catch (_: java.io.IOException) { emptyList() }
+                    if (s == f.value.text) f.fromText(found[i] + more, false)
+                }
+            }
             val built = buildProblems
             if (built.isNotEmpty()) {
                 val l = withContext(Dispatchers.Default) { built.map { p -> p.with(t[p.file]?.let { fixer.fixes(p, it) } ?: emptyList()) } }
@@ -648,6 +657,12 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
     var quickInfo by mutableStateOf<String?>(null)
     fun describe() = io {
         val f = current ?: return@io
+        if (f.xml) {
+            val s = f.value.text; val at = f.value.selection.start; val all = texts; val paths = tree
+            val d = withContext(Dispatchers.IO) { xmlAssist().describe(f.path, s, at, all, paths) }
+            if (d == null) message = "Põe o cursor num atributo ou numa vista" else quickInfo = d
+            return@io
+        }
         val r = one.withLock { analyzer.info(sources(), f.path, f.value.text, f.value.selection.start) }
         if (r?.signature == null) message = if (analyzer.state == AnalysisState.READY) "Sem informação para este sítio" else analyzer.state.label else quickInfo = r.signature
     }

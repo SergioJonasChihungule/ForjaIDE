@@ -325,7 +325,7 @@ private fun Bar(vm: IdeViewModel, wide: Boolean, openTree: () -> Unit, onRename:
                     It("Ir para a linha") { onLine() }
                     It("Ir para a definição") { vm.goToDefinition() }
                     It("Procurar utilizações") { vm.findUsages() }
-                    It("Ver tipo e assinatura") { vm.describe() }
+                    It(if (f.xml) "Explicar este atributo" else "Ver tipo e assinatura") { vm.describe() }
                     HorizontalDivider()
                     It("Envolver com…") { onSurround() }
                     It("Extrair para variável", f.value.selection.start != f.value.selection.end) { vm.apply(f, Editing::extractVariable) }

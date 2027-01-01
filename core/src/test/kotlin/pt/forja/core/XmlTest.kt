@@ -164,6 +164,44 @@ class XmlTest {
         assertEquals("app:layout_constraintTop_toTopOf", ask(s, x = x).first().label)
         assertEquals(listOf("parent", "@id/a"), ask(inside("<TextView android:id=\"@+id/a\"/><Button app:layout_constraintTop_toTopOf=\"|\"/>", cl), x = x).map { it.label })
         assertTrue(ask("<resources><style name=\"A\" parent=\"Mat|\"/></resources>", "$app/values/t.xml", x).any { it.label == "Theme.Material3.Light" })
+        val n = "xmlns:app=\"${XmlSchema.SPACES["app"]}\""
+        assertEquals(inside("<Button $n app:layout_constraintTop_toTopOf=\"parent\"/>", cl), fixed(inside("<Button $n app:layout_constraintTop_toTopof=\"parent\"/>", cl), x = x))
+        assertEquals(listOf("app:inventado não existe no projeto nem nas bibliotecas"), said(inside("<Button $n app:inventado=\"1\"/>"), x = x))
+    }
+
+    // ---- documentação e verificação ----
+
+    private fun say(s: String, path: String = layout, x: XmlAssist = assist) = x.describe(path, s.replaceFirst("|", ""), s.indexOf('|'), project, paths)
+    @Test fun explicar() {
+        val c = say(v("android:cli|ckable", "true"))!!
+        assertTrue(c, c.startsWith("android:clickable\n\nSe a vista reage ao toque."))
+        assertEquals("Defines whether this view reacts to click events. See the method and true .", catalog.docs["clickable"])
+        assertEquals("um título de secção não é uma descrição", null, catalog.docs["padding"])
+        val g = say(v("android:visibility", "go|ne"))!!; assertTrue(g, "• gone: Completely hidden." in g)
+        assertTrue(say(v("android:textColor", "@color/mar|ca"))!!.contains("@color/marca = #FF474FB8"))
+        assertTrue(say(inside("<But|ton/>"))!!.startsWith("android.widget.Button\n\nHerda de TextView, View"))
+        assertTrue(say("<resources><style name=\"A\"><item name=\"android:textCo|lor\">x</item></style></resources>", "$app/values/x.xml")!!.contains("A cor do texto."))
+        assertEquals(null, say(inside("  |  "))); assertEquals(null, say(v("android:naoExiste|")))
+        assertTrue("nomes que já não existem", XmlDocs.names.all { XmlDocs.get(it)!!.length > 5 })
+    }
+
+    private fun check(s: String, path: String = layout, x: XmlAssist = assist) = x.check(path, s, project, paths)
+    private fun fixed(s: String, path: String = layout, x: XmlAssist = assist): String { val p = check(s, path, x).single(); return p.fixes.single().apply(Edit(s, 0)).text }
+    private fun said(s: String, path: String = layout, x: XmlAssist = assist) = check(s, path, x).map { it.message }
+    @Test fun verificar() {
+        assertEquals(inside("<TextView android:text=\"a\"/>"), fixed(inside("<TextView android:txet=\"a\"/>")))
+        assertEquals(inside("<TextView android:text=\"a\"/>"), fixed(inside("<TextView text=\"a\"/>")))
+        assertEquals(inside("<TextView android:text=\"a\"/>"), fixed(inside("<TextView android:text=\"a\" android:text=\"b\"/>")))
+        assertEquals(inside("<TextView android:visibility=\"gone\"/>"), fixed(inside("<TextView android:visibility=\"gon\"/>")))
+        assertEquals(inside("<TextView android:gravity=\"top|center\"/>"), fixed(inside("<TextView android:gravity=\"top|centre\"/>")))
+        assertEquals(inside("<Button></Button>"), fixed(inside("<Buton></Buton>")))
+        assertEquals("<LinearLayout xmlns:android=\"${XmlSchema.ANDROID}\"><Button android:id=\"@+id/a\"/></LinearLayout>", fixed("<LinearLayout><Button android:id=\"@+id/a\"/></LinearLayout>").also { assertTrue(check(it).isEmpty()) })
+        assertEquals(listOf("android:layout_weight não faz nada dentro de RelativeLayout"), said(inside("<TextView android:layout_weight=\"1\"/>", "RelativeLayout")))
+        // o que não se sabe, não se diz
+        val quiet = listOf("<TextView android:layout_weight=\"1\" app:naoSei=\"1\" xmlns:app=\"${XmlSchema.SPACES["app"]}\"/>", "<a.b.Desconhecida android:layout_below=\"@id/x\" tamanho=\"2\"/>".replace("android:layout_below=\"@id/x\" ", ""), "<TextView android:visibility=\"@{x ? 1 : 2}\" style=\"@style/A\"/>", "<include layout=\"@layout/a\" android:layout_width=\"1dp\"/>", "<TextView android:gravity=\"0x30\"/>")
+        for (x in quiet) assertEquals(x, emptyList<String>(), said(inside(x)))
+        assertEquals(emptyList<String>(), said("<manifest xmlns:android=\"${XmlSchema.ANDROID}\" package=\"a.b\"/>", manifest))
+        assertEquals(emptyList<String>(), said("<a b=\"1\"/>", "$app/raw/x.xml"))
     }
 
     // ---- escrita ----
@@ -257,6 +295,10 @@ class XmlTest {
         val lost = XmlSchema.allGroups().filter { it !in c.groups }.sorted()
         println("XML> sem grupo no Android (podem ser de bibliotecas): $lost; ${out.length() / 1000} kB")
         report(c, x)
+        for (n in listOf("text", "layout_weight", "exported", "pathData", "scaleType", "foregroundServiceType", "fadeDuration")) println("XML> $n: ${c.docs[n]}")
+        val sem = XmlDocs.names.filter { it !in c.attrs }; assertTrue("Descritos mas não existem: $sem", sem.isEmpty())
+        // um projeto acabado de criar não pode ter avisos
+        for (t in Templates.ALL) { val m = Templates.create(tmp(), t.id, "a.b", t.id).texts(); for ((p, s) in m) if (p.endsWith(".xml")) assertEquals("${t.id} $p", emptyList<String>(), x.check(p, s, m).map { "${it.line}: ${it.message}" }) }
         assertTrue("Grupos com o nome errado: $lost", lost.none { it.startsWith("AndroidManifest") || it.startsWith("Gradient") || it.startsWith("Vector") || it.startsWith("Layer") || it == "MenuItem" })
         fun l(s: String, p: String = layout) = x.complete(p, s.replaceFirst("|", ""), s.indexOf('|'), project, paths).map { it.label }
         assertEquals("TextView", l(inside("<Te|")).first())

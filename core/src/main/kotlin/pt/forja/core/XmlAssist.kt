@@ -381,7 +381,134 @@ class XmlAssist(private val android: XmlCatalog) {
         return values(w, attr, null, s, at, a, z, false)
     }
 
+    // ---- documentação ----
+
+    /** O espaço de nomes, o nome sem prefixo e o que se sabe do atributo. */
+    private class Found(val uri: String?, val local: String, val attr: XmlAttr?)
+    private fun find(w: World, node: XmlNode, stack: List<XmlNode>, name: String): Found {
+        val prefix = name.substringBefore(':', ""); val local = name.substringAfter(':')
+        val uri = if (prefix.isEmpty()) null else (stack + node).firstNotNullOfOrNull { it.attrs["xmlns:$prefix"] } ?: XmlSchema.SPACES[prefix]
+        return Found(uri, local, when (uri) { null -> null; XmlSchema.ANDROID -> android.attrs[local]; XmlSchema.SPACES["tools"] -> android.attrs[local] ?: w.lib(local); else -> w.lib(local) })
+    }
+    private fun doc(w: World, node: XmlNode?, parent: String?, f: Found): String? {
+        if (f.uri == XmlSchema.ANDROID || f.attr === android.attrs[f.local]) {
+            val groups = if (node == null) emptyList() else if (w.kind == XmlKind.LAYOUT) w.chain(node.name).map { it.simple } else XmlSchema.groups(w.kind, node.name, parent)
+            return XmlDocs.get(f.local) ?: groups.firstNotNullOfOrNull { android.docs["$it/${f.local}"] } ?: android.docs[f.local]
+        }
+        return w.own.docs[f.local] ?: lib.docs[f.local] ?: XmlDocs.get(f.local).takeIf { f.local in android.attrs }
+    }
+
+    /** O que é o elemento, o atributo ou o valor onde está o cursor. Null se não houver nada a dizer. */
+    fun describe(path: String, s: String, at: Int, files: Map<String, String> = emptyMap(), paths: Collection<String> = files.keys): String? {
+        val w = World(path, files, paths, s)
+        if (w.kind == XmlKind.OTHER || at !in 0..s.length) return null
+        val p = XmlText.at(s, at); val node = p.node ?: return null
+        val parent = p.stack.lastOrNull()?.name
+        if (p.spot == XmlSpot.TAG) {
+            val l = if (w.kind == XmlKind.LAYOUT) w.chain(node.name) else emptyList()
+            if (l.isEmpty()) return null
+            return l[0].name + (if (l.size > 1) "\n\nHerda de " + l.drop(1).joinToString(", ") { it.simple } else "") + accepted(w, node, p.stack).let { a -> "\n\n${a.size} atributos" }
+        }
+        val value = if (p.spot == XmlSpot.VALUE) s.substring(p.start, p.end) else ""
+        // dentro de um estilo, o nome do atributo é o valor de `name`
+        val styled = w.kind == XmlKind.VALUES && p.spot == XmlSpot.VALUE && p.attr == "name" && node.name == "item" && parent == "style"
+        val name = when (p.spot) { XmlSpot.ATTR -> s.substring(p.start, p.end); XmlSpot.VALUE -> if (styled) value else p.attr; else -> return null }
+        val f = if (styled) Found(if (name.startsWith("android:")) XmlSchema.ANDROID else "", name.substringAfter(':'), if (name.startsWith("android:")) android.attrs[name.substringAfter(':')] else w.lib(name)) else find(w, node, p.stack, name)
+        val a = f.attr
+        val about = doc(w, node.takeIf { !styled }, parent, f)
+        val res = Regex("@(?:\\+)?(\\w+)/([\\w.]+)").matchEntire(value)?.let { m -> w.res[m.groupValues[1]].orEmpty().firstOrNull { it.name == m.groupValues[2] } }?.value.orEmpty()
+        if (a == null && about == null && res.isEmpty()) return null
+        return buildString {
+            append(name); if (a?.old == true || f.local in XmlSchema.OLD_ATTRS) append("  (obsoleto)")
+            if (about != null) append("\n\n$about")
+            if (res.isNotEmpty()) append("\n\n$value = $res")
+            if (a != null && a.formats.isNotEmpty()) append("\n\nAceita: " + a.formats.joinToString(", ") { NAMES[it] ?: it })
+            if (a != null && a.values.isNotEmpty()) append("\n\n" + (if (a.flags) "Opções, juntam-se com |:" else "Opções:") + a.values.filter { it != "fill_parent" }.joinToString("") { v -> "\n• $v" + ((w.own.docs["${f.local}=$v"] ?: lib.docs["${f.local}=$v"] ?: android.docs["${f.local}=$v"])?.let { ": $it" } ?: "") })
+        }
+    }
+
+    // ---- verificação ----
+
+    /**
+     * Atributos que não existem, no sítio errado, repetidos, sem prefixo ou com um valor que não é opção, e vistas que não existem.
+     * Só avisa quando tem a certeza: o que depende de uma biblioteca por descarregar fica calado. Para XML bem formado.
+     */
+    fun check(path: String, s: String, files: Map<String, String> = emptyMap(), paths: Collection<String> = files.keys): List<Problem> {
+        val w = World(path, files, paths, s); val out = ArrayList<Problem>()
+        if (w.kind == XmlKind.OTHER) return out
+        fun add(a: Int, b: Int, m: String, error: Boolean, fix: Fix? = null) { out.add(Problem(path, a, b, Editing.lineOf(s, a), m, if (error) Severity.ERROR else Severity.WARNING, kind = Kind.ATTRIBUTE, fixes = listOfNotNull(fix))) }
+        fun swap(a: Int, b: Int, to: String) = Fix("Mudar para $to", s, listOf(Change(a, b, to)))
+        val loaded = lib.attrs.isNotEmpty(); val app = XmlSchema.SPACES["app"]
+        val all = XmlText.elements(s); val root = all.firstOrNull()?.node
+        for (e in all) {
+            val node = e.node; val parent = e.stack.lastOrNull()?.name
+            if (w.kind == XmlKind.LAYOUT && '.' !in node.name && ':' !in node.name && node.name.isNotEmpty() && node.name !in NOT_VIEWS && parent != "data" && w.chain(node.name).isEmpty()) {
+                val to = near(node.name, android.views.values.filter { !it.abstract && INFLATED.any { i -> it.name == i + it.simple } }.map { it.simple })
+                add(node.start + 1, node.start + 1 + node.name.length, "A vista ${node.name} não existe: a app fecha ao abrir este ecrã", false, to?.let { t -> val r = XmlText.paired(Edit(s, node.start + 1), Edit(s.replaceRange(node.start + 1, node.start + 1 + node.name.length, t), node.start + 1)); Fix("Mudar para $t", s, listOf(Change(0, s.length, r.text))) })
+            }
+            val seen = HashSet<String>(); val ok by lazy { accepted(w, node, e.stack) }
+            for (x in e.attrs) {
+                if (x.name == "xmlns" || x.name.startsWith("xmlns:")) continue
+                if (!seen.add(x.name)) { var a = x.start; while (a > 0 && s[a - 1].isWhitespace()) a--; add(x.start, x.end, "${x.name} está repetido", true, Fix("Apagar o repetido", s, listOf(Change(a, x.to + 1, ""))))  ; continue }
+                val prefix = x.name.substringBefore(':', "")
+                if (prefix.isEmpty()) {
+                    val full = "android:${x.name}"
+                    if (w.kind != XmlKind.VALUES && x.name !in setOf("style", "class", "layout", "package") && x.name !in XmlSchema.plain(w.kind, node.name, parent) && full in ok) add(x.start, x.end, "Falta android: antes de ${x.name}: assim não faz nada", false, swap(x.start, x.end, full))
+                    continue
+                }
+                if ((e.stack + node).none { "xmlns:$prefix" in it.attrs }) {
+                    val uri = XmlSchema.SPACES[prefix]
+                    if (prefix != "xml") add(x.start, x.end, "Falta declarar o prefixo $prefix", true, if (uri == null || root == null) null else { val k = root.start + 1 + root.name.length; Fix("Acrescentar xmlns:$prefix", s, listOf(Change(k, k, " xmlns:$prefix=\"$uri\""))) })
+                    continue
+                }
+                val f = find(w, node, e.stack, x.name)
+                if (f.uri == XmlSchema.SPACES["tools"] || x.value.startsWith("@{") || x.value.startsWith("@={")) continue
+                if (f.attr == null) {
+                    val own = ok.filter { it.startsWith(if (f.uri == XmlSchema.ANDROID) "android:" else "app:") }.map { it.substringAfter(':') }
+                    if (f.uri == XmlSchema.ANDROID) { if (android.attrs.isNotEmpty()) add(x.start, x.end, "${x.name} não existe no Android", true, (near(f.local, own) ?: near(f.local, android.attrs.keys))?.let { swap(x.start, x.end, "$prefix:$it") }) }
+                    else if (f.uri == app && loaded) add(x.start, x.end, "${x.name} não existe no projeto nem nas bibliotecas", false, near(f.local, own + lib.attrs.keys)?.let { swap(x.start, x.end, "$prefix:$it") })
+                    continue
+                }
+                // só para os pais cujas regras se conhecem por inteiro: outros têm as suas, que o catálogo não diz
+                if (w.kind == XmlKind.LAYOUT && f.uri == XmlSchema.ANDROID && f.local.startsWith("layout_") && parent != null && x.name.startsWith("android:") && x.name !in ok && w.chain(parent).any { it.name in STRICT } && w.chain(parent).none { "Toolbar" in it.simple || "ActionBar" in it.simple })
+                    add(x.start, x.end, "${x.name} não faz nada dentro de ${parent.substringAfterLast('.')}", false, Fix("Apagar ${x.name}", s, listOf(Change(x.start.let { var a = it; while (a > 0 && s[a - 1].isWhitespace()) a--; a }, x.to + 1, ""))))
+                val a = f.attr
+                if (a.formats.isEmpty() && a.values.isNotEmpty() && x.value.isNotEmpty() && x.value[0] !in "@?" && "\${" !in x.value) {
+                    var k = x.from
+                    for (part in if (a.flags) x.value.split('|') else listOf(x.value)) {
+                        val v = part.trim(); val b = k + part.indexOf(v)
+                        if (v !in a.values && !NUMBER.matches(v)) add(b, maxOf(b + 1, b + v.length), (if (v.isEmpty()) "Falta uma opção" else "$v não é uma opção de ${f.local}") + if (a.values.size <= 8) ": " + a.values.filter { it != "fill_parent" }.joinToString(", ") else "", true, near(v, a.values)?.let { swap(b, b + v.length, it) })
+                        k += part.length + 1
+                    }
+                }
+            }
+        }
+        return out
+    }
+    /** O nome mais parecido, se só houver uma ou duas letras trocadas. */
+    private fun near(n: String, l: Collection<String>): String? {
+        if (n.length < 3) return null
+        val max = if (n.length < 5) 1 else 2
+        return l.filter { kotlin.math.abs(it.length - n.length) <= max }.map { it to distance(n, it) }.filter { it.second in 1..max || it.first.equals(n, true) }.minByOrNull { it.second }?.first
+    }
+    private fun distance(a: String, b: String): Int {
+        var p = IntArray(b.length + 1) { it }; var before = p
+        for (i in 1..a.length) {
+            val c = IntArray(b.length + 1); c[0] = i
+            for (j in 1..b.length) {
+                c[j] = minOf(c[j - 1] + 1, p[j] + 1, p[j - 1] + if (a[i - 1] == b[j - 1]) 0 else 1)
+                // duas letras trocadas entre si contam como um engano só
+                if (i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1]) c[j] = minOf(c[j], before[j - 2] + 1)
+            }
+            before = p; p = c
+        }
+        return p[b.length]
+    }
+
     companion object {
+        private val NOT_VIEWS = setOf("include", "merge", "fragment", "view", "requestFocus", "tag", "layout", "data", "variable", "import", "blink")
+        private val STRICT = setOf("android.widget.LinearLayout", "android.widget.RelativeLayout", "android.widget.FrameLayout", "androidx.constraintlayout.widget.ConstraintLayout")
+        private val NUMBER = Regex("-?(0[xX][0-9a-fA-F]+|\\d+)")
         private const val LIMIT = 400
         private val HINTS = "emailAddress username password name phone postalAddress postalCode creditCardNumber creditCardSecurityCode creditCardExpirationDate creditCardExpirationMonth creditCardExpirationYear creditCardExpirationDay".split(' ')
         private val INFLATED = listOf("android.widget.", "android.view.", "android.webkit.")

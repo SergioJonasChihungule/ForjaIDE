@@ -17,10 +17,14 @@
     <declare-styleable name="View">
         <attr name="id" format="reference" />
         <attr name="background" format="reference|color" />
+        <!-- =============== -->
+        <!-- Padding -->
         <attr name="padding" format="dimension" />
         <attr name="paddingLeft" format="dimension" />
-        <attr name="visibility"><!-- nota --><enum name="visible" value="0" /><enum name="invisible" value="1" /><enum name="gone" value="2" /></attr>
+        <attr name="visibility"><!-- nota --><enum name="visible" value="0" /><enum name="invisible" value="1" /><!-- Completely hidden. --><enum name="gone" value="2" /></attr>
         <attr name="onClick" format="string" />
+        <!-- Defines whether this view reacts to click events.
+             See {@link android.view.View#setClickable(boolean) the method} and <b>{@code true}</b>. -->
         <attr name="clickable" format="boolean" />
         <attr name="contentDescription" format="string" localization="suggested" />
         <attr name="privado" />
