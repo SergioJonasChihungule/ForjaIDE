@@ -19,6 +19,7 @@ import java.io.PrintStream
 class Ksp(private val project: File, private val kit: File, private val out: File, private val sources: List<File>, private val classpath: List<File>, private val processors: List<File>, private val tool: List<File>, private val options: Map<String, String>) {
     fun run(rel: (String) -> String) {
         val dirs = listOf("kotlin", "java", "classes", "resources", "cache").associateWith { File(out, it).apply { mkdirs() } }
+        val processors = RoomCheck.prepare(processors, out)
         val id = "plugin:com.google.devtools.ksp.symbol-processing:"
         val o = linkedMapOf(
             "projectBaseDir" to project.path, "kspOutputDir" to out.path, "classOutputDir" to dirs["classes"]!!.path, "javaOutputDir" to dirs["java"]!!.path, "kotlinOutputDir" to dirs["kotlin"]!!.path,
