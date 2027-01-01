@@ -160,6 +160,22 @@ class OfflineTest {
         drag(350); assertEquals("Arrastar até baixo fecha", null, ide { it.vm.panel }); assertTrue(!d.hasObject(By.text("Saída de compilação")))
     }
 
+    /** O ruído do Android fica escondido, cada mensagem é um bloco e o erro leva ao código. */
+    @Test fun dc_registosOrganizados() {
+        start(); tap(By.text("Minha app")); see(By.clazz("android.widget.EditText")); Thread.sleep(1500)
+        fun l(s: Int, lv: Char, tag: String, m: String) = "01-01 12:20:0$s.000  4321  4321 $lv $tag: $m\n"
+        ide { a -> a.vm.sheetHeight = 420f; a.vm.ask(Panel.LOGCAT); AppLog.lines.clear()
+            AppLog.add("—— com.exemplo.minhaapp arrancou ——\n" + l(1, 'I', "InsetsController", "state=InsetsState: {mDisplayFrame=Rect(0, 0 - 1080, 2400)}") + l(1, 'D', "ViewRootImpl@6c1[MainActivity]", "setView") +
+                l(2, 'D', "Ecra", "lista pronta") + l(3, 'I', "Rede", "a tentar").repeat(3) + l(4, 'W', "Rede", "resposta lenta") +
+                listOf("sem rede", "java.io.IOException: falhou", "\tat com.exemplo.minhaapp.MainActivity.onCreate(MainActivity.kt:5)", "\tat android.app.Activity.performCreate(Activity.java:9000)", "\tat android.app.Activity.performCreate(Activity.java:8900)").joinToString("") { l(5, 'E', "Rede", it) }) }
+        see(By.text("Escondidas: 2 do Android")); see(By.text("lista pronta")); see(By.text("×3")); see(By.text("Avisos 1")); see(By.text("Erros 1")); shot("7d-registos")
+        assertTrue("O ruído não pode aparecer", !d.hasObject(By.textContains("mDisplayFrame")))
+        tap(By.text("Mostrar")); see(By.text("Esconder ruído")); shot("7d-ruido"); tap(By.text("Esconder ruído")); see(By.text("Escondidas: 2 do Android"))
+        tap(By.text("mais 2 linhas")); see(By.text("Explicar")); shot("7d-erro")
+        tap(By.text("MainActivity.kt:5")); Thread.sleep(1000)
+        assertEquals(5, ide { a -> val f = a.vm.current!!; Editing.lineOf(f.value.text, f.value.selection.start) })
+    }
+
     private fun cursor(what: String) {
         Thread.sleep(1500); d.waitForIdle()
         val s = ide { a ->

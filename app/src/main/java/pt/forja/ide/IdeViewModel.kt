@@ -120,6 +120,7 @@ class OpenFile(val path: String, text: String) {
 }
 
 enum class Mode { CODE, SPLIT, DESIGN }
+private val SOURCE_LINE = Regex("([\\w/.\\-]+\\.(?:kt|java|xml)):(\\d+)")
 enum class Panel(val label: String) { BUILD("Saída de compilação"), LOGCAT("Registos da app"), PROBLEMS("Problemas"), SEARCH("Pesquisa"), STRUCTURE("Estrutura"), TERMINAL("Terminal"), HISTORY("Histórico"), IDE("Registos do IDE") }
 enum class BuildPhase { IDLE, RUNNING, OK, FAILED }
 
@@ -822,10 +823,12 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
         startAnalyzer(); analyze(0); message = "Projeto sincronizado"
     }
     /** Abre o ficheiro de uma linha de erro: `MainActivity.kt:42` num registo, ou `app/…/X.kt:3:5` na compilação. */
-    fun openFromLog(l: String): Boolean {
-        val m = Regex("([\\w/.\\-]+\\.(?:kt|java|xml)):(\\d+)").find(l) ?: return false
-        val p = tree.firstOrNull { it == m.groupValues[1] } ?: tree.firstOrNull { it.endsWith("/" + m.groupValues[1].substringAfterLast('/')) } ?: return false
-        openFile(p, m.groupValues[2].toInt()); return true
+    fun openFromLog(l: String): Boolean { val (p, n) = logTarget(l) ?: return false; openFile(p, n); return true }
+    /** Ficheiro do projeto e linha referidos em [l], ou nulo. */
+    fun logTarget(l: String): Pair<String, Int>? {
+        val m = SOURCE_LINE.find(l) ?: return null
+        val p = tree.firstOrNull { it == m.groupValues[1] } ?: tree.firstOrNull { it.endsWith("/" + m.groupValues[1].substringAfterLast('/')) } ?: return null
+        return m.groupValues[2].toIntOrNull()?.let { p to it }
     }
     fun ideLog(): String = File(app.cacheDir, "analise.log").takeIf { it.exists() }?.readText()?.takeLast(20_000) ?: ""
 }
