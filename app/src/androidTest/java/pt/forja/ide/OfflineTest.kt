@@ -158,8 +158,8 @@ class OfflineTest {
         tap(By.desc("Procurar em todo o lado")); see(By.clazz("android.widget.EditText")); Thread.sleep(800)
         d.findObject(By.clazz("android.widget.EditText")).text = "strings"; see(By.text("strings.xml")); shot("9-procurar"); tap(By.text("strings.xml"))
         until("abrir strings.xml") { it.current?.name == "strings.xml" && it.studio.tool == null }
-        tap(By.desc("Mais ações")); tap(By.text("Ferramentas")); see(By.text("Analisador de APK")); shot("9-ferramentas"); tap(By.text("Inspecionar código")); see(By.textContains("Nenhum problema")); shot("9-inspecionar")
-        d.pressBack(); see(By.text("Analisador de APK")); d.pressBack()
+        tap(By.desc("Mais ações")); tap(By.text("Ferramentas")); see(By.text("Substituir no projeto")); shot("9-ferramentas"); tap(By.text("Inspecionar código")); see(By.textContains("Nenhum problema")); shot("9-inspecionar")
+        d.pressBack(); see(By.text("Substituir no projeto")); d.pressBack()
 
         ide { a ->
             val main = a.vm.tree.first { it.endsWith("MainActivity.kt") }
