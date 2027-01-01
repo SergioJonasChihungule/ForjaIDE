@@ -47,6 +47,7 @@ class Fixer(private val index: ProjectIndex) {
         Kind.SYNTAX -> proven(p, text, syntax(p, text))
         Kind.XML -> proven(p, text, xml(p, text), 2)
         Kind.BUILD -> build(p, text)
+        Kind.COMPILER -> p.fixes.filter { it.on == text }
     }
 
     /** Resolve tudo o que tem correção segura num ficheiro aberto. */

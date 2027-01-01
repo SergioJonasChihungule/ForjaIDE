@@ -7,6 +7,96 @@ object Editing {
     private const val UNIT = "    "
     private val PAIRS = mapOf('(' to ')', '[' to ']', '{' to '}', '"' to '"')
 
+    /** Diz se [at] está entre os parênteses de uma chamada, `nome(…`. */
+    fun insideCall(s: String, at: Int): Boolean {
+        var d = 0
+        for (i in at - 1 downTo maxOf(0, at - 2000)) when (s[i]) {
+            ')', '}', ']' -> d++
+            '{', '[' -> { if (d == 0) return false; d-- }
+            '(' -> { if (d == 0) return i > 0 && (s[i - 1].isLetterOrDigit() || s[i - 1] == '>') && !HEAD.containsMatchIn(s.substring(maxOf(0, i - 60), i)); d-- }
+        }
+        return false
+    }
+    private val HEAD = Regex("\\b(?:fun\\s+(?:<[^>]*>\\s*)?[\\w.<>]+|if|while|for|when|catch|class\\s+\\w+)$")
+
+    private fun blank(s: String, a: Int, b: Int) = s.substring(a, b).isBlank()
+
+    /** Envolve as linhas selecionadas. Em [template], `#` é o código e `|` o cursor. */
+    fun surround(e: Edit, template: String): Edit {
+        val a = lineStart(e.text, minOf(e.start, e.end))
+        var z = maxOf(e.start, e.end)
+        if (z > a && e.start != e.end && e.text[z - 1] == '\n') z--
+        val b = lineEnd(e.text, z)
+        val body = e.text.substring(a, b)
+        val ind = body.lines().filter { it.isNotBlank() }.minOfOrNull { l -> l.length - l.trimStart().length } ?: 0
+        val pad = " ".repeat(ind)
+        val t = template.lines().joinToString("\n") { l ->
+            val k = l.indexOf('#')
+            if (k < 0) pad + l else body.lines().joinToString("\n") { x -> if (x.isBlank()) "" else l.substring(0, k) + x }
+        }
+        val c = t.indexOf('|')
+        return Edit(e.text.substring(0, a) + t.replaceFirst("|", "") + e.text.substring(b), a + maxOf(c, 0))
+    }
+    val SURROUND = listOf(
+        "if" to "if (|) {\n    #\n}", "if / else" to "if (|) {\n    #\n} else {\n}", "for" to "for (item in |) {\n    #\n}", "try / catch" to "try {\n    #\n} catch (e: Exception) {\n    |\n}",
+        "Column" to "Column(|) {\n    #\n}", "Row" to "Row(|) {\n    #\n}", "Box" to "Box(|) {\n    #\n}", "Card" to "Card(|) {\n    #\n}", "remember" to "val | = remember {\n    #\n}"
+    )
+
+    /** Passa a expressão selecionada para uma variável na linha de cima. */
+    fun extractVariable(e: Edit): Edit {
+        val a = minOf(e.start, e.end); val b = maxOf(e.start, e.end)
+        val x = e.text.substring(a, b).trim()
+        if (x.isEmpty()) return e
+        var ls = lineStart(e.text, a)
+        // sobe até ao início da instrução quando a linha começa a meio de uma chamada
+        while (ls > 0) {
+            val open = Lexer.lex(e.text.substring(lineStart(e.text, ls - 1), ls)).dropLast(1).lastOrNull()?.text
+            if (open == "(" || open == "," || open == "=") ls = lineStart(e.text, ls - 1) else break
+        }
+        val ind = e.text.substring(ls).takeWhile { it == ' ' }
+        val n = Regex("(\\w+)\\s*(?:\\(.*\\))?$", RegexOption.DOT_MATCHES_ALL).find(x)?.groupValues?.get(1)?.takeIf { it[0].isLetter() && it !in Lexer.KEYWORDS }?.replaceFirstChar { it.lowercase() } ?: "valor"
+        val name = if (n == x || n.length < 2) "valor" else n
+        val line = "${ind}val $name = $x\n"
+        return Edit(e.text.substring(0, ls) + line + e.text.substring(ls, a) + name + e.text.substring(b), ls + ind.length + 4, ls + ind.length + 4 + name.length)
+    }
+
+    /** Alarga a seleção: palavra, conteúdo dos parênteses, parênteses, linha. */
+    fun expand(e: Edit): Edit {
+        val s = e.text; val a = minOf(e.start, e.end); val b = maxOf(e.start, e.end)
+        var i = a; var j = b
+        while (i > 0 && (s[i - 1].isLetterOrDigit() || s[i - 1] == '_')) i--
+        while (j < s.length && (s[j].isLetterOrDigit() || s[j] == '_')) j++
+        if (i < a || j > b) return Edit(s, i, j)
+        val st = ArrayList<Token>()
+        for (t in Lexer.lex(s)) {
+            if (t.type == T.STRING && t.start < a && t.end > b) return if (t.start + 1 < a || t.end - 1 > b) Edit(s, t.start + 1, t.end - 1) else Edit(s, t.start, t.end)
+            if (t.type != T.OP) continue
+            if (t.text in OPEN) st.add(t) else if (t.text in CLOSE && st.isNotEmpty()) {
+                val o = st.removeAt(st.size - 1)
+                if (o.end <= a && t.start >= b) return if (o.end == a && t.start == b) Edit(s, o.start, t.end) else if (blank(s, o.end, a) && blank(s, b, t.start)) Edit(s, o.start, t.end) else Edit(s, o.end, t.start)
+                if (o.start == a && t.end == b) { val l = lineStart(s, a); return if (l < a || lineEnd(s, b) > b) Edit(s, l, lineEnd(s, b)) else continue }
+            }
+        }
+        return Edit(s, 0, s.length)
+    }
+
+    /** Ordena os imports e retira os que não são usados. */
+    fun optimizeImports(s: String): String {
+        val ls = s.split('\n')
+        val idx = ls.indices.filter { ls[it].startsWith("import ") }
+        if (idx.isEmpty()) return s
+        val rest = ls.filterIndexed { i, _ -> i !in idx.first()..idx.last() }.joinToString("\n")
+        val used = HashSet<String>()
+        fun scan(x: String) { for (t in Lexer.lex(x)) when (t.type) {
+            T.IDENT -> used.add(t.text); T.ANNOTATION -> used.add(t.text.drop(1).substringAfter(':').substringBefore('.'))
+            T.STRING -> { Regex("\\$(\\w+)").findAll(t.text).forEach { used.add(it.groupValues[1]) }; var i = 0; while (i < t.text.length) if (t.text.startsWith("\${", i)) { val e = Lexer.templateEnd(t.text, i); if (e < 0) break; scan(t.text.substring(i + 2, e - 1)); i = e } else i++ }
+            else -> {}
+        } }
+        scan(rest)
+        val keep = idx.map { ls[it].trim() }.distinct().filter { l -> val n = l.substringAfterLast(" as ").substringAfterLast('.'); n == "*" || n in used || "by" in used && (n == "getValue" || n == "setValue") }.sorted()
+        return (ls.subList(0, idx.first()) + keep + ls.subList(idx.last() + 1, ls.size)).joinToString("\n")
+    }
+
     /** Novo deslocamento para que [from]..[to] fique dentro da janela, mexendo o mínimo possível. */
     fun reveal(scroll: Int, window: Int, from: Int, to: Int, margin: Int): Int {
         val m = margin.coerceAtMost(((window - (to - from)) / 2).coerceAtLeast(0))

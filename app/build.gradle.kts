@@ -14,8 +14,8 @@ android {
         // Até à API 28 o Android deixa executar o compilador extraído para a pasta da aplicação
         targetSdk = 28
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 7
-        versionName = "0.5.0"
+        versionCode = 8
+        versionName = "0.6.0"
     }
     signingConfigs {
         getByName("debug") {
@@ -62,4 +62,28 @@ dependencies {
     androidTestImplementation("androidx.test:runner:1.6.2")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
     androidTestImplementation("androidx.test.uiautomator:uiautomator:2.3.0")
+}
+
+// O motor de compilação e análise vai dentro do APK, em assets/motor
+evaluationDependsOn(":core")
+evaluationDependsOn(":builder")
+
+abstract class CopyEngine : DefaultTask() {
+    @get:InputFiles abstract val jars: ConfigurableFileCollection
+    @get:OutputDirectory abstract val out: DirectoryProperty
+
+    @TaskAction fun copy() {
+        val dir = out.get().asFile.resolve("motor")
+        dir.deleteRecursively()
+        dir.mkdirs()
+        jars.forEach { it.copyTo(dir.resolve("forja-${it.name}")) }
+    }
+}
+
+val copyEngine = tasks.register<CopyEngine>("copyEngine") {
+    jars.from(project(":core").tasks.named("jar"), project(":builder").tasks.named("jar"))
+}
+
+androidComponents {
+    onVariants { it.sources.assets?.addGeneratedSourceDirectory(copyEngine, CopyEngine::out) }
 }

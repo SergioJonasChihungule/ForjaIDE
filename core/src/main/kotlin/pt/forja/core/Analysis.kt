@@ -2,7 +2,7 @@ package pt.forja.core
 
 enum class Severity { ERROR, WARNING }
 /** Origem do problema: diz ao [Fixer] o que pode propor. */
-enum class Kind { IMPORT, UNUSED, LITERAL, OPEN, EXTRA, MISMATCH, SYNTAX, XML, BUILD }
+enum class Kind { IMPORT, UNUSED, LITERAL, OPEN, EXTRA, MISMATCH, SYNTAX, XML, BUILD, COMPILER }
 /** [name] e [ref] dependem de [kind]: o nome em falta e a posição do parêntese que ficou aberto. [col] só existe nos erros do compilador. */
 class Problem(
     val file: String, val start: Int, val end: Int, val line: Int, val message: String, val severity: Severity, val importFix: String? = null,
@@ -12,7 +12,7 @@ class Problem(
     fun at(line: Int, col: Int) = Problem(file, start, end, line, message, severity, importFix, kind, name, ref, col)
 }
 class Symbol(val name: String, val kind: String, val file: String, val pos: Int, val detail: String, val pkg: String, val depth: Int = 0)
-class Completion(val label: String, val detail: String, val insert: String, val import: String? = null)
+class Completion(val label: String, val detail: String, val insert: String, val import: String? = null, val kind: String = "", val type: String = "")
 class Hit(val file: String, val start: Int, val end: Int, val line: Int, val preview: String)
 
 /** Índice do projeto: símbolos, diagnósticos, pesquisa e autocompletar. */
@@ -231,6 +231,7 @@ class ProjectIndex {
 
     fun complete(path: String, s: String, at: Int): List<Completion> {
         if (!path.endsWith(".kt") && !path.endsWith(".kts")) return emptyList()
+        templateAt(s, at)?.let { return variables(s, at, it) }
         val tok = Lexer.lex(s.substring(0, at), true).dropLast(1).lastOrNull()
         if (tok != null && tok.end == at && (tok.type == T.COMMENT || tok.type == T.STRING || tok.type == T.NUMBER)) return emptyList()
         var a = at
@@ -261,7 +262,7 @@ class ProjectIndex {
             }
         } else {
             Library.LIVE.forEach { (k, v) -> if (k.startsWith(pre)) out.add(Completion(k, v.first, v.second)) }
-            Lexer.lex(s).filter { it.type == T.IDENT && it.text.length > 2 && it.end != at }.map { it.text }.distinct().filter { n -> n !in Library.importable && syms.none { it.name == n } }.forEach { out.add(Completion(it, "", "$it|")) }
+            Lexer.lex(s).filter { it.type == T.IDENT && it.text.length > 2 && at !in it.start..it.end }.map { it.text }.distinct().filter { n -> n !in Library.importable && syms.none { it.name == n } }.forEach { out.add(Completion(it, "", "$it|")) }
             val pkg = cache[path]?.file?.pkg
             syms.filter { it.depth == 0 }.forEach {
                 val callable = it.kind in setOf("fun", "composable", "class") && it.detail.isNotEmpty()
@@ -279,6 +280,27 @@ class ProjectIndex {
         return out.mapNotNull { c -> score(c.label, pre)?.let { it to c } }.sortedWith(compareBy({ it.first }, { it.second.label.length }, { it.second.label })).map { it.second }
             .distinctBy { it.label to it.import }.filter { it.label != pre || it.insert.trimEnd('|') != pre || it.import != null }.take(30)
             .map { Completion(it.label, it.detail, it.insert.replace("\n", "\n$ind"), it.import) }
+    }
+
+    /** Início do nome em `"…$nome"`, se o cursor estiver a escrevê-lo dentro de uma string. */
+    private fun templateAt(s: String, at: Int): Int? {
+        var a = at
+        while (a > 0 && (s[a - 1].isLetterOrDigit() || s[a - 1] == '_')) a--
+        if (a == 0 || s[a - 1] != '$' || a > 1 && s[a - 2] == '\\') return null
+        val t = Lexer.lex(s.substring(0, at), true).dropLast(1).lastOrNull() ?: return null
+        return if (t.type == T.STRING && t.end >= at) a else null
+    }
+    /** Variáveis e parâmetros declarados antes do cursor, do mais próximo para o mais distante. */
+    private fun variables(s: String, at: Int, from: Int): List<Completion> {
+        val pre = s.substring(from, at)
+        val glue = s.getOrNull(at)?.let { it.isLetterOrDigit() || it == '_' } == true
+        val names = LinkedHashMap<String, String>()
+        Regex("\\b(?:val|var)\\s+(\\w+)(?:\\s*:\\s*([\\w<>?.]+))?|[(,]\\s*(?:val |var )?(\\w+)\\s*:\\s*([\\w<>?.]+)|[{,]\\s*(\\w+)\\s*(?:,\\s*\\w+\\s*)*->").findAll(s.substring(0, from)).toList().asReversed().forEach { m ->
+            val n = m.groupValues[1].ifEmpty { m.groupValues[3] }.ifEmpty { m.groupValues[5] }
+            if (n !in Lexer.KEYWORDS) names.putIfAbsent(n, m.groupValues[2].ifEmpty { m.groupValues[4] })
+        }
+        symbols().filter { it.kind == "val" && it.depth == 0 }.forEach { names.putIfAbsent(it.name, it.detail) }
+        return names.mapNotNull { (n, t) -> score(n, pre)?.let { it to Completion(n, t, if (glue) "{$n}|" else "$n|", null, "var", t) } }.sortedBy { it.first }.map { it.second }.take(30)
     }
 
     fun apply(s: String, at: Int, c: Completion): Edit {

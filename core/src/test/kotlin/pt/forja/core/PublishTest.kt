@@ -69,6 +69,8 @@ E/AndroidRuntime( 812): 	... 11 more"""
         assertEquals("app/src/main/java/a/c/Main.kt" to 42, t.culprit!!.file to t.culprit!!.line); assertTrue(t.hint!!.contains("toIntOrNull"))
         val u = StackTrace.parse("01-01 04:00:00.123  99  99 E AndroidRuntime: java.lang.IllegalArgumentException: Key \"1\" was already used. If you are\n01-01 04:00:00.123  99  99 E AndroidRuntime: using lists\n01-01 04:00:00.123  99  99 E AndroidRuntime: \tat a.X.y(X.kt:1)", f)!!
         assertTrue(u.root.message, u.root.message.endsWith("using lists")); assertTrue(u.hint!!.contains("key")); assertNull(u.culprit)
+        // como aparece no painel de registos da app
+        assertEquals(7, StackTrace.parse("E java.lang.NullPointerException\nE \tat a.b.A.f(Main.kt:7)", f)!!.culprit!!.line)
         assertNull(StackTrace.parse("nada de especial\nat casa", f))
     }
 

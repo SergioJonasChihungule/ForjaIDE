@@ -26,6 +26,9 @@ class Store(context: Context) {
     var setupSeen: Boolean
         get() = p.getBoolean("setup", false)
         set(v) { p.edit().putBoolean("setup", v).apply() }
+    var openAfter: Boolean
+        get() = p.getBoolean("openAfter", true)
+        set(v) { p.edit().putBoolean("openAfter", v).apply() }
     var login: String
         get() = p.getString("login", "") ?: ""
         set(v) { p.edit().putString("login", v).apply() }

@@ -33,7 +33,7 @@ class OfflineTest {
         for (t in Templates.ALL) {
             val p = Templates.create(dir, t.id, "com.exemplo." + t.id, t.id)
             val t0 = System.currentTimeMillis()
-            val r = OfflineBuilder(ctx).build(p.root, File(shots, t.id + ".apk")) { println("FORJA ${t.id} $it") }
+            val r = OfflineBuilder(ctx).build(p.root, File(shots, t.id + ".apk"), { s, run -> println("FORJA ${t.id} $s $run") })
             println("FORJA ${t.id} ${System.currentTimeMillis() - t0} ms")
             assertTrue(r.log, r.success)
         }
@@ -44,7 +44,7 @@ class OfflineTest {
         val p = Templates.create(dir, "x", "com.exemplo.x", "vazio")
         val f = p.file("app/src/main/java/com/exemplo/x/MainActivity.kt")
         f.appendText("\nval errado: Int = \"texto\"\n")
-        val r = OfflineBuilder(ctx).build(p.root, File(dir, "x.apk")) { }
+        val r = OfflineBuilder(ctx).build(p.root, File(dir, "x.apk"), { _, _ -> })
         assertEquals(r.log, listOf("app/src/main/java/com/exemplo/x/MainActivity.kt"), r.problems.map { it.file })
         assertEquals(f.readLines().size, r.problems[0].line)
     }
@@ -79,7 +79,8 @@ class OfflineTest {
         tap(By.desc("Terminal"))
         fun type(c: String) {
             see(By.clazz("android.widget.EditText"))
-            d.findObject(By.clazz("android.widget.EditText")).apply { click(); text = c }; d.pressEnter()
+            d.findObject(By.clazz("android.widget.EditText")).apply { click(); text = c }
+            assertTrue(d.wait(Until.hasObject(By.clazz("android.widget.EditText").text(c)), 10_000)); d.pressEnter()
         }
         type("java -version 2>&1 | head -1; echo soma $((20 + 22))"); see(By.textContains("openjdk version")); see(By.text("soma 42"))
         type("cd /system; pwd"); see(By.text("/system")); see(By.text("CTRL+C")); shot("5-terminal")
@@ -88,13 +89,29 @@ class OfflineTest {
     /** Percorre a interface: criar projeto, pré-visualizar, compilar e chegar ao instalador. */
     @Test fun d_interfaceCompleta() {
         start()
+        d.executeShellCommand("appops set pt.forja.ide REQUEST_INSTALL_PACKAGES allow")
         tap(By.text("Novo projeto")); tap(By.text("Criar"))
         see(By.textContains("MainActivity.kt"))
         assertTrue("O projeto devia ficar na memória partilhada", File("/sdcard/ForjaProjetos/Minha app/app/build.gradle.kts").exists())
-        tap(By.text("Dividir")); see(By.text("Tocaste 0 vezes")); tap(By.text("Tocar")); see(By.text("Tocaste 1 vezes")); shot("6-dividir")
+        tap(By.desc("Vista")); tap(By.text("Dividir")); see(By.text("Tocaste 0 vezes")); tap(By.text("Tocar")); see(By.text("Tocaste 1 vezes")); shot("6-dividir")
         tap(By.desc("Compilar e instalar"))
         // o instalador do sistema abre por cima quando o APK fica pronto
         see(By.pkg(Pattern.compile(".*packageinstaller.*")), 300_000); shot("7-instalador")
+        tap(By.pkg(Pattern.compile(".*packageinstaller.*")).text(Pattern.compile("(?i)install|update")))
+        // a app abre sozinha e os registos dela chegam ao IDE
+        see(By.pkg("com.exemplo.minhaapp").text("Olá, Android!"), 60_000); shot("7-app"); Thread.sleep(3000)
+        ctx.startActivity(ctx.packageManager.getLaunchIntentForPackage(ctx.packageName)!!.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        see(By.text("Registos da app")); Thread.sleep(1500)
+        val logs = ide { AppLog.lines.toList() }; shot("7-registos")
+        println("FORJA registos da app: ${logs.size} linhas, ${logs.take(2)}")
+        assertTrue("Não chegaram registos da app: $logs", logs.size > 3 && logs[0].contains("com.exemplo.minhaapp arrancou"))
+        // sem alterações, a segunda compilação reaproveita tudo e atualiza a app
+        val t0 = System.currentTimeMillis(); tap(By.desc("Compilar e instalar"))
+        val end = t0 + 120_000
+        while (System.currentTimeMillis() < end && ide { a -> a.vm.output.none { it.startsWith("COMPILADO COM SUCESSO") } }) Thread.sleep(200)
+        println("FORJA recompilar sem alterações: ${System.currentTimeMillis() - t0} ms")
+        assertEquals(6, ide { a -> a.vm.output.count { it.endsWith("SEM ALTERAÇÕES") } }); shot("7-saida")
+        see(By.pkg("com.exemplo.minhaapp").text("Olá, Android!"), 60_000); println("FORJA atualizada sem perguntar")
     }
 
     private fun <T> ide(f: (MainActivity) -> T): T {
@@ -112,7 +129,7 @@ class OfflineTest {
         Thread.sleep(3000)
         println("FORJA sugestão " + ide { a -> val f = a.vm.current!!; "aba=${f.problems.map { it.message }} direto=${a.vm.index.problems(f.path, f.value.text).map { it.message }} abas=${a.vm.tabs.size} mensagem=${a.vm.message}" } + " início=" + ide { it.vm.current!!.value.text.take(90) }.replace('\n', '|'))
         tap(By.text("Problemas 1")); see(By.text("Import não utilizado")); see(By.text("Corrigir tudo")); shot("7b-sugestao")
-        tap(By.text("Remover import")); see(By.text("Sem problemas nos ficheiros abertos."))
+        tap(By.text("Remover import")); see(By.text("Sem problemas."))
         assertEquals(before, ide { it.vm.current!!.value.text })
     }
 
@@ -170,7 +187,7 @@ class OfflineTest {
     private fun tool(t: Tool, expect: BySelector, n: String) { ide { it.vm.studio.show(t) }; see(expect); Thread.sleep(700); shot("9-$n"); ide { it.vm.studio.hide() } }
 
     /** Usa as ferramentas num projeto novo e confirma que o que elas escrevem compila. */
-    @Test fun g_ferramentas() {
+    @Test fun h_ferramentas() {
         start()
         tap(By.text("Novo projeto")); tap(By.text("Criar")); see(By.textContains("MainActivity.kt"))
         val name = ide { it.vm.project!!.name }
@@ -208,16 +225,15 @@ class OfflineTest {
         tool(Tool.INSPECT, By.textContains("color/marca"), "inspecionar-avisos")
 
         val p = ide { it.vm.saveAll(); it.vm.project!! }
-        val r = OfflineBuilder(ctx).build(p.root, File(ctx.cacheDir, "apk/$name/app-debug.apk")) { }
+        val r = OfflineBuilder(ctx).build(p.root, File(ctx.cacheDir, "apk/$name/app-debug.apk"), { _, _ -> })
         assertTrue(r.log, r.success)
         tool(Tool.APK, By.textContains("versão 2.1 (7)"), "apk")
     }
 
     /** Tudo o que as ferramentas de criar escrevem tem de compilar, e o APK assinado tem de sair sem modo de testes. */
-    @Test fun h_criarEPublicar() {
+    @Test fun i_criarEPublicar() {
         start()
         tap(By.text("Novo projeto")); tap(By.text("Criar")); see(By.textContains("MainActivity.kt"))
-        val name = ide { it.vm.project!!.name }
         ide { it.vm.studio.show(Tool.NEW) }; tap(By.text("Ecrã com ViewModel")); see(By.textContains("Subpacote")); shot("10-novo"); ide { it.vm.studio.hide() }
         for (k in pt.forja.core.Scaffold.Kind.entries) {
             val n = "Novo" + k.name.lowercase().filter { it.isLetter() }.replaceFirstChar { it.uppercase() }
@@ -235,21 +251,47 @@ class OfflineTest {
         write("java.lang.NumberFormatException: For input string: \"a\"\n\tat com.exemplo.minhaapp.MainActivity.onCreate(MainActivity.kt:12)")
         see(By.textContains("toIntOrNull")); shot("9-erro"); ide { it.vm.studio.hide() }
 
-        val p = ide { it.vm.saveAll(); it.vm.project!! }
-        val out = File(ctx.cacheDir, "apk/$name/app-debug.apk")
-        val r = OfflineBuilder(ctx).build(p.root, out) { }
-        assertTrue(r.log, r.success)
         ide { it.vm.studio.show(Tool.SIGN) }; see(By.text("O teu nome ou marca")); shot("10-chave")
-        ide { it.vm.studio.extras.createKey("José Ávila", "Forja", "segredo") }; see(By.text("Guardar cópia")); see(By.text("Assinar APK")); shot("10-copia")
+        ide { it.vm.studio.extras.createKey("José Ávila", "Forja", "segredo") }; see(By.text("Guardar cópia")); see(By.text("Compilar e assinar")); shot("10-copia")
         ide { it.vm.studio.extras.sign("errada") }; Thread.sleep(1500); assertTrue("Não pode assinar com a palavra-passe errada", ide { it.vm.studio.extras.signed == null })
-        ide { it.vm.studio.extras.sign("segredo") }; until("assinar") { it.studio.extras.signed != null }; shot("10-assinado")
+        ide { it.vm.studio.extras.sign("segredo") }; await("não assinou", 240_000) { it.studio.extras.signed != null || it.phase == BuildPhase.FAILED }; assertTrue(ide { it.vm.output.joinToString("\n") }, ide { it.vm.studio.extras.signed != null }); shot("10-assinado")
         val f = ide { it.vm.studio.extras.signed!!.file }
-        @Suppress("DEPRECATION") val i = ctx.packageManager.getPackageArchiveInfo(f.path, android.content.pm.PackageManager.GET_SIGNATURES)!!
+        @Suppress("DEPRECATION") val i = ctx.packageManager.getPackageArchiveInfo(f.path, android.content.pm.PackageManager.GET_SIGNATURES or android.content.pm.PackageManager.GET_PROVIDERS)!!
+        assertTrue("O envio de registos não pode ir na versão publicada", i.providers.orEmpty().none { "registo" in it.name })
         assertEquals("O APK não pode ficar em modo de testes", 0, i.applicationInfo!!.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE)
         @Suppress("DEPRECATION") val cert = java.security.cert.CertificateFactory.getInstance("X.509").generateCertificate(i.signatures!![0].toByteArray().inputStream()) as java.security.cert.X509Certificate
         assertTrue(cert.subjectX500Principal.name, "Ávila" in cert.subjectX500Principal.name)
         // a prova final é feita em emulator.sh: o Android instala-o e abre-o
         f.copyTo(File(shots, "publicado.apk"), true)
         ide { it.vm.studio.hide() }
+    }
+
+    private fun type(text: String) { inst.sendStringSync(text); Thread.sleep(300) }
+    private fun await(what: String, ms: Long = 90_000, f: (IdeViewModel) -> Boolean) {
+        val end = System.currentTimeMillis() + ms
+        while (System.currentTimeMillis() < end) { if (ide { f(it.vm) }) return; Thread.sleep(200) }
+        shot("falhou")
+        throw AssertionError("$what: " + ide { a -> a.vm.analyzer.state.name + " | " + a.vm.current!!.problems.joinToString { it.message } + " | " + a.vm.current!!.completions.take(8).joinToString { it.label } } + " | " + File(ctx.cacheDir, "analise.log").takeIf { it.exists() }?.readText()?.takeLast(1500))
+    }
+
+    /** Erros de tipos, sugestões do compilador e correções, tal como se usam no editor. */
+    @Test fun g_editorComCompilador() {
+        start(); tap(By.text("Minha app"))
+        await("a análise não arrancou") { it.analyzer.state == AnalysisState.READY }
+        val end = ide { a -> a.vm.current!!.value.text.length }
+        ide { a -> a.vm.goTo(a.vm.current!!.path, end) }
+        tap(By.clazz("android.widget.EditText")); ide { a -> val f = a.vm.current!!; f.value = f.value.copy(selection = androidx.compose.ui.text.TextRange(f.value.text.length)) }; Thread.sleep(500)
+        val t0 = System.currentTimeMillis()
+        type("fun teste(nome: String) {\nval n: Int = nome\n")
+        await("não assinalou o tipo errado") { v -> v.current!!.problems.any { "Tipo incompatível" in it.message && it.fixes.isNotEmpty() } }
+        println("FORJA erro de tipo assinalado em ${System.currentTimeMillis() - t0} ms"); shot("9-erro")
+        type("print(\"oi $")
+        await("não sugeriu as variáveis") { v -> v.current!!.completions.map { it.label }.containsAll(listOf("nome", "n")) }; shot("9-variaveis")
+        val t1 = System.currentTimeMillis()
+        type("nome\")\nnome.subst")
+        await("não sugeriu membros de String") { v -> v.current!!.completions.any { it.label == "substringBefore" && it.type == "String" } }
+        println("FORJA sugestões do compilador em ${System.currentTimeMillis() - t1} ms"); see(By.textContains("substring(")); shot("9-sugestoes")
+        ide { a -> val f = a.vm.current!!; val p = f.problems.first { "Tipo incompatível" in it.message }; f.value = f.value.copy(selection = androidx.compose.ui.text.TextRange(p.start)); f.completions = emptyList() }
+        tap(By.textContains("toInt()")); await("a correção não resolveu o erro") { v -> v.current!!.value.text.contains("val n: Int = nome.toInt()") && v.current!!.problems.none { "Tipo incompatível" in it.message } }; shot("9-corrigido")
     }
 }

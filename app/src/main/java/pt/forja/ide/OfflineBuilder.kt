@@ -18,35 +18,22 @@ class OfflineBuilder(private val context: Context) {
 
     fun cancel() { cancelled = true; process?.destroyForcibly() }
 
-    fun build(project: File, out: File, onStep: (String) -> Unit): BuildResult {
-        val kit = Tools(context).installed() ?: throw IOException("Faltam as ferramentas de compilação")
-        val work = File(context.cacheDir, "compilar").apply { mkdirs() }
-        val tmp = File(context.cacheDir, "tmp").apply { mkdirs() }
-        val jre = File(kit, "jre")
+    fun build(project: File, out: File, onStep: (String, Boolean) -> Unit, onLine: (String) -> Unit = {}, release: Boolean = false): BuildResult {
+        val tools = Tools(context)
+        val kit = tools.installed() ?: throw IOException("Faltam as ferramentas de compilação")
+        val work = File(context.cacheDir, (if (release) "publicar/" else "compilar/") + project.name).apply { mkdirs() }
         val ram = ActivityManager.MemoryInfo().also { (context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(it) }.totalMem / 1_000_000
         val heap = (ram / 3).coerceIn(512, 1536)
-        val cmd = listOf(
-            File(jre, "bin/java").path, "-Xmx${heap}m", "-Xss4m", "-XX:+UseSerialGC", "-XX:-UsePerfData", "-XX:TieredStopAtLevel=1",
-            "-Djava.io.tmpdir=${tmp.path}", "-Duser.home=${tmp.path}", "-Djdk.lang.Process.launchMechanism=VFORK", "-Dfile.encoding=UTF-8", "-Dstdout.encoding=UTF-8", "-Djava.awt.headless=true",
-            "-cp", File(kit, "tools").listFiles()!!.sortedBy { it.name }.joinToString(":") { it.path },
-            "pt.forja.builder.MainKt", project.path, kit.path, work.path, out.path
-        )
         val log = StringBuilder()
         val code = try {
             if (cancelled) throw IOException("Cancelado")
-            val p = ProcessBuilder(cmd).redirectErrorStream(true).directory(work.parentFile).apply {
-                environment().apply {
-                    remove("LD_PRELOAD")
-                    put("LD_LIBRARY_PATH", listOf(File(jre, "lib"), File(jre, "lib/server"), File(kit, "native")).joinToString(":") { it.path })
-                    put("HOME", tmp.path); put("TMPDIR", tmp.path); put("LANG", "C.UTF-8")
-                }
-            }.start()
+            val p = tools.java(kit, heap, "pt.forja.builder.MainKt", project.path, kit.path, work.path, out.path, if (release) "publicar" else "testar").redirectErrorStream(true).start()
             process = p
             p.inputStream.bufferedReader().useLines { ls ->
-                for (l in ls) if (l.startsWith("@@ ")) onStep(l.drop(3)) else if (log.length < 400_000) log.append(l).append('\n')
+                for (l in ls) if (l.startsWith("@@ ")) onStep(l.drop(3), true) else if (l.startsWith("@= ")) onStep(l.drop(3), false) else { onLine(l); if (log.length < 400_000) log.append(l).append('\n') }
             }
             p.waitFor()
-        } finally { process = null; work.deleteRecursively() }
+        } finally { process = null; if (release) work.deleteRecursively() }
         if (cancelled) throw IOException("Cancelado")
         val text = log.toString()
         if (code == 0) return BuildResult(true, out, text, BuildLog.problems(text), "")

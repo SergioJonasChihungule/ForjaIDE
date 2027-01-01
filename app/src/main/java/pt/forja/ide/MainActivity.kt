@@ -47,6 +47,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
-        vm.saveAll()
+        vm.pause()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        vm.resume()
     }
 }

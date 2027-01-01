@@ -220,7 +220,7 @@ private fun TranslatePage(vm: IdeViewModel) {
 @Composable
 private fun CrashPage(vm: IdeViewModel) {
     val clip = LocalClipboardManager.current
-    var text by remember { mutableStateOf("") }
+    var text by remember { mutableStateOf(vm.studio.extras.crash) }
     val r by produceState<StackTrace?>(null, text, vm.allTexts) { value = withContext(Dispatchers.Default) { StackTrace.parse(text, vm.allTexts) } }
     val cs = MaterialTheme.colorScheme
     Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -254,16 +254,15 @@ private fun Password(v: String, label: String, error: String? = null, on: (Strin
 
 @Composable
 private fun SignPage(vm: IdeViewModel) {
-    val x = vm.studio.extras; val a = x.apk; val cs = MaterialTheme.colorScheme
+    val x = vm.studio.extras; val a = x.target; val cs = MaterialTheme.colorScheme
     val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u: Uri? -> if (u != null) x.pickKey(u) }
     val saveKey = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/x-pkcs12")) { u: Uri? -> if (u != null) x.exportKey(u) }
     val saveApk = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/vnd.android.package-archive")) { u: Uri? -> if (u != null) x.exportSigned(u) }
     var changing by remember { mutableStateOf(false) }
     LaunchedEffect(x.hasKey) { changing = false }
     Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (a == null) { if (!x.busy) Text("Compila primeiro o projeto. Depois volta aqui para assinar o APK com a tua chave.", color = cs.onSurfaceVariant); return@Column }
+        if (a == null) { Text("Não consegui ler app/build.gradle.kts.", color = cs.error); return@Column }
         Text("${a.id}, versão ${a.version}", style = MaterialTheme.typography.titleMedium)
-        if (a.stale) Text("O código mudou depois desta compilação. Compila outra vez antes de publicar.", color = cs.error)
         if (!x.hasKey || changing) {
             var name by remember { mutableStateOf("") }
             var org by remember { mutableStateOf("") }
@@ -284,7 +283,8 @@ private fun SignPage(vm: IdeViewModel) {
                 TextButton(onClick = { saveKey.launch("${a.id}.p12") }) { Text("Guardar cópia", color = cs.onErrorContainer) }
             }
             Password(p, "Palavra-passe da chave") { p = it }
-            Button(onClick = { x.sign(p) }, modifier = Modifier.fillMaxWidth(), enabled = !x.busy && p.isNotEmpty()) { Text("Assinar APK") }
+            Button(onClick = { x.sign(p) }, modifier = Modifier.fillMaxWidth(), enabled = !x.busy && p.isNotEmpty()) { Text("Compilar e assinar") }
+            if (x.busy && vm.phase == BuildPhase.RUNNING) { LinearProgressIndicator(progress = { vm.progress }, modifier = Modifier.fillMaxWidth()); Small(vm.buildStatus) } else Small("Compila o código atual sem o modo de testes e sem o envio de registos para a Forja.")
             x.signed?.let { s ->
                 Text("${s.name} está assinado e verificado.", style = MaterialTheme.typography.titleSmall)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Button(onClick = { saveApk.launch(s.name) }) { Text("Guardar APK") }; OutlinedButton(onClick = { x.share() }) { Text("Partilhar") } }

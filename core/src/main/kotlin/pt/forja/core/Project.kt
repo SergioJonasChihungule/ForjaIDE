@@ -62,6 +62,26 @@ class Project(val root: File) {
         listOf("src/main/java", "src/main/kotlin", "src/test/java", "src/androidTest/java").firstNotNullOfOrNull { r -> if ("$r/" in "$d/") d.substringAfter(r).trim('/').replace('/', '.') else null } ?: ""
     }
 
+    /** Código equivalente à classe R, para o editor reconhecer `R.string.nome` sem compilar. */
+    fun resourceClass(): String {
+        val ns = File(root, "app/build.gradle.kts").takeIf { it.exists() }?.readText()?.let { Regex("namespace\\s*=\\s*\"([^\"]+)\"").find(it)?.groupValues?.get(1) } ?: return ""
+        val m = java.util.TreeMap<String, java.util.TreeSet<String>>()
+        fun put(t: String, n: String) { m.getOrPut(t) { java.util.TreeSet() }.add(n.replace('.', '_')) }
+        File(root, "app/src/main/res").listFiles().orEmpty().filter { it.isDirectory }.forEach { d ->
+            val t = d.name.substringBefore('-')
+            d.listFiles().orEmpty().forEach { f ->
+                if (t == "values") Regex("<(string|color|dimen|style|bool|integer|plurals|string-array|item)\\s[^>]*?name=\"([^\"]+)\"").findAll(f.readText()).forEach { x -> if (x.groupValues[1] != "item") put(when (x.groupValues[1]) { "string-array" -> "array"; else -> x.groupValues[1] }, x.groupValues[2]) }
+                else { put(t, f.name.substringBefore('.')); if (f.extension == "xml") Regex("@\\+id/(\\w+)").findAll(f.readText()).forEach { put("id", it.groupValues[1]) } }
+            }
+        }
+        return "package $ns\n\nobject R {\n" + m.entries.joinToString("") { (t, l) -> "    object $t {\n" + l.joinToString("") { "        const val `$it`: Int = 0\n" } + "    }\n" } + "}\n"
+    }
+
+    fun applicationId(): String? = File(root, "app/build.gradle.kts").takeIf { it.exists() }?.readText()?.let { t ->
+        fun v(n: String) = Regex("\\b$n\\s*=\\s*\"([^\"]+)\"").find(t)?.groupValues?.get(1)
+        (v("applicationId") ?: v("namespace"))?.plus(v("applicationIdSuffix") ?: "")
+    }
+
     fun strings(): Map<String, String> = resource("string").mapValues { (_, v) -> v.replace("\\'", "'").replace("\\\"", "\"").replace("\\n", "\n").replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">") }
     fun colors(): Map<String, Long> = resource("color").mapNotNull { (k, v) ->
         val h = v.removePrefix("#"); val n = h.toLongOrNull(16) ?: return@mapNotNull null

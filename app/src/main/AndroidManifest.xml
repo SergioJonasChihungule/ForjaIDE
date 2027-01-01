@@ -10,6 +10,8 @@
         android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
         tools:ignore="ScopedStorage" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
     <!-- Só fica ativa se for concedida por adb; ver README -->
     <uses-permission
         android:name="android.permission.READ_LOGS"
@@ -32,6 +34,11 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- Recebe os registos das apps em desenvolvimento; só aceita a última instalada pelo IDE -->
+        <provider
+            android:name=".AppLogProvider"
+            android:authorities="pt.forja.ide.registos"
+            android:exported="true" />
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.files"

@@ -12,7 +12,7 @@ class StackTrace(val causes: List<Cause>) {
     val hint: String? get() = causes.asReversed().firstNotNullOfOrNull { hintFor(it) }
 
     companion object {
-        private val PREFIX = Regex("^(?:\\d\\d-\\d\\d\\s+[\\d:.]+\\s+\\d+\\s+\\d+\\s+[VDIWEF]\\s+[^:]*:\\s?|[VDIWEF]/[^(]*\\(\\s*\\d+\\):\\s?)")
+        private val PREFIX = Regex("^(?:\\d\\d-\\d\\d\\s+[\\d:.]+\\s+\\d+\\s+\\d+\\s+[VDIWEF]\\s+[^:]*:\\s?|[VDIWEF]/[^(]*\\(\\s*\\d+\\):\\s?|E (?=\\s*(?:at |Caused by|[a-z]+\\.)))")
         private val FRAME = Regex("^\\s*at\\s+([\\w.$<>\\-]+)\\.([\\w$<>\\-]+)\\(([^:)]*)(?::(\\d+))?\\)")
         private val HEAD = Regex("^\\s*(?:Caused by:\\s+|Exception in thread \"[^\"]*\"\\s+)?((?:[a-z_][\\w]*\\.)+[A-Z][\\w$]*)(?::\\s?(.*))?$")
 

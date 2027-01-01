@@ -2,7 +2,7 @@ name: Prova do compilador offline
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, editor]
     paths-ignore: ["**.md"]
 concurrency:
   group: offline-${{ github.ref }}
@@ -69,3 +69,11 @@ jobs:
             CP=$(echo $K/tools/*.jar | tr " " ":")
             $K/jre/bin/java -Xmx1200m -Xss4m -XX:+UseSerialGC -XX:-UsePerfData -XX:TieredStopAtLevel=1 -Djava.io.tmpdir=$TMPDIR -Duser.home=$TMPDIR -Djdk.lang.Process.launchMechanism=VFORK -Dfile.encoding=UTF-8 -cp $CP pt.forja.builder.MainKt $PWD/lista $K $PWD/w/b $PWD/w/lista.apk'
           ls -l w/lista.apk
+      - name: Motor de análise com as bibliotecas reais
+        run: |
+          gradle :builder:jar :core:jar --console=plain -q && mkdir -p motor && cp builder/build/libs/*.jar core/build/libs/*.jar motor/ && chmod -R a+rX motor
+          docker run --rm -v "$PWD:/data/prova" --entrypoint /system/bin/sh termux/termux-docker:aarch64 -c '
+            cd /data/prova; K=$PWD/kit
+            export LD_LIBRARY_PATH=$K/jre/lib:$K/jre/lib/server:$K/native TMPDIR=$PWD/w HOME=$PWD/w
+            CP=$(echo $PWD/motor/*.jar $K/tools/*.jar | tr " " ":")
+            $K/jre/bin/java -Xmx640m -Xss4m -XX:+UseSerialGC -XX:-UsePerfData -XX:TieredStopAtLevel=1 -Djava.io.tmpdir=$TMPDIR -Duser.home=$TMPDIR -Dfile.encoding=UTF-8 -Dstdout.encoding=UTF-8 -cp $CP pt.forja.builder.SelfTest $K $PWD/lista 2>&1' | grep -v linker

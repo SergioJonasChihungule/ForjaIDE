@@ -50,6 +50,8 @@ class PreviewEngine(private val scope: CoroutineScope, private val onMessage: (S
             val e = f.errors[0]
             error = InterpError(e.message ?: "Erro de sintaxe", f.path, e.pos); return
         }
+        // sem alterações mantém-se o estado do ecrã em pré-visualização
+        sources?.let { (f, s, c) -> if (error == null && f.toSet() == files.toSet() && s == strings && c == colors && (current == null || selected?.file == current || previews.none { it.file == current })) return }
         sources = Triple(files, strings, colors)
         restart(current)
     }

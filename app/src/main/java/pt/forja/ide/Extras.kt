@@ -14,6 +14,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import pt.forja.core.AppConfig
 import pt.forja.core.Palette
 import pt.forja.core.Resources
 import pt.forja.core.Scaffold
@@ -21,25 +22,27 @@ import pt.forja.core.Signing
 import pt.forja.core.Translations
 import java.io.File
 
-/** O último APK compilado. [stale] quando o código mudou depois. */
-class BuiltApk(val file: File, val id: String, val version: String, val minSdk: Int, val stale: Boolean)
+/** O que vai ser publicado, lido de `app/build.gradle.kts`. */
+class Target(val id: String, val version: String, val minSdk: Int)
 class SignedApk(val file: File, val name: String, val fingerprint: String)
 
 /** Estado das ferramentas de criação e publicação. Tal como em [Studio], os ficheiros só mudam por [IdeViewModel.rewrite]. */
 class Extras(private val vm: IdeViewModel, private val app: Application, private val scope: CoroutineScope) {
     var busy by mutableStateOf(false); private set
-    var apk by mutableStateOf<BuiltApk?>(null); private set
+    var target by mutableStateOf<Target?>(null); private set
     var signed by mutableStateOf<SignedApk?>(null); private set
     /** Há chave guardada para o identificador do APK, e se já se fez uma cópia dela. */
     var hasKey by mutableStateOf(false); private set
     var keyCopied by mutableStateOf(false); private set
     var importing by mutableStateOf<ByteArray?>(null)
+    /** Erro a mostrar quando se abre o analisador. */
+    var crash by mutableStateOf("")
 
     private fun go(block: suspend () -> Unit) = scope.launch {
         busy = true
         try { block() } catch (e: CancellationException) { throw e } catch (e: Exception) { vm.message = e.message ?: e.javaClass.simpleName } finally { busy = false }
     }
-    fun opened() { apk = null; signed = null; hasKey = false; importing = null }
+    fun opened() { target = null; crash = ""; signed = null; hasKey = false; importing = null }
 
     // ---- ficheiros novos, tema e traduções ----
 
@@ -79,25 +82,20 @@ class Extras(private val vm: IdeViewModel, private val app: Application, private
     private fun copiedFlag(id: String) = File(keyFile(id).path + ".copiada")
     private fun refreshKey(id: String) { hasKey = keyFile(id).exists(); keyCopied = copiedFlag(id).exists() }
 
-    fun loadApk() = go {
-        val p = vm.project ?: return@go
-        vm.saveAll()
-        val a = withContext(Dispatchers.IO) {
-            val f = File(app.cacheDir, "apk/${p.name}/app-debug.apk")
-            @Suppress("DEPRECATION") val i = app.packageManager.getPackageArchiveInfo(f.path, 0) ?: return@withContext null
-            @Suppress("DEPRECATION") BuiltApk(f, i.packageName, "${i.versionName} (${i.versionCode})", i.applicationInfo?.minSdkVersion ?: 24, p.all().any { it.lastModified() > f.lastModified() })
-        }
-        if (a == null || apk?.file?.path != a.file.path || apk?.version != a.version) signed = null
-        apk = a; if (a != null) refreshKey(a.id)
+    fun loadTarget() {
+        val c = vm.allTexts[AppConfig.GRADLE]?.let { AppConfig.read(it) }
+        val t = c?.let { Target(it.applicationId, "${it.versionName} (${it.versionCode})", maxOf(it.minSdk, 24)) }
+        if (t?.id != target?.id || t?.version != target?.version) signed = null
+        target = t; if (t != null) refreshKey(t.id)
     }
     fun createKey(name: String, organization: String, password: String) = go {
-        val id = apk?.id ?: return@go
+        val id = target?.id ?: return@go
         withContext(Dispatchers.Default) { Signing.save(Signing.create(name, organization), keyFile(id), password); copiedFlag(id).delete() }
         refreshKey(id); vm.message = "Chave criada. Guarda já uma cópia."
     }
     fun pickKey(u: Uri) = go { importing = withContext(Dispatchers.IO) { app.contentResolver.openInputStream(u)?.use { it.readBytes() } } ?: error("Não foi possível abrir o ficheiro") }
     fun importKey(password: String) = go {
-        val id = apk?.id ?: return@go; val b = importing ?: return@go
+        val id = target?.id ?: return@go; val b = importing ?: return@go
         withContext(Dispatchers.Default) {
             Signing.load(b, password)
             val f = keyFile(id); f.parentFile!!.mkdirs(); f.writeBytes(b); copiedFlag(id).writeText("")
@@ -105,28 +103,32 @@ class Extras(private val vm: IdeViewModel, private val app: Application, private
         importing = null; refreshKey(id); vm.message = "Chave importada"
     }
     fun exportKey(u: Uri) = go {
-        val id = apk?.id ?: return@go
+        val id = target?.id ?: return@go
         copy(keyFile(id), u); withContext(Dispatchers.IO) { copiedFlag(id).writeText("") }
         refreshKey(id); vm.message = "Cópia guardada. Junta-lhe a palavra-passe num sítio seguro."
     }
     fun exportSigned(u: Uri) = go { copy(signed?.file ?: return@go, u); vm.message = "APK guardado" }
     private suspend fun copy(f: File, u: Uri) = withContext(Dispatchers.IO) { app.contentResolver.openOutputStream(u, "wt")?.use { o -> f.inputStream().use { it.copyTo(o) } } ?: error("Não foi possível escrever o ficheiro") }
 
+    /** Compila uma versão de publicação do código atual e assina-a com a chave da app. */
     fun sign(password: String) = go {
-        val a = apk ?: return@go; val title = vm.project?.name ?: return@go
+        val a = target ?: return@go; val title = vm.project?.name ?: return@go
         signed = null
-        signed = withContext(Dispatchers.IO) {
-            val k = Signing.load(keyFile(a.id).readBytes(), password)
-            val raw = File(a.file.parentFile, "por-assinar.apk"); val out = File(a.file.parentFile, "app-release.apk")
-            try {
-                Signing.release(a.file, raw)
-                val s = ApkSigner.SignerConfig.Builder("release", k.key, listOf(k.cert)).build()
-                ApkSigner.Builder(listOf(s)).setInputApk(raw).setOutputApk(out).setMinSdkVersion(a.minSdk).setV1SigningEnabled(a.minSdk < 24).setV2SigningEnabled(true).setV3SigningEnabled(true).build().sign()
+        // antes de compilar, para uma palavra-passe errada se saber logo
+        val k = withContext(Dispatchers.IO) { Signing.load(keyFile(a.id).readBytes(), password) }
+        val dir = File(app.cacheDir, "apk/$title")
+        val built = File(dir, "compilado.apk"); val raw = File(dir, "por-assinar.apk"); val out = File(dir, "app-release.apk")
+        try {
+            if (!vm.buildRelease(built)) { vm.studio.hide(); vm.message = "O código tem erros. Corrige-os e volta a assinar."; return@go }
+            signed = withContext(Dispatchers.IO) {
+                Signing.release(built, raw)
+                @Suppress("DEPRECATION") val s = ApkSigner.SignerConfig.Builder("release", k.key, listOf(k.cert)).build()
+                ApkSigner.Builder(listOf(s)).setInputApk(raw).setOutputApk(out).setMinSdkVersion(a.minSdk).setV1SigningEnabled(false).setV2SigningEnabled(true).setV3SigningEnabled(true).build().sign()
                 val r = ApkVerifier.Builder(out).setMinCheckedPlatformVersion(a.minSdk).build().verify()
                 check(r.isVerified) { "A assinatura não passou na verificação: ${r.errors.firstOrNull() ?: "motivo desconhecido"}" }
-            } catch (e: Exception) { out.delete(); throw e } finally { raw.delete() }
-            SignedApk(out, "${title.replace(Regex("[^\\w.-]+"), "-")}-${a.version.substringBefore(' ')}.apk", Signing.fingerprint(k.cert))
-        }
+                SignedApk(out, "${title.replace(Regex("[^\\w.-]+"), "-")}-${a.version.substringBefore(' ')}.apk", Signing.fingerprint(k.cert))
+            }
+        } finally { withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) { built.delete(); raw.delete(); if (signed == null) out.delete() } }
     }
     fun share() {
         val s = signed ?: return
