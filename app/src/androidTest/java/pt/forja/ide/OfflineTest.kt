@@ -119,7 +119,8 @@ class OfflineTest {
     private fun <T> ide(f: (MainActivity) -> T): T {
         // escrito no fio principal e lido neste: tem de ser atómico
         val r = java.util.concurrent.atomic.AtomicReference<T>()
-        inst.runOnMainSync { r.set(f(ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED).filterIsInstance<MainActivity>().first())) }
+        // com a app de prova à frente, o IDE está parado mas continua a trabalhar
+        inst.runOnMainSync { val m = ActivityLifecycleMonitorRegistry.getInstance(); r.set(f(listOf(Stage.RESUMED, Stage.PAUSED, Stage.STARTED, Stage.STOPPED).firstNotNullOf { s -> m.getActivitiesInStage(s).filterIsInstance<MainActivity>().firstOrNull() })) }
         return r.get()
     }
     /** Um import a mais: o painel propõe a correção e um toque resolve. */
