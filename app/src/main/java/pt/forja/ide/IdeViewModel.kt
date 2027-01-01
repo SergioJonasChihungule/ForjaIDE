@@ -906,6 +906,11 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
     fun install(marker: String? = null) {
         val f = result?.apk ?: return
         val id = appId
+        // a Forja compilada aqui não traz o motor, que só o Gradle junta: instalada por cima desta, deixava de compilar
+        if (id == app.packageName && java.util.zip.ZipFile(f).use { z -> z.entries().asSequence().none { it.name.startsWith("assets/motor/") } }) {
+            message = "APK pronto, mas não instalado: substituía esta Forja por uma sem motor de compilação. Para instalar, compila no GitHub."
+            return
+        }
         if (!app.packageManager.canRequestPackageInstalls()) {
             message = "Autoriza a Forja a instalar apps e volta a compilar"
             try { app.startActivity(Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + app.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: android.content.ActivityNotFoundException) { }
