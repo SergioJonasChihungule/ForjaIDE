@@ -38,6 +38,10 @@ class PreviewEngine(private val scope: CoroutineScope, private val onMessage: (S
     var inspect by mutableStateOf(false)
     var inspected by mutableStateOf<UiNode?>(null)
 
+    private var following: Pair<String, Int>? = null
+    /** Depois de uma mudança visual, o mesmo elemento continua escolhido na árvore nova. */
+    fun follow(file: String, pos: Int) { following = file to pos }
+
     val width get() = selected?.widthDp ?: if (landscape) device.h else device.w
     val height get() = selected?.heightDp ?: if (landscape) device.w else device.h
 
@@ -66,7 +70,7 @@ class PreviewEngine(private val scope: CoroutineScope, private val onMessage: (S
         val changed = next?.dark != selected?.dark || next?.widthDp != selected?.widthDp
         selected = next
         if (changed) { restart(); return }
-        interp = i; inspected = null
+        interp = i; if (following == null) inspected = null
         execute { }
     }
 
@@ -88,7 +92,9 @@ class PreviewEngine(private val scope: CoroutineScope, private val onMessage: (S
                 synchronized<Result<Pair<List<UiNode>, List<String>>>>(lock) { try { before(); Result.success(i.compose(f) to i.warnings.toList()) } catch (e: InterpError) { Result.failure(e) } }
             }
             if (interp !== i) return@launch
-            r.onSuccess { tree = it.first; warnings = it.second; error = null }.onFailure { error = it as InterpError }
+            r.onSuccess {
+                following?.let { (f, p) -> following = null; var n: UiNode? = null; it.first.forEach { r -> r.walk { x, _ -> if (n == null && x.file == f && x.pos == p) n = x } }; inspected = n }
+                tree = it.first; warnings = it.second; error = null }.onFailure { error = it as InterpError }
         }
     }
 

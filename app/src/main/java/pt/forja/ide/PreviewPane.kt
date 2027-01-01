@@ -110,6 +110,7 @@ private fun Inspector(vm: IdeViewModel, n: UiNode) {
             Text(n.name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
             TextButton(onClick = { vm.goTo(n.file, n.pos) }) { Text("Ir para o código") }
         }
+        VisualEditor(vm, n)
         n.args.filter { it.value !is Fn && it.value != null }.entries.take(6).forEach { (k, v) ->
             Text("$k = ${if (v is ModV) v.ops.joinToString(".") else v}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }

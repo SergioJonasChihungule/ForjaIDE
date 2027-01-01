@@ -109,11 +109,11 @@ class Extras(private val vm: IdeViewModel, private val app: Application, private
         copy(keyFile(id), u); withContext(Dispatchers.IO) { copiedFlag(id).writeText("") }
         refreshKey(id); vm.message = "Cópia guardada. Junta-lhe a palavra-passe num sítio seguro."
     }
-    fun exportSigned(u: Uri) = go(false) { copy(signed?.file ?: return@go, u); vm.message = "APK guardado" }
+    fun exportSigned(u: Uri) = go(false) { copy(signed?.file ?: return@go, u); vm.message = "Ficheiro guardado" }
     private suspend fun copy(f: File, u: Uri) = withContext(Dispatchers.IO) { app.contentResolver.openOutputStream(u, "wt")?.use { o -> f.inputStream().use { it.copyTo(o) } } ?: error("Não foi possível escrever o ficheiro") }
 
     /** Compila uma versão de publicação do código atual e assina-a com a chave da app. */
-    fun sign(password: String) = go(false) {
+    fun sign(password: String, bundle: Boolean = false) = go(false) {
         val a = target ?: return@go; val title = vm.project?.name ?: return@go
         signed = null
         // antes de compilar, para uma palavra-passe errada se saber logo
@@ -121,14 +121,26 @@ class Extras(private val vm: IdeViewModel, private val app: Application, private
         val dir = File(app.cacheDir, "apk/$title")
         val built = File(dir, "compilado.apk"); val raw = File(dir, "por-assinar.apk"); val out = File(dir, "app-release.apk")
         try {
-            if (!vm.buildRelease(built)) { vm.studio.hide(); vm.message = "O código tem erros. Corrige-os e volta a assinar."; return@go }
+            if (!vm.buildRelease(built, bundle)) { vm.studio.hide(); vm.message = "O código tem erros. Corrige-os e volta a assinar."; return@go }
+            val name = "${title.replace(Regex("[^\\w.-]+"), "-")}-${a.version.substringBefore(' ')}"
+            if (bundle) {
+                val aab = File(dir, "app-release.aab"); aab.delete()
+                signed = withContext(Dispatchers.IO) {
+                    // um .aab leva só a assinatura de .jar; a do APK é posta pelo Google Play
+                    @Suppress("DEPRECATION") val s = ApkSigner.SignerConfig.Builder("release", k.key, listOf(k.cert)).build()
+                    ApkSigner.Builder(listOf(s)).setInputApk(built).setOutputApk(aab).setMinSdkVersion(24).setV1SigningEnabled(true).setV2SigningEnabled(false).setV3SigningEnabled(false).build().sign()
+                    java.util.jar.JarFile(aab, true).use { j -> for (e in j.entries()) { j.getInputStream(e).use { i -> val b = ByteArray(8192); while (i.read(b) >= 0) Unit }; check(e.isDirectory || e.name.startsWith("META-INF/") || e.codeSigners?.size == 1) { "${e.name} ficou por assinar" } } }
+                    SignedApk(aab, "$name.aab", Signing.fingerprint(k.cert))
+                }
+                return@go
+            }
             signed = withContext(Dispatchers.IO) {
                 Signing.release(built, raw)
                 @Suppress("DEPRECATION") val s = ApkSigner.SignerConfig.Builder("release", k.key, listOf(k.cert)).build()
                 ApkSigner.Builder(listOf(s)).setInputApk(raw).setOutputApk(out).setMinSdkVersion(a.minSdk).setV1SigningEnabled(false).setV2SigningEnabled(true).setV3SigningEnabled(true).build().sign()
                 val r = ApkVerifier.Builder(out).setMinCheckedPlatformVersion(a.minSdk).build().verify()
                 check(r.isVerified) { "A assinatura não passou na verificação: ${r.errors.firstOrNull() ?: "motivo desconhecido"}" }
-                SignedApk(out, "${title.replace(Regex("[^\\w.-]+"), "-")}-${a.version.substringBefore(' ')}.apk", Signing.fingerprint(k.cert))
+                SignedApk(out, "$name.apk", Signing.fingerprint(k.cert))
             }
         } finally { withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) { built.delete(); raw.delete(); if (signed == null) out.delete() } }
     }
@@ -136,8 +148,8 @@ class Extras(private val vm: IdeViewModel, private val app: Application, private
         val s = signed ?: return
         try {
             val u = FileProvider.getUriForFile(app, app.packageName + ".files", s.file, s.name)
-            val i = Intent(Intent.ACTION_SEND).setType("application/vnd.android.package-archive").putExtra(Intent.EXTRA_STREAM, u).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            app.startActivity(Intent.createChooser(i, "Partilhar APK").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION))
+            val i = Intent(Intent.ACTION_SEND).setType(if (s.name.endsWith(".aab")) "application/octet-stream" else "application/vnd.android.package-archive").putExtra(Intent.EXTRA_STREAM, u).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            app.startActivity(Intent.createChooser(i, "Partilhar").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION))
         } catch (e: Exception) { vm.message = "Não foi possível partilhar: ${e.message}" }
     }
 }

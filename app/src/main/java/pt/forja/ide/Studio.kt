@@ -51,7 +51,11 @@ enum class Tool(val label: String, val about: String) {
     THEME("Editor de tema", "Esquema Material 3 claro e escuro a partir de uma cor"),
     TRANSLATE("Traduções", "Os textos da app noutras línguas, com o que falta"),
     CRASH("Analisar erro", "Explica um stack trace e abre a linha do teu código"),
-    SIGN("Assinar APK", "Chave própria e versão de publicação, sem modo de testes")
+    LIBRARIES("Bibliotecas", "Room, Hilt, Retrofit e qualquer outra do Maven, com um toque"),
+    TESTS("Testes", "Corre os testes unitários e abre os que falham"),
+    GIT("Git", "Commits, diferenças, ramos, enviar e receber"),
+    ASSISTANT("Assistente", "Pergunta a um modelo Claude sobre este projeto e aplica o que ele propõe"),
+    SIGN("Assinar APK ou AAB", "Chave própria e versão de publicação, sem modo de testes")
 }
 
 class ApkReport(val title: String, val apk: Apk, val pkg: String, val version: String, val sdk: String, val permissions: List<String>)
@@ -69,17 +73,18 @@ class Studio(private val vm: IdeViewModel, private val app: Application, private
     var extracting by mutableStateOf<Pair<String, String>?>(null)
     val recent = ArrayList<String>()
     val extras = Extras(vm, app, scope)
+    val work = Workbench(vm, app, scope)
 
     fun show(t: Tool) {
         from = if (tool == Tool.HOME && t != Tool.HOME) Tool.HOME else null
         tool = t
-        when (t) { Tool.INSPECT -> inspect(); Tool.TODO -> go { todos = withContext(Dispatchers.Default) { Inspections.todos(vm.allTexts) } }; Tool.APK -> lastApk()?.let { analyze(it, "Última compilação") }; Tool.SIGN -> extras.loadTarget(); else -> {} }
+        when (t) { Tool.INSPECT -> inspect(); Tool.TODO -> go { todos = withContext(Dispatchers.Default) { Inspections.todos(vm.allTexts) } }; Tool.APK -> lastApk()?.let { analyze(it, "Última compilação") }; Tool.SIGN -> extras.loadTarget(); Tool.GIT -> work.refresh(); Tool.LIBRARIES -> work.check(); else -> {} }
     }
     fun back() { tool = from; from = null }
     fun hide() { tool = null; from = null }
 
     fun opened() {
-        hide(); extras.opened(); problems = null; todos = emptyList(); report = null; extracting = null; recent.clear()
+        hide(); extras.opened(); work.opened(); problems = null; todos = emptyList(); report = null; extracting = null; recent.clear()
         marks = try { Bookmark.read(marksFile()!!.readText()) } catch (_: Exception) { emptyList() }
     }
     fun visited(path: String) { recent.remove(path); recent.add(0, path); if (recent.size > 20) recent.removeAt(20) }

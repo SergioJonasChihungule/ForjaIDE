@@ -33,20 +33,33 @@ class Store(context: Context) {
         get() = p.getString("login", "") ?: ""
         set(v) { p.edit().putString("login", v).apply() }
 
-    var token: String?
-        get() = try {
-            p.getString("token", null)?.let { s ->
+    var gitName: String
+        get() = p.getString("gitName", "")!!.ifEmpty { login }
+        set(v) { p.edit().putString("gitName", v.trim()).apply() }
+    var gitEmail: String
+        get() = p.getString("gitEmail", "")!!.ifEmpty { if (login.isEmpty()) "" else "$login@users.noreply.github.com" }
+        set(v) { p.edit().putString("gitEmail", v.trim()).apply() }
+    var model: String
+        get() = p.getString("model", "")!!.ifEmpty { pt.forja.core.Assistant.MODELS[0].first }
+        set(v) { p.edit().putString("model", v).apply() }
+
+    var token: String? get() = secret("token"); set(v) = keep("token", v)
+    /** Chave da API da Anthropic, da própria pessoa. */
+    var aiKey: String? get() = secret("aiKey"); set(v) = keep("aiKey", v)
+
+    private fun secret(name: String): String? = try {
+            p.getString(name, null)?.let { s ->
                 val b = Base64.decode(s, Base64.NO_WRAP)
                 val c = Cipher.getInstance(ALGO)
                 c.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, b, 0, 12))
                 String(c.doFinal(b, 12, b.size - 12), Charsets.UTF_8)
             }
         } catch (_: Exception) { null }
-        set(v) {
-            if (v == null) { p.edit().remove("token").apply(); return }
+    private fun keep(name: String, v: String?) {
+            if (v == null) { p.edit().remove(name).apply(); return }
             val c = Cipher.getInstance(ALGO)
             c.init(Cipher.ENCRYPT_MODE, key())
-            p.edit().putString("token", Base64.encodeToString(c.iv + c.doFinal(v.toByteArray()), Base64.NO_WRAP)).apply()
+            p.edit().putString(name, Base64.encodeToString(c.iv + c.doFinal(v.toByteArray()), Base64.NO_WRAP)).apply()
         }
 
     private fun key(): SecretKey {

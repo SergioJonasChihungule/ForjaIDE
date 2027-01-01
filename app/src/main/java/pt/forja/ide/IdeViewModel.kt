@@ -214,6 +214,7 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     init {
+        pt.forja.core.Git.home(File(app.filesDir, "git").apply { mkdirs() })
         if (toolsReady) viewModelScope.launch(Dispatchers.IO) { try { tools.refresh() } catch (_: java.io.IOException) { } }
         refreshProjects()
         val f = ForjaApp.crashFile(app)
@@ -242,6 +243,22 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
             app.contentResolver.openInputStream(uri)?.use { Project.importZip(it, dir, name) } ?: error("Não foi possível abrir o ficheiro")
         }
         refreshProjects(); open(p)
+    }
+    /** O que se está a passar ao clonar; nulo quando não está a acontecer. */
+    var cloning by mutableStateOf<String?>(null); private set
+    fun clone(url: String) {
+        if (cloning != null) return
+        cloning = "A ligar"
+        io {
+            try {
+                val p = withContext(Dispatchers.IO) {
+                    val to = Project.unique(dir, url.trim().trimEnd('/').substringAfterLast('/').removeSuffix(".git"))
+                    pt.forja.core.Git.clone(url, to, store.token) { s -> viewModelScope.launch { if (cloning != null) cloning = s } }
+                    Project(to)
+                }
+                refreshProjects(); open(p)
+            } finally { cloning = null }
+        }
     }
     fun exportProject(p: Project, uri: Uri) = io {
         if (p.root == project?.root) saveNow()
@@ -359,6 +376,15 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
         replace(f, index.apply(f.value.text, f.value.selection.start, c))
         // `Nome.` aberto pela sugestão pede logo a seguinte
         if (f.value.text.getOrNull(f.value.selection.start - 1) == '.') suggest(f)
+    }
+    /** Muda o elemento tocado na pré-visualização. Dá para anular como qualquer edição. */
+    fun visual(file: String, pos: Int, change: (String) -> pt.forja.core.Visual.Change?, moved: (String) -> Int = { pos }) {
+        if (tabs.none { it.path == file }) { openFile(file) }
+        val f = tabs.firstOrNull { it.path == file } ?: return
+        val old = f.value.text; val c = change(old) ?: run { message = "Não dá para fazer isso a este elemento. Muda-o no código."; return }
+        val t = c.on(old); val at = moved(old) + t.length - c.code.length
+        replace(f, Edit(t, at.coerceIn(0, t.length)))
+        preview.follow(file, at)
     }
     fun changes(f: OpenFile, c: Completion) = index.apply(f.value.text, f.value.selection.start, c).text != f.value.text
     // ---- lâmpada ----
@@ -698,21 +724,25 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
         }
     }
     /** Compila a versão de publicação para [out], ainda por assinar com a chave final. Devolve falso se o código tiver erros, que ficam no painel. */
-    suspend fun buildRelease(out: File): Boolean {
-        val p = project ?: return false
+    suspend fun buildRelease(out: File, bundle: Boolean = false): Boolean = run(out, if (bundle) "aab" else "publicar", if (bundle) ":app:bundleRelease" else ":app:assembleRelease", "Versão de publicação compilada")?.success == true
+    /** Corre os testes unitários. Cada linha `@T` chega a [each]. Nulo se não chegaram a correr. */
+    suspend fun runTests(only: String, each: (String) -> Unit): BuildResult? = run(File(app.cacheDir, "testes.txt"), "testes", ":app:testDebugUnitTest", "Testes terminados", only, each)
+    private suspend fun run(out: File, mode: String, title: String, done: String, only: String = "", each: ((String) -> Unit)? = null): BuildResult? {
+        val p = project ?: return null
         check(phase != BuildPhase.RUNNING) { "Espera que a compilação em curso termine" }
         check(toolsReady) { "Instala primeiro as ferramentas de compilação" }
         analyzer.stop()
         phase = BuildPhase.RUNNING; finish(null); steps = emptyList(); buildStatus = "A arrancar o compilador"
-        output.clear(); executed = 0; reused = 0; say("Executar tarefas: [:app:assembleRelease]"); say("")
+        output.clear(); executed = 0; reused = 0; say("Executar tarefas: [$title]"); say("")
         val b = OfflineBuilder(app).also { offline = it }
         try {
             saveNow()
-            val r = withContext(Dispatchers.IO) { b.build(p.root, out, { s, run -> viewModelScope.launch { if (offline === b && phase == BuildPhase.RUNNING) localStep(s, run) } }, { l -> viewModelScope.launch { say(l) } }, release = true) }
-            if (!r.success) { finish(r); panel = Panel.BUILD }
-            steps = emptyList(); phase = if (r.success) BuildPhase.IDLE else BuildPhase.FAILED
-            buildStatus = if (r.success) "Versão de publicação compilada" else "A compilação falhou"; say(""); say(buildStatus)
-            return r.success
+            val r = withContext(Dispatchers.IO) { b.build(p.root, out, { s, run -> viewModelScope.launch { if (offline === b && phase == BuildPhase.RUNNING) localStep(s, run) } }, { l -> viewModelScope.launch { if (l.startsWith("@T ")) each?.invoke(l) else say(l) } }, mode, only) }
+            var tested = false; if (each != null) withContext(Dispatchers.Main) { tested = steps.any { it.name == "correrTestes" } }
+            if (!r.success && !tested) { finish(r); panel = Panel.BUILD }
+            steps = emptyList(); phase = if (r.success || tested) BuildPhase.IDLE else BuildPhase.FAILED
+            buildStatus = if (r.success) done else if (tested) "Há testes que falharam" else "A compilação falhou"; say(""); say(buildStatus)
+            return if (each != null && !tested) null else r
         } catch (e: CancellationException) { b.cancel(); if (offline === b) phase = BuildPhase.IDLE; throw e } catch (e: Exception) { if (offline === b) failed(e); throw e } finally { if (active) startAnalyzer() }
     }
     private fun localStep(s: String, run: Boolean) {
@@ -726,7 +756,7 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
     private var executed = 0
     private var reused = 0
     private fun say(l: String) { output.add(l); if (output.size > 5000) output.removeRange(0, 1000) }
-    val progress: Float get() = when { deploying -> 0.85f + installed * 0.0015f; phase == BuildPhase.RUNNING -> (steps.size / (TASKS.size + 1f)).coerceIn(0.03f, 0.8f); else -> 0f }
+    val progress: Float get() = when { deploying -> 0.85f + installed * 0.0015f; phase == BuildPhase.RUNNING -> (steps.size / 7f).coerceIn(0.03f, 0.8f); else -> 0f }
 
     fun buildOnline(force: Boolean = false) {
         if (phase == BuildPhase.RUNNING) return
@@ -781,7 +811,7 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
     }
     private companion object {
         val LIVE = pt.forja.core.Library.LIVE.values.map { it.first }.toSet()
-        val TASKS = mapOf("recursos" to "A juntar recursos", "compilarKotlin" to "A compilar Kotlin", "compilarJava" to "A compilar Java", "dex" to "A converter para DEX", "empacotar" to "A empacotar o APK", "assinar" to "A assinar o APK")
+        val TASKS = mapOf("descarregarBibliotecas" to "A descarregar bibliotecas", "ksp" to "A gerar código (KSP)", "bibliotecas" to "A preparar bibliotecas", "otimizar" to "A otimizar com o R8", "compilarTestes" to "A compilar os testes", "correrTestes" to "A correr os testes", "recursos" to "A juntar recursos", "compilarKotlin" to "A compilar Kotlin", "compilarJava" to "A compilar Java", "dex" to "A converter para DEX", "empacotar" to "A empacotar o APK", "assinar" to "A assinar o APK")
     }
 
     // ---- app no telemóvel ----
@@ -822,10 +852,10 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
     fun uninstallApp() { appId?.let { if (installer.installed(it)) installer.uninstall(it) else message = "A app ainda não está instalada" } }
 
     /** Volta a ler o projeto do disco e reinicia a análise. */
-    fun sync() = io {
+    fun sync(tell: Boolean = true) = io {
         saveNow(); loadTexts()
         for (f in tabs.toList()) { val t = texts[f.path]; if (t == null) closeQuiet(f) else if (!f.dirty && t != f.value.text) { f.value = TextFieldValue(t); f.forgetCompiler() } }
-        startAnalyzer(); analyze(0); message = "Projeto sincronizado"
+        startAnalyzer(); analyze(0); if (tell) message = "Projeto sincronizado"
     }
     /** Abre o ficheiro de uma linha de erro: `MainActivity.kt:42` num registo, ou `app/…/X.kt:3:5` na compilação. */
     fun openFromLog(l: String): Boolean { val (p, n) = logTarget(l) ?: return false; openFile(p, n); return true }

@@ -14,5 +14,7 @@ kotlin {
 }
 
 dependencies {
+    // a última série que ainda corre no Android 8
+    implementation("org.eclipse.jgit:org.eclipse.jgit:5.13.3.202401111512-r")
     testImplementation("junit:junit:4.13.2")
 }

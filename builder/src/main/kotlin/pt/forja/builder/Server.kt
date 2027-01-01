@@ -1,6 +1,8 @@
 package pt.forja.builder
 
 import pt.forja.core.Json
+import pt.forja.core.Libraries
+import pt.forja.core.Module
 import java.io.File
 import java.io.PrintStream
 
@@ -13,10 +15,12 @@ object Server {
         val out = PrintStream(java.io.FileOutputStream(java.io.FileDescriptor.out), true, "UTF-8")
         System.setOut(System.err) // as bibliotecas do compilador não podem escrever no canal das respostas
         val project = File(args[0]); val kit = File(args[1])
-        val jars = listOf(File(kit, "android.jar")) + (File(kit, "libs").listFiles().orEmpty().toList() + File(project, "app/libs").listFiles().orEmpty()).filter { it.extension == "jar" }.sortedBy { it.name }
+        val modules = try { Module.all(project) } catch (_: IllegalArgumentException) { emptyList() }
+        val extra = try { Libraries.read(project).filter { it.role == Libraries.LIB || it.role == Libraries.TEST }.flatMap { it.jars } } catch (_: java.io.IOException) { emptyList() }
+        val jars = listOf(File(kit, "android.jar")) + ((File(kit, "libs").listFiles().orEmpty().toList() + modules.flatMap { File(it.dir, "libs").listFiles().orEmpty().toList() }).filter { it.extension == "jar" }.sortedBy { it.name } + extra).filter { it.isFile }
         val gradle = File(project, "app/build.gradle.kts").takeIf { it.exists() }?.readText() ?: ""
         val optIns = Regex("-opt-in=([\\w.]+)").findAll(gradle).map { it.groupValues[1] }.toList()
-        val engine = Engine(jars, listOf(File(project, "app/src/main/java")).filter { d -> d.walkTopDown().any { it.extension == "java" } }, optIns, File(kit, "indice-2.tsv"))
+        val engine = Engine(jars, (modules.map { File(it.dir, "src/main/java") }.ifEmpty { listOf(File(project, "app/src/main/java")) }).filter { d -> d.walkTopDown().any { it.extension == "java" } }, optIns, if (extra.isEmpty()) File(kit, "indice-2.tsv") else File(project, ".forja/indice-${extra.map { it.path }.hashCode()}.tsv"))
         fun reply(m: Map<String, Any?>) { out.println(Json.write(m)) }
         reply(mapOf("ready" to true))
         for (line in generateSequence(::readLine)) {

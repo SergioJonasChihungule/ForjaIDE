@@ -108,6 +108,7 @@ private fun ProjectsScreen(vm: IdeViewModel) {
     if (terminal) { BackHandler { terminal = false }; TerminalScreen(vm) { terminal = false }; return }
     if (creating) { NewProjectScreen({ creating = false }) { n, k, t -> creating = false; vm.createProject(n, k, t) }; return }
     var deleting by remember { mutableStateOf<Project?>(null) }
+    var cloning by remember { mutableStateOf(false) }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u: Uri? -> if (u != null) vm.importProject(u) }
     Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
         Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -119,6 +120,7 @@ private fun ProjectsScreen(vm: IdeViewModel) {
             Button(onClick = { creating = true }) { Icon(Icons.Default.Add, null); Spacer(Modifier.width(8.dp)); Text("Novo projeto") }
             OutlinedButton(onClick = { pick.launch(arrayOf("application/zip", "application/octet-stream", "application/x-zip-compressed")) }) { Icon(Icons.Default.FileDownload, null); Spacer(Modifier.width(8.dp)); Text("Importar ZIP") }
         }
+        Row(Modifier.padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) { TextButton(onClick = { cloning = true }, enabled = vm.cloning == null) { Text("Clonar do GitHub") }; vm.cloning?.let { CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp); Text(it, Modifier.padding(start = 8.dp), style = MaterialTheme.typography.bodySmall) } }
         if (!vm.toolsReady) TextButton(onClick = { vm.openSetup() }) { Text("Instalar as ferramentas para compilar neste telemóvel") }
         if (vm.projects.isEmpty()) Text("Ainda não tens projetos. Cria um a partir de um modelo ou importa um ZIP do Android Studio.", color = MaterialTheme.colorScheme.onSurfaceVariant)
         LazyColumn(Modifier.fillMaxSize()) {
@@ -132,6 +134,14 @@ private fun ProjectsScreen(vm: IdeViewModel) {
         }
     }
     if (settings) SettingsDialog(vm) { settings = false }
+    if (cloning) {
+        var u by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { cloning = false }, title = { Text("Clonar repositório") },
+            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { OutlinedTextField(value = u, onValueChange = { u = it }, singleLine = true, label = { Text("Endereço ou dono/nome") }); Text(if (vm.store.login.isEmpty()) "Para repositórios privados, liga primeiro o GitHub nas Definições." else "Com a tua ligação ao GitHub, também funciona com os privados.", style = MaterialTheme.typography.bodySmall) } },
+            confirmButton = { TextButton(onClick = { cloning = false; vm.clone(u) }, enabled = '/' in u) { Text("Clonar") } }, dismissButton = { TextButton(onClick = { cloning = false }) { Text("Cancelar") } }
+        )
+    }
     deleting?.let { p ->
         AlertDialog(
             onDismissRequest = { deleting = null }, title = { Text("Apagar ${p.name}?") }, text = { Text("Os ficheiros são apagados deste telemóvel e não podem ser recuperados aqui. Um repositório no GitHub não é afetado.") },

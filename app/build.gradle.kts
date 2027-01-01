@@ -14,8 +14,8 @@ android {
         // Até à API 28 o Android deixa executar o compilador extraído para a pasta da aplicação
         targetSdk = 28
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 8
-        versionName = "0.6.0"
+        versionCode = 9
+        versionName = "0.7.0"
     }
     signingConfigs {
         getByName("debug") {

@@ -20,12 +20,21 @@ for par in "vazio=Olá, Android!" "lista=Tarefas" "navegacao=Bem-vindo" "entrar=
   adb shell uiautomator dump /sdcard/ui.xml >/dev/null; adb exec-out cat /sdcard/ui.xml | grep -q "${par#*=}" && echo "NO ECRÃ: ${par#*=}" || { echo "Não apareceu: ${par#*=}"; exit 1; }
   adb shell pidof com.exemplo.$t || { adb logcat -d | grep -A30 "FATAL" | tail -60; exit 1; }
 done
+# Room, Hilt e serialização têm de funcionar na app de testes, na que passou pelo R8 e na que vem do .aab
+for t in testes publicar da-loja; do
+  adb install completa/$t.apk || exit 1
+  adb logcat -c; adb shell am start -W -n com.exemplo.completa/.MainActivity; sleep 8
+  adb exec-out screencap -p > shots/app-completa-$t.png
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null; adb exec-out cat /sdcard/ui.xml | grep -q "Notas: 3 Forja" && echo "NO ECRÃ ($t): Notas: 3 Forja" || { echo "A app completa falhou ($t)"; adb logcat -d | grep -A40 "FATAL" | tail -60; exit 1; }
+  adb uninstall com.exemplo.completa
+done
 # a versão de testes tem outra assinatura
 adb uninstall com.exemplo.minhaapp
 adb install shots/files/publicado.apk || exit 1
 adb shell am start -W -n com.exemplo.minhaapp/.MainActivity; sleep 6; adb exec-out screencap -p > shots/app-publicado.png
 adb shell pidof com.exemplo.minhaapp || { adb logcat -d | grep -A30 "FATAL" | tail -60; exit 1; }
 adb shell run-as com.exemplo.minhaapp id 2>&1 | grep -q "not debuggable" || { echo "O APK publicado continua em modo de testes"; exit 1; }
-rm -f shots/files/*.apk
+jarsigner -verify shots/files/publicado.aab | grep -q "jar verified" || { echo "O .aab não está assinado"; exit 1; }
+rm -f shots/files/*.apk shots/files/*.aab
 # têm de ter corrido todos os testes que existem no ficheiro
 grep -q "^OK ($(grep -c "@Test" app/src/androidTest/java/pt/forja/ide/OfflineTest.kt) tests)" test.txt

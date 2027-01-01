@@ -50,12 +50,13 @@ internal val TOOL_GROUPS = listOf(
     "Procurar e corrigir" to listOf(Tool.SEARCH, Tool.REPLACE, Tool.INSPECT, Tool.CRASH, Tool.TODO, Tool.BOOKMARKS),
     "Criar" to listOf(Tool.NEW, Tool.JSON, Tool.THEME, Tool.COLOR, Tool.VECTOR),
     "Recursos e configuração" to listOf(Tool.RESOURCES, Tool.TRANSLATE, Tool.CONFIG),
+    "Projeto" to listOf(Tool.LIBRARIES, Tool.TESTS, Tool.GIT, Tool.ASSISTANT),
     "Publicar" to listOf(Tool.SIGN, Tool.APK)
 )
 
 internal fun extraIcon(t: Tool): ImageVector = when (t) {
     Tool.NEW -> Icons.AutoMirrored.Filled.NoteAdd; Tool.JSON -> Icons.Default.DataObject; Tool.THEME -> Icons.Default.FormatPaint
-    Tool.TRANSLATE -> Icons.Default.Translate; Tool.CRASH -> Icons.Default.BugReport; else -> Icons.Default.VerifiedUser
+    Tool.TRANSLATE -> Icons.Default.Translate; Tool.CRASH -> Icons.Default.BugReport; Tool.LIBRARIES, Tool.TESTS, Tool.GIT, Tool.ASSISTANT -> workIcon(t); else -> Icons.Default.VerifiedUser
 }
 
 @Composable
@@ -67,11 +68,15 @@ internal fun ExtraPage(vm: IdeViewModel, t: Tool) {
         Tool.TRANSLATE -> TranslatePage(vm)
         Tool.CRASH -> CrashPage(vm)
         Tool.SIGN -> SignPage(vm)
+        Tool.LIBRARIES -> LibrariesPage(vm)
+        Tool.TESTS -> TestsPage(vm)
+        Tool.GIT -> GitPage(vm)
+        Tool.ASSISTANT -> AssistantPage(vm)
         else -> {}
     }
 }
 
-@Composable private fun Small(s: String, color: Color = MaterialTheme.colorScheme.onSurfaceVariant) = Text(s, style = MaterialTheme.typography.bodySmall, color = color)
+@Composable internal fun Small(s: String, color: Color = MaterialTheme.colorScheme.onSurfaceVariant) = Text(s, style = MaterialTheme.typography.bodySmall, color = color)
 
 // ---- novo a partir de modelo ----
 
@@ -248,7 +253,7 @@ private fun CrashPage(vm: IdeViewModel) {
 // ---- assinar ----
 
 @Composable
-private fun Password(v: String, label: String, error: String? = null, on: (String) -> Unit) = OutlinedTextField(
+internal fun Password(v: String, label: String, error: String? = null, on: (String) -> Unit) = OutlinedTextField(
     value = v, onValueChange = on, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text(label) }, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), isError = error != null, supportingText = error?.let { { Text(it) } }
 )
 
@@ -258,6 +263,7 @@ private fun SignPage(vm: IdeViewModel) {
     val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u: Uri? -> if (u != null) x.pickKey(u) }
     val saveKey = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/x-pkcs12")) { u: Uri? -> if (u != null) x.exportKey(u) }
     val saveApk = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/vnd.android.package-archive")) { u: Uri? -> if (u != null) x.exportSigned(u) }
+    val saveAab = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { u: Uri? -> if (u != null) x.exportSigned(u) }
     var changing by remember { mutableStateOf(false) }
     LaunchedEffect(x.hasKey) { changing = false }
     Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -284,16 +290,17 @@ private fun SignPage(vm: IdeViewModel) {
             }
             Password(p, "Palavra-passe da chave") { p = it }
             Button(onClick = { x.sign(p) }, modifier = Modifier.fillMaxWidth(), enabled = !x.busy && p.isNotEmpty()) { Text("Compilar e assinar") }
+            OutlinedButton(onClick = { x.sign(p, true) }, modifier = Modifier.fillMaxWidth(), enabled = !x.busy && p.isNotEmpty()) { Text("Gerar .aab para o Google Play") }
             if (x.busy && vm.phase == BuildPhase.RUNNING) { LinearProgressIndicator(progress = { vm.progress }, modifier = Modifier.fillMaxWidth()); Small(vm.buildStatus) } else Small("Compila o código atual sem o modo de testes e sem o envio de registos para a Forja.")
             x.signed?.let { s ->
                 Text("${s.name} está assinado e verificado.", style = MaterialTheme.typography.titleSmall)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Button(onClick = { saveApk.launch(s.name) }) { Text("Guardar APK") }; OutlinedButton(onClick = { x.share() }) { Text("Partilhar") } }
-                Small("Neste telemóvel, desinstala primeiro a versão de testes: o Android não deixa trocar de assinatura por cima.")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Button(onClick = { if (s.name.endsWith(".aab")) saveAab.launch(s.name) else saveApk.launch(s.name) }) { Text("Guardar") }; OutlinedButton(onClick = { x.share() }) { Text("Partilhar") } }
+                if (s.name.endsWith(".apk")) Small("Neste telemóvel, desinstala primeiro a versão de testes: o Android não deixa trocar de assinatura por cima.")
                 SelectionContainer { Small("SHA-256 do certificado: ${s.fingerprint}") }
             }
             Row { if (x.keyCopied) TextButton(onClick = { saveKey.launch("${a.id}.p12") }) { Text("Outra cópia da chave") }; TextButton(onClick = { changing = true }) { Text("Mudar de chave") } }
         }
-        Small("Este APK serve para distribuir diretamente ou em lojas que aceitam APK. O Google Play pede um .aab para apps novas, que a Forja ainda não gera.")
+        Small("O APK serve para distribuir diretamente ou em lojas que o aceitam. O Google Play pede o .aab, que não se instala diretamente. Com isMinifyEnabled = true, o R8 reduz os dois: experimenta a app antes de publicar.")
         Spacer(Modifier.height(16.dp))
     }
     if (x.importing != null) {
