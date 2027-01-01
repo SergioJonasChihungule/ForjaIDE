@@ -52,7 +52,7 @@ class OfflineTest {
     private fun fail(what: String) {
         shot("falhou")
         val o = java.io.ByteArrayOutputStream(); d.dumpWindowHierarchy(o)
-        throw AssertionError("Não apareceu $what. No ecrã: " + Regex("text=\"([^\"]+)\"").findAll(o.toString()).joinToString(" | ") { it.groupValues[1] })
+        throw AssertionError("Não apareceu $what. No ecrã: " + Regex("text=\"([^\"]+)\"").findAll(o.toString()).joinToString(" | ") { it.groupValues[1] }.takeLast(900) + " CLASSES " + Regex("class=\"([^\"]+)\"[^>]*content-desc=\"([^\"]*)\"[^>]*bounds=\"([^\"]*)\"").findAll(o.toString()).joinToString(" ") { it.groupValues.drop(1).joinToString(":") }.takeLast(2500))
     }
     private fun start() = ctx.startActivity(ctx.packageManager.getLaunchIntentForPackage(ctx.packageName)!!.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
 
@@ -67,7 +67,10 @@ class OfflineTest {
         tap(By.text("Concluir"))
         d.executeShellCommand("svc wifi disable"); d.executeShellCommand("svc data disable")
         tap(By.desc("Terminal"))
-        fun type(c: String) { d.wait(Until.findObject(By.clazz("android.widget.EditText")), 20_000).apply { click(); text = c }; d.pressEnter() }
+        fun type(c: String) {
+            see(By.clazz("android.widget.EditText"))
+            d.findObject(By.clazz("android.widget.EditText")).apply { click(); text = c }; d.pressEnter()
+        }
         type("java -version 2>&1 | head -1; echo soma $((20 + 22))"); see(By.textContains("openjdk version")); see(By.text("soma 42"))
         type("cd /system; pwd"); see(By.text("/system")); shot("5-terminal")
     }
