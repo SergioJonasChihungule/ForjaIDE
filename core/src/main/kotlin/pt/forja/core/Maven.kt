@@ -44,7 +44,7 @@ object Http : Fetch {
  * Encontra bibliotecas e tudo aquilo de que precisam, como o Gradle: fica a versão mais alta de cada uma.
  * Guarda o que descarrega em [cache], por isso só a primeira vez precisa de rede.
  */
-class Maven(private val cache: File, extra: List<String> = emptyList(), private val http: Fetch = Http, private val say: (String) -> Unit = {}) {
+class Maven(private val cache: File, extra: List<String> = emptyList(), private val http: Fetch = Http, private val say: (String) -> Unit = {}, private val pause: Long = 1000) {
     private val extra = extra.filter { it != GOOGLE && it != CENTRAL }
     private class Edge(val group: String, val name: String, val version: String?, val exclusions: Set<String>)
     private class Pom(val packaging: String, val edges: List<Edge>, val managed: Map<String, String>, val props: Map<String, String>, val redirect: Coordinate?)
@@ -59,8 +59,8 @@ class Maven(private val cache: File, extra: List<String> = emptyList(), private 
         for (r in repos(c.group)) {
             val u = "$r/${c.group.replace('.', '/')}/${c.name}/${c.version}/${c.name}-${c.version}.$ext"
             if (ext == "jar" || ext == "aar") say("A descarregar ${c.name}-${c.version}.$ext")
-            val b = try { http.get(u) } catch (e: java.net.UnknownHostException) { throw IOException("Sem Internet para descarregar $c. Depois da primeira vez já não é preciso.") } ?: continue
-            if (ext == "jar" || ext == "aar") http.get("$u.sha1")?.let { s ->
+            val b = fetch(u, c) ?: continue
+            if (ext == "jar" || ext == "aar") fetch("$u.sha1", c)?.let { s ->
                 val want = s.toString(Charsets.US_ASCII).trim().take(40).lowercase()
                 val got = java.security.MessageDigest.getInstance("SHA-1").digest(b).joinToString("") { "%02x".format(it) }
                 if (want != got) throw IOException("O ficheiro de $c chegou danificado. Tenta de novo.")
@@ -71,6 +71,19 @@ class Maven(private val cache: File, extra: List<String> = emptyList(), private 
             if (!tmp.renameTo(f) && !f.isFile) { tmp.delete(); throw IOException("Não foi possível guardar $f") }
             tmp.delete()
             return f
+        }
+        return null
+    }
+
+    /** Uma quebra de rede num ficheiro não deita abaixo a compilação: volta a tentar antes de desistir. */
+    private fun fetch(url: String, c: Coordinate): ByteArray? {
+        for (wait in listOf(pause, pause * 3, 0L)) try { return http.get(url) } catch (e: IOException) {
+            if (wait > 0) { Thread.sleep(wait); continue }
+            throw when (e) {
+                is java.net.UnknownHostException -> IOException("Sem Internet para descarregar $c. Liga a Internet e compila de novo: só é preciso da primeira vez.", e)
+                is java.net.SocketException, is java.io.InterruptedIOException, is javax.net.ssl.SSLException -> IOException("A ligação à Internet falhou ao descarregar $c. O que já chegou fica guardado: compila de novo para continuar.", e)
+                else -> e
+            }
         }
         return null
     }

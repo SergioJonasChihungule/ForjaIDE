@@ -65,6 +65,16 @@ class MavenTest {
         assertTrue(e.message!!, "danificado" in e.message!!)
     }
 
+    @Test fun insisteQuandoARedeFalha() {
+        val s = Server(); s.put("com.android.tools.build:apksig:8.7.0", repo = Maven.GOOGLE)
+        val seen = java.util.concurrent.ConcurrentHashMap<String, Int>()
+        // cada endereço falha duas vezes e responde à terceira
+        val weak = Fetch { u -> if (seen.merge(u, 1, Int::plus)!! < 3) throw java.net.SocketTimeoutException("timeout"); s.get(u) }
+        assertEquals(listOf("com.android.tools.build:apksig:8.7.0"), Maven(tmp(), http = weak, pause = 1).resolve(listOf(c("com.android.tools.build:apksig:8.7.0"))).map { it.at.toString() })
+        fun error(e: java.io.IOException) = assertThrows(java.io.IOException::class.java) { Maven(tmp(), http = { throw e }, pause = 1).resolve(listOf(c("x:a:1"))) }.message!!
+        assertTrue("Sem Internet" in error(java.net.UnknownHostException("h"))); assertTrue("ligação" in error(java.net.ConnectException("h")))
+    }
+
     @Test fun leOGradle() {
         val cat = Gradle.catalog("[versions]\nroom = \"2.6.1\"\n[libraries]\nandroidx-room-runtime = { module = \"androidx.room:room-runtime\", version.ref = \"room\" }\nroom-ktx = { group = \"androidx.room\", name = \"room-ktx\", version.ref = \"room\" }\ngson = \"com.google.code.gson:gson:2.11.0\"\n[bundles]\ndados = [\n  \"room-ktx\",\n  \"gson\"\n]\n[plugins]\nksp = { id = \"com.google.devtools.ksp\", version = \"1\" }\n")
         val g = """

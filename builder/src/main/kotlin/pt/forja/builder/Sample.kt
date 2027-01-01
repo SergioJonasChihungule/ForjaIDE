@@ -8,14 +8,15 @@ import pt.forja.core.Templates
 import java.io.File
 import kotlin.system.exitProcess
 
-/** Gera os modelos numa pasta. Com mais dois argumentos, pacote de ferramentas e cache, prepara também as bibliotecas da app de prova. */
+/** Gera os modelos numa pasta. Com mais dois argumentos, pacote de ferramentas e cache, prepara também as bibliotecas da app de prova ou da que se indicar a seguir. */
 fun main(args: Array<String>) {
     val dir = File(args[0])
     if (args.size == 1) {
         dir.deleteRecursively(); dir.mkdirs()
         Templates.ALL.forEach { Templates.create(dir, it.id, "com.exemplo." + it.id, it.id) }
     }
-    val p = File(dir, "completa").let { if (it.isDirectory) Project(it) else Sample.full(dir) }
+    if (!File(dir, "completa").isDirectory) Sample.full(dir)
+    val p = Project(File(dir, args.getOrNull(3) ?: "completa"))
     if (args.size > 1) { Libraries.prepare(p.root, File(args[1]), File(args[2]), say = ::println).forEach { println("AVISO $it") }; println("${Libraries.read(p.root).size} bibliotecas"); exitProcess(0) }
 }
 

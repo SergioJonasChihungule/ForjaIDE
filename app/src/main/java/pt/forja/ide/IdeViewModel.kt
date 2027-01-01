@@ -739,7 +739,7 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
     /** A app parou: mostra a linha e as variáveis. */
     fun stopped() { val s = DebugLink.stop ?: return; s.file?.let { openFile(it, s.line) }; ask(Panel.DEBUG) }
 
-    /** Compila neste telemóvel, sem rede. */
+    /** Compila neste telemóvel. Só usa a rede se faltarem bibliotecas que o projeto pede. */
     fun build(echo: Boolean = false) {
         if (phase == BuildPhase.RUNNING) return
         val p = project ?: return

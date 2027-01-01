@@ -45,7 +45,7 @@ fun BuildPanel(vm: IdeViewModel) {
     val ctx = LocalContext.current
     val r = vm.result
     Column(Modifier.fillMaxSize()) {
-        if (vm.output.isEmpty() && vm.buildStatus.isEmpty()) Text("O botão de compilar gera o APK neste telemóvel, sem Internet, e instala-o.", Modifier.padding(12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (vm.output.isEmpty() && vm.buildStatus.isEmpty()) Text("O botão de compilar gera o APK neste telemóvel e instala-o. Só usa a Internet para descarregar bibliotecas que ainda faltem.", Modifier.padding(12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (vm.output.isEmpty() && vm.buildStatus.isNotEmpty()) Text(vm.buildStatus, Modifier.padding(12.dp), color = if (vm.phase == BuildPhase.FAILED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
         Lines(vm, vm.output.ifEmpty { if (r != null && !r.success) r.log.lines().takeLast(1500) else vm.steps.map { (if (it.conclusion == "success") "✓ " else if (it.conclusion == "failure") "✗ " else "… ") + it.name } }, Modifier.weight(1f).fillMaxWidth())
         if (r != null && !r.success && vm.buildProblems.isNotEmpty()) TextButton(onClick = { vm.panel = Panel.PROBLEMS }) { Text("Ver problemas e correções") }
