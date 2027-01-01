@@ -747,7 +747,9 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
                 val login = withContext(Dispatchers.IO) { GitHub(t).login() }
                 store.token = t; store.login = login
                 askToken = false; message = "Ligado como $login"
-            } catch (e: CancellationException) { throw e } catch (e: Exception) { connectError = GitHub.explain(e) }
+            } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                connectError = GitHub.explain(e) + if (e is pt.forja.core.HttpError && e.code == 401) " " + GitHub.describe(GitHub.cleanToken(token)) else ""
+            }
             // se foi cancelada não chega aqui: pode já haver outra ligação em curso
             connecting = false
         }

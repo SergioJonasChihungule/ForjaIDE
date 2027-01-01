@@ -174,12 +174,27 @@ class GitHub(private val token: String, private val api: String = "https://api.g
             val t = s.filterNot { it.isWhitespace() || it == '\u200B' || it == '\uFEFF' }
             require(t.isNotEmpty()) { "Cola aqui o token" }
             require(t.all { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it == '_' }) { "Isto não parece um token do GitHub: só tem letras, números e _. Copia-o outra vez." }
-            return t
+            // colar por cima do que já lá estava deixa restos à frente ou dois tokens seguidos: vale o último
+            return t.split(PREFIX).lastOrNull { PREFIX.find(it)?.range?.first == 0 } ?: t
+        }
+        private val PREFIX = Regex("(?=gh[pousr]_|github_pat_)")
+
+        /** O que se pode dizer de um token sem o revelar: o tipo, o tamanho e o que parece estar errado. */
+        fun describe(token: String): String {
+            val kind = listOf("github_pat_", "ghp_", "gho_", "ghu_", "ghs_", "ghr_").firstOrNull { token.startsWith(it) }
+            val n = token.length
+            return when {
+                kind == "ghp_" && n < 40 -> "Foi enviado um token ghp_ com $n caracteres, mas costuma ter 40: faltam ${40 - n}."
+                kind == "ghp_" && n > 40 -> "Foi enviado um token ghp_ com $n caracteres, mas costuma ter 40: há ${n - 40} a mais."
+                kind == "github_pat_" && n < 93 -> "Foi enviado um token github_pat_ com $n caracteres, mas costuma ter 93: está cortado."
+                kind != null -> "Foi enviado um token $kind com $n caracteres, o tamanho habitual: se está certo, expirou ou foi apagado no GitHub."
+                else -> "O texto enviado, com $n caracteres, não começa por ghp_ nem github_pat_. Confirma que é o token e não a palavra-passe."
+            }
         }
 
         /** O motivo de uma ligação falhada, em palavras de quem a está a fazer. */
         fun explain(e: Exception): String = when (e) {
-            is HttpError -> if (e.code == 401) "O GitHub não aceitou este token. Está incompleto, expirou ou foi apagado: cria outro e copia-o inteiro." else e.message!!
+            is HttpError -> if (e.code == 401) "O GitHub não aceitou este token." else e.message!!
             is java.net.UnknownHostException, is java.net.ConnectException, is java.net.NoRouteToHostException -> "Não foi possível chegar ao GitHub. Vê se tens Internet."
             is java.net.SocketTimeoutException -> "O GitHub demorou demasiado a responder. Tenta outra vez."
             is javax.net.ssl.SSLException -> "A ligação segura ao GitHub falhou. Vê se a data e a hora do telemóvel estão certas."
