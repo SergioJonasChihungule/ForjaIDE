@@ -108,6 +108,8 @@ class OfflineTest {
         tap(By.text("Minha app")); see(By.clazz("android.widget.EditText")); Thread.sleep(1500)
         val before = ide { it.vm.current!!.value.text }
         ide { a -> a.vm.apply(a.vm.current!!) { Edit(it.text.replaceFirst("import ", "import android.util.Log\nimport "), 0) } }
+        Thread.sleep(3000)
+        println("FORJA sugestão " + ide { a -> val f = a.vm.current!!; "aba=${f.problems.map { it.message }} direto=${a.vm.index.problems(f.path, f.value.text).map { it.message }} abas=${a.vm.tabs.size} mensagem=${a.vm.message}" } + " início=" + ide { it.vm.current!!.value.text.take(90) }.replace('\n', '|'))
         tap(By.text("Problemas 1")); see(By.text("Import não utilizado")); see(By.text("Corrigir tudo")); shot("7b-sugestao")
         tap(By.text("Remover import")); see(By.text("Sem problemas nos ficheiros abertos."))
         assertEquals(before, ide { it.vm.current!!.value.text })
