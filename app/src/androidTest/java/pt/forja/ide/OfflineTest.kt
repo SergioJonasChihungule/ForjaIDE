@@ -122,7 +122,9 @@ class OfflineTest {
         // escrito no fio principal e lido neste: tem de ser atómico
         val r = java.util.concurrent.atomic.AtomicReference<T>()
         // com a app de prova à frente, o IDE está parado mas continua a trabalhar
-        inst.runOnMainSync { val m = ActivityLifecycleMonitorRegistry.getInstance(); r.set(f(listOf(Stage.RESUMED, Stage.PAUSED, Stage.STARTED, Stage.STOPPED).firstNotNullOf { s -> m.getActivitiesInStage(s).filterIsInstance<MainActivity>().firstOrNull() })) }
+        val read = Runnable { val m = ActivityLifecycleMonitorRegistry.getInstance(); r.set(f(listOf(Stage.RESUMED, Stage.PAUSED, Stage.STARTED, Stage.STOPPED).firstNotNullOf { s -> m.getActivitiesInStage(s).filterIsInstance<MainActivity>().firstOrNull() })) }
+        // dentro de um await já se está no fio principal
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) read.run() else inst.runOnMainSync(read)
         return r.get()
     }
     /** Um import a mais: o painel propõe a correção e um toque resolve. */
@@ -268,7 +270,7 @@ class OfflineTest {
     private fun until(what: String, f: (IdeViewModel) -> Boolean) { for (i in 1..100) { if (ide { f(it.vm) }) return; Thread.sleep(100) }; shot("falhou"); throw AssertionError("Não aconteceu: $what. Mensagem: ${ide { it.vm.message }}") }
     /** Escreve no primeiro campo do ecrã; repete se ele for redesenhado a meio. */
     private fun write(text: String) {
-        for (i in 1..10) { Thread.sleep(600); try { val e = d.findObject(By.clazz("android.widget.EditText")); e.text = text; Thread.sleep(300); if (!d.findObject(By.clazz("android.widget.EditText")).text.isNullOrEmpty()) return } catch (_: androidx.test.uiautomator.StaleObjectException) { } }
+        for (i in 1..10) { Thread.sleep(600); try { val e = d.findObject(By.clazz("android.widget.EditText")); e.text = text; Thread.sleep(300); if (android.os.Build.VERSION.SDK_INT >= 34) inst.uiAutomation.clearCache(); if (!d.findObject(By.clazz("android.widget.EditText")).text.isNullOrEmpty()) return } catch (_: androidx.test.uiautomator.StaleObjectException) { } }
         fail("o texto escrito")
     }
     private fun tool(t: Tool, expect: BySelector, n: String) { ide { it.vm.studio.show(t) }; see(expect); Thread.sleep(700); shot("9-$n"); ide { it.vm.studio.hide() } }
