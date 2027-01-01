@@ -592,6 +592,17 @@ class OfflineTest {
         tap(By.text("Fechar")); see(By.text("Novo projeto")); assertEquals(null, ide { it.vm.project })
     }
 
+    /** Uma pergunta sem resposta fica na conversa, com o motivo e um botão para repetir: antes desaparecia sem explicação. */
+    @Test fun m_assistenteDizPorqueFalhou() {
+        start(); create(); see(By.textContains("MainActivity.kt"))
+        ide { it.vm.store.aiKey = "sk-ant-chave-de-teste-sem-valor" }
+        try {
+            tap(By.desc("Ficheiros")); tap(By.text("IA")); tap(By.text("Explica o que faz o ficheiro aberto"))
+            // sem rede
+            see(By.textContains("Vê se tens Internet"), 60_000); see(By.text("Explica o que faz o ficheiro aberto")); see(By.text("Tentar de novo")); shot("12-ia-sem-resposta")
+        } finally { ide { it.vm.store.aiKey = null } }
+    }
+
     /** Uma ligação falhada diz porquê no próprio diálogo, à vista com o teclado aberto. */
     @Test fun m_ligarAoGitHubDizPorqueFalhou() {
         start(); see(By.text("Novo projeto"))

@@ -40,7 +40,7 @@ class Workbench(private val vm: IdeViewModel, private val app: Application, priv
 
     fun opened() {
         tests.clear(); forgetGit(); missing = false
-        chat?.cancel(); turns.clear(); found = null
+        stop(); chat?.cancel(); turns.clear(); unanswered = null; found = null
     }
 
     // ---- bibliotecas ----
@@ -252,23 +252,38 @@ class Workbench(private val vm: IdeViewModel, private val app: Application, priv
     private var client: Assistant? = null
     var thinking by mutableStateOf(false); private set
 
+    /** O que já chegou da resposta em curso. */
+    var live by mutableStateOf(""); private set
+    /** Porque é que a última pergunta ficou sem resposta. Mostra-se na conversa: o aviso de baixo fica tapado pelo menu. */
+    var unanswered by mutableStateOf<String?>(null); private set
+
     fun ask(text: String) {
-        val key = vm.store.aiKey ?: return
         if (thinking || text.isBlank()) return
-        turns.add(Assistant.Turn(true, text.trim())); thinking = true
+        turns.add(Assistant.Turn(true, text.trim())); answer()
+    }
+    /** Volta a fazer a última pergunta. */
+    fun retry() { if (!thinking && turns.lastOrNull()?.user == true) answer() }
+
+    private fun answer() {
+        val key = vm.store.aiKey ?: run { unanswered = "Não foi possível ler a chave da API. Toca em \"Apagar chave\" e volta a pô-la."; return }
+        thinking = true; live = ""; unanswered = null
         val open = vm.current?.path
         val problems = (vm.tabs.flatMap { it.problems } + vm.otherProblems).filter { it.severity == Severity.ERROR }
         val log = vm.result?.takeIf { !it.success }?.log ?: ""
+        val a = Assistant(key, vm.store.model).also { client = it }
         chat = scope.launch {
-            val a = Assistant(key, vm.store.model).also { client = it }
             try {
                 val files = vm.allTexts; val l = turns.toList()
-                val r = withContext(Dispatchers.IO) { a.ask(l, Assistant.context(files, open, problems, log)) }
+                val r = withContext(Dispatchers.IO) { a.ask(l, Assistant.context(files, open, problems, log)) { s -> scope.launch { if (client === a) live = s } } }
                 if (client === a) turns.add(Assistant.Turn(false, r))
-            } catch (e: CancellationException) { throw e } catch (e: Exception) { if (client === a) { vm.message = e.message ?: "Sem resposta"; turns.removeLastOrNull() } } finally { if (client === a) { thinking = false; client = null } }
+            } catch (e: CancellationException) { throw e } catch (e: Exception) { if (client === a) unanswered = e.message ?: "Sem resposta (${e.javaClass.simpleName})" } finally { if (client === a) { thinking = false; client = null; live = "" } }
         }
     }
-    fun stop() { client?.let { c -> client = null; thinking = false; scope.launch(Dispatchers.IO) { c.cancel() } }; if (turns.lastOrNull()?.user == true) turns.removeAt(turns.size - 1) }
+    fun stop() {
+        val c = client ?: return
+        client = null; thinking = false; live = ""; unanswered = "Paraste a resposta."
+        scope.launch(Dispatchers.IO) { c.cancel() }
+    }
     fun apply(l: List<Assistant.Proposal>) = go(true) {
         vm.rewrite(l.associate { it.path to it.code })
         vm.message = if (l.size == 1) "${l[0].path.substringAfterLast('/')} alterado. Dá para anular se estava aberto; senão, está no histórico." else "${l.size} ficheiros alterados"

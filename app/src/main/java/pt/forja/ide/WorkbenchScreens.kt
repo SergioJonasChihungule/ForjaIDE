@@ -128,7 +128,7 @@ internal fun AssistantPage(vm: IdeViewModel) {
         return
     }
     val state = rememberLazyListState()
-    LaunchedEffect(w.turns.size, w.thinking) { val n = w.turns.size; if (n > 0) state.animateScrollToItem(n - 1) }
+    LaunchedEffect(w.turns.size, w.thinking, w.unanswered) { val n = w.turns.size; if (n > 0) state.animateScrollToItem(if (w.thinking || w.unanswered != null) n else n - 1) }
     Column(Modifier.fillMaxSize().imePadding()) {
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Assistant.MODELS.forEach { (id, n) -> FilterChip(selected = model == id, onClick = { model = id; vm.store.model = id }, label = { Text(n.substringBefore(',')) }) }
@@ -147,7 +147,20 @@ internal fun AssistantPage(vm: IdeViewModel) {
                     if (files.any { vm.allTexts[it.path] != it.code }) Button(onClick = { w.apply(files) }, enabled = !w.busy) { Text(if (files.size == 1) "Aplicar alteração" else "Aplicar ${files.size} ficheiros") }
                 }
             }
-            if (w.thinking) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+            if (w.thinking) item {
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(cs.surfaceContainer).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (w.live.isBlank()) Small("A pensar…") else Text(remember(w.live) { Assistant.partial(w.live) }, color = cs.onSurface, style = MaterialTheme.typography.bodyMedium)
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                }
+            }
+            w.unanswered?.let { why ->
+                item {
+                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(cs.errorContainer).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SelectionContainer { Text(why, color = cs.onErrorContainer, style = MaterialTheme.typography.bodyMedium) }
+                        Button(onClick = { w.retry() }) { Text("Tentar de novo") }
+                    }
+                }
+            }
         }
         Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(value = text, onValueChange = { text = it }, modifier = Modifier.weight(1f), maxLines = 5, placeholder = { Text("Pergunta ou pede uma mudança") })
