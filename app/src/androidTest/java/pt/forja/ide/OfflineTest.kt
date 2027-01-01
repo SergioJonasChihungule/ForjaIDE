@@ -99,13 +99,14 @@ class OfflineTest {
         assertTrue("O projeto devia ficar na memória partilhada", File("/sdcard/ForjaProjetos/Minha app/app/build.gradle.kts").exists())
         tap(By.desc("Dividir")); see(By.text("Tocaste 0 vezes")); tap(By.text("Tocar")); see(By.text("Tocaste 1 vezes")); shot("6-dividir")
         tap(By.desc("Compilar e instalar"))
+        see(By.desc("Compilação em curso")); shot("6-onda")
         // o instalador do sistema abre por cima quando o APK fica pronto
         see(By.pkg(Pattern.compile(".*packageinstaller.*")), 300_000); shot("7-instalador")
         tap(By.pkg(Pattern.compile(".*packageinstaller.*")).text(Pattern.compile("(?i)install|update")))
         // a app abre sozinha e os registos dela chegam ao IDE
         see(By.pkg("com.exemplo.minhaapp").text("Olá, Android!"), 60_000); shot("7-app"); Thread.sleep(3000)
         ctx.startActivity(ctx.packageManager.getLaunchIntentForPackage(ctx.packageName)!!.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        see(By.desc("Painel inferior")); assertEquals("Abrir a app não pode tapar o código", null, ide { it.vm.panel }); tap(By.desc("Painel inferior")); see(By.text("Registos da app")); Thread.sleep(1500)
+        see(By.desc("Painel inferior")); assertTrue("A onda devia sumir no fim", d.wait(Until.gone(By.desc("Compilação em curso")), 10_000)); assertEquals("Abrir a app não pode tapar o código", null, ide { it.vm.panel }); tap(By.desc("Painel inferior")); see(By.text("Registos da app")); Thread.sleep(1500)
         val logs = ide { AppLog.lines.toList() }; shot("7-registos")
         println("FORJA registos da app: ${logs.size} linhas, ${logs.take(2)}")
         assertTrue("Não chegaram registos da app: $logs", logs.size > 3 && logs[0].contains("com.exemplo.minhaapp arrancou"))

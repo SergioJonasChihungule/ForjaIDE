@@ -78,6 +78,7 @@ fun Root(vm: IdeViewModel) {
     LaunchedEffect(vm.message) { vm.message?.let { vm.message = null; launch { snack.currentSnackbarData?.dismiss(); snack.showSnackbar(it) } } }
     Box(Modifier.fillMaxSize().safeDrawingPadding()) {
         if (vm.setup) SetupScreen(vm) else if (vm.project == null) ProjectsScreen(vm) else IdeScreen(vm)
+        BuildWave(vm, Modifier.align(Alignment.TopCenter))
         SnackbarHost(snack, Modifier.align(Alignment.BottomCenter).padding(bottom = if (vm.project != null) 72.dp else 0.dp))
     }
     vm.crash?.let { t ->
