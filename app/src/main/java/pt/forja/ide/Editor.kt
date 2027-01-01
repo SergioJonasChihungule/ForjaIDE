@@ -147,6 +147,7 @@ private fun CodeArea(vm: IdeViewModel, f: OpenFile, modifier: Modifier) {
         }
     }
         Popups(vm, f, gutter, line, linePx)
+        BulbLayer(vm, f, gutter, line)
     }
     }
     if (pair != null) Text("Fecha na linha ${Editing.lineOf(text, pair)}", Modifier.fillMaxWidth().background(cs.surfaceContainerLow).clickable { vm.goTo(f.path, pair) }.padding(horizontal = 12.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
@@ -281,6 +282,7 @@ private fun matching(s: String, at: Int): Int? {
 
 private fun shortcut(vm: IdeViewModel, f: OpenFile, k: androidx.compose.ui.input.key.KeyEvent): Boolean {
     if (k.type != KeyEventType.KeyDown) return false
+    if (f.bulb.key(k.key, f)) return true
     if (f.completions.isNotEmpty() && !k.isCtrlPressed) when (k.key) {
         Key.DirectionDown -> { f.chosen = (f.chosen + 1) % f.completions.size; return true }
         Key.DirectionUp -> { f.chosen = (f.chosen + f.completions.size - 1) % f.completions.size; return true }
@@ -293,10 +295,7 @@ private fun shortcut(vm: IdeViewModel, f: OpenFile, k: androidx.compose.ui.input
         Key.Escape -> { f.completions = emptyList(); return true }
     }
     if (k.key == Key.F2) { vm.nextProblem(f); return true }
-    if (k.isAltPressed && k.key == Key.Enter) {
-        vm.fixesAt(f, Editing.lineOf(f.value.text, f.value.selection.start)).firstOrNull()?.let { (p, x) -> vm.fix(p, x) }
-        return true
-    }
+    if (k.isAltPressed && k.key == Key.Enter) { f.bulb.show(f); return true }
     if (k.key == Key.Tab) { if (f.completions.isNotEmpty() && !k.isShiftPressed) vm.accept(f, f.completions[f.chosen.coerceIn(f.completions.indices)]) else vm.apply(f) { if (k.isShiftPressed) Editing.outdent(it) else Editing.indent(it) }; return true }
     if (!k.isCtrlPressed) return false
     when (k.key) {

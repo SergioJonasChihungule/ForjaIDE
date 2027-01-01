@@ -33,6 +33,7 @@ import pt.forja.core.Fix
 import pt.forja.core.Fixer
 import pt.forja.core.GitHub
 import pt.forja.core.Hit
+import pt.forja.core.Intention
 import pt.forja.core.Json
 import pt.forja.core.Kind
 import pt.forja.core.Problem
@@ -51,6 +52,7 @@ class OpenFile(val path: String, text: String) {
     var completions by mutableStateOf<List<Completion>>(emptyList())
     var chosen by mutableIntStateOf(0)
     var info by mutableStateOf<CursorInfo?>(null)
+    val bulb = Bulb()
     /** Resultado do compilador, com as posições ajustadas enquanto se escreve, e da análise rápida. */
     private var remote: List<Problem> = emptyList()
     private var local: List<Problem> = emptyList()
@@ -339,6 +341,41 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
         if (f.value.text.getOrNull(f.value.selection.start - 1) == '.') suggest(f)
     }
     fun changes(f: OpenFile, c: Completion) = index.apply(f.value.text, f.value.selection.start, c).text != f.value.text
+    // ---- lâmpada ----
+
+    /** Junta o que se pode fazer na linha do cursor: primeiro as correções de erros, depois as de avisos e por fim as outras ações. */
+    suspend fun lookAround(f: OpenFile) {
+        val v = f.value
+        val at = v.selection.start
+        val line = Editing.lineOf(v.text, at)
+        // primeiro os erros, e dentro deles o que está debaixo do cursor
+        val fixes = fixesAt(f, line).sortedBy { it.first.severity }.map { (p, x) -> BulbItem(x.label, if (p.severity == Severity.ERROR) BulbKind.ERROR else BulbKind.WARNING) { fix(p, x) } }
+        val missing = f.problems.mapNotNull { p -> p.importFix ?: p.fixes.firstOrNull { it.import != null }?.import }.distinct().size
+        val all = if (missing > 1 && fixes.any { it.title.startsWith("Importar ") }) listOf(BulbItem("Importar tudo o que falta ($missing)", BulbKind.ERROR) { fixImports(f) }) else emptyList()
+        val files = texts
+        val more = withContext(Dispatchers.Default) { index.intentions(f.path, v.text, v.selection.min, v.selection.max, files) }
+        if (f.value.text != v.text || f.value.selection != v.selection) return
+        fun item(x: Intention): BulbItem = BulbItem(x.title, BulbKind.INTENTION, x.children.map { item(it) }) { applyIntention(f, x, files) }
+        val seen = fixes.map { it.title }.toSet()
+        f.bulb.set(fixes.take(1) + all + fixes.drop(1) + more.filter { it.title !in seen }.map { item(it) }, f)
+    }
+    /** [files] são os textos com que a ação foi calculada: as posições dela só valem para esses. */
+    private fun applyIntention(f: OpenFile, x: Intention, files: Map<String, String>) {
+        fun here() = replace(f, Edit(x.apply(f.value.text), x.caretAfter(f.value.selection.min)))
+        if (x.others.isEmpty()) { here(); return }
+        val text = f.value.text
+        // em fila com as ferramentas, para nenhuma apagar o que outra escreveu
+        io {
+            editing.withLock {
+                if (f.value.text != text || x.others.keys.any { texts[it] != files[it] }) { message = "O projeto mudou entretanto. Abre a 💡 outra vez."; return@withLock }
+                val others = x.applyOthers(files)
+                here()
+                rewrite(others)
+                message = "Também mudou " + others.keys.joinToString { it.substringAfterLast('/') }
+            }
+        }
+    }
+
     fun nextProblem(f: OpenFile) {
         val l = f.problems.sortedBy { it.start }
         val p = l.firstOrNull { it.start > f.value.selection.start } ?: l.firstOrNull() ?: run { message = "Sem problemas neste ficheiro"; return }

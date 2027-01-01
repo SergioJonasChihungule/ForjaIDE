@@ -173,6 +173,9 @@ class ProjectIndex {
         return out
     }
 
+    /** As ações da 💡 para a posição ou seleção dada, além das correções de erros. */
+    fun intentions(path: String, text: String, from: Int, to: Int, files: Map<String, String>): List<Intention> = Intentions(path, text, from, to, files, symbols()).find()
+
     /** Funções de extensão conhecidas: só estas fazem sentido importar depois de um ponto. */
     fun extension(n: String) = n in EXT || n in UNITS || symbols().any { it.name == n && it.depth == 0 && it.kind == "fun" }
 

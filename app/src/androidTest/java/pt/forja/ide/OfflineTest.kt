@@ -294,4 +294,27 @@ class OfflineTest {
         ide { a -> val f = a.vm.current!!; val p = f.problems.first { "Tipo incompatível" in it.message }; f.value = f.value.copy(selection = androidx.compose.ui.text.TextRange(p.start)); f.completions = emptyList() }
         tap(By.textContains("toInt()")); await("a correção não resolveu o erro") { v -> v.current!!.value.text.contains("val n: Int = nome.toInt()") && v.current!!.problems.none { "Tipo incompatível" in it.message } }; shot("9-corrigido")
     }
+
+    /** A lâmpada na linha do cursor: corrige erros, abre submenus e altera outros ficheiros. */
+    @Test fun g_lampada() {
+        start(); tap(By.text("Minha app")); await("o ficheiro não abriu", 20_000) { it.current != null }
+        val code = "package com.exemplo.minhaapp\n\nimport androidx.compose.material3.Text\nimport androidx.compose.runtime.Composable\n\n@Composable\nfun Saudar() {\n    Text(\"Bom dia\")\n}\n"
+        fun caret(what: String) {
+            ide { a -> val f = a.vm.current!!; f.value = f.value.copy(selection = androidx.compose.ui.text.TextRange(f.value.text.indexOf(what) + 1)) }; Thread.sleep(1200)
+        }
+        fun code() = ide { it.vm.current!!.value.text }
+        ide { a -> a.vm.apply(a.vm.current!!) { pt.forja.core.Edit(code, 0) } }
+        tap(By.clazz("android.widget.EditText")); caret("Text(\"")
+        tap(By.desc("Ações para esta linha")); see(By.text("Apagar Text")); Thread.sleep(500); shot("10-lampada")
+        assertTrue("O menu não pode fechar o teclado", ide { it.window.decorView.rootWindowInsets.isVisible(android.view.WindowInsets.Type.ime()) })
+        tap(By.text("Envolver com")); see(By.text("Column")); Thread.sleep(500); shot("10-submenu"); tap(By.text("Box")); Thread.sleep(500)
+        assertTrue(code(), code().contains("    Box {\n        Text(\"Bom dia\")\n    }") && code().contains("import androidx.compose.foundation.layout.Box"))
+        caret("Bom dia"); tap(By.desc("Ações para esta linha")); tap(By.text("Extrair para strings.xml (bom_dia)")); Thread.sleep(2500)
+        assertTrue(code(), code().contains("Text(stringResource(R.string.bom_dia))"))
+        assertTrue(File("/sdcard/ForjaProjetos/Minha app/app/src/main/res/values/strings.xml").readText().contains("<string name=\"bom_dia\">Bom dia</string>"))
+        // um nome sem import: lâmpada vermelha com a correção em primeiro lugar
+        ide { a -> a.vm.apply(a.vm.current!!) { pt.forja.core.Edit(code.replace("    Text(", "    Spacer(Modifier)\n    Text("), 0) } }
+        caret("Spacer("); tap(By.desc("Corrigir erro")); see(By.textContains("Importar tudo o que falta")); Thread.sleep(500); shot("10-erro"); tap(By.textContains("Importar tudo o que falta")); Thread.sleep(500)
+        assertTrue(code(), code().contains("import androidx.compose.foundation.layout.Spacer") && code().contains("import androidx.compose.ui.Modifier"))
+    }
 }
