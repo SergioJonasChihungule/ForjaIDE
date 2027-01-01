@@ -86,10 +86,14 @@ object XmlText {
 
     /** O mesmo que [Editing.onType], com as regras do XML. */
     fun onType(old: Edit, new: Edit): Edit {
-        if (new.start != new.end || old.start != old.end) return new
+        if (old.start != old.end) return Pairs.wrapped(old, new, code = false) ?: new
+        if (new.start != new.end) return new
         val at = new.start - 1
         val typed = new.text.length == old.text.length + 1 && at == old.start && at >= 0 && new.text.startsWith(old.text.substring(0, at)) && new.text.endsWith(old.text.substring(at))
         if (typed) typed(old, new, at)?.let { return it }
+        // parênteses e chavetas dentro de um valor ou do texto: `@{ }`, `(...)`
+        if (typed && new.text[at] in "([{)]}") at(old.text, at).let { p -> if (p.spot == XmlSpot.VALUE || p.spot == XmlSpot.TEXT) Pairs.typed(old.text, at, new.text[at], code = false)?.let { return it } }
+        if (old.text.getOrNull(new.start) in setOf('(', '[', '{')) Pairs.erased(old, new)?.let { return it }
         // apagar a primeira aspa de um valor vazio leva a outra
         if (new.text.length == old.text.length - 1 && new.start == old.start - 1 && old.text.startsWith("=\"\"", new.start - 1)) return Edit(new.text.removeRange(new.start, new.start + 1), new.start)
         return paired(old, new)

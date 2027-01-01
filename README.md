@@ -16,7 +16,7 @@ Um assistente pede o acesso a todos os ficheiros (opcional) e descarrega as ferr
 
 | Área | Funções |
 |---|---|
-| Editor | Realce de Kotlin, XML, JSON, YAML e TOML, separadores, fecho automático, indentação, anular e refazer, formatação, procurar e substituir, ocorrências e parênteses realçados, amostras de cor, atalhos de teclado físico |
+| Editor | Realce de Kotlin, XML, JSON, YAML e TOML, separadores, fecho automático de parênteses, chavetas, aspas e `<>` (também à volta do que está selecionado), indentação, anular e refazer, formatação, procurar e substituir, ocorrências e parênteses realçados, amostras de cor, atalhos de teclado físico |
 | Assistência | O compilador de Kotlin corre em segundo plano: erros de tipos e de sintaxe, regras do Compose, sugestões com membros, extensões, argumentos com nome e variáveis em strings, parâmetros da chamada, correções com um toque (importar, converter, criar função, implementar membros, completar `when`, `@OptIn`…) |
 | XML | Sugestões em layouts, manifesto, valores, drawables, menus, animações e navegação: elementos, atributos que cada vista aceita (conforme o layout que a contém), valores, recursos do projeto com amostra de cor, permissões, classes e estilos. Os atributos `app:` vêm das bibliotecas do projeto, depois de descarregadas. Fecha as tags, põe as aspas e o `xmlns`, muda as duas pontas de uma tag ao mesmo tempo, formata e comenta |
 | 💡 Ações | Lâmpada na linha do cursor (ou `Alt+Enter`): corrigir erros, envolver com Box/Column/Row, retirar o widget de fora, extrair textos para `strings.xml`, criar `@Preview`, juntar `modifier`, `remember`, converter `if` em `when`, nomes nos argumentos e mais |

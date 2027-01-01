@@ -511,6 +511,21 @@ class OfflineTest {
         }
     }
 
+    /** Os pares fecham-se com o teclado e com a barra de símbolos, e envolvem o que estiver selecionado. */
+    @Test fun g_fechaPares() {
+        start(); tap(By.text("Minha app")); await("o ficheiro não abriu", 20_000) { it.current != null }
+        fun text() = ide { it.vm.current!!.value.text }
+        val code = text()
+        ide { a -> a.vm.apply(a.vm.current!!) { Edit("\n", 0) } }
+        tap(By.clazz("android.widget.EditText")); ide { a -> val f = a.vm.current!!; f.value = f.value.copy(selection = androidx.compose.ui.text.TextRange(0)) }; Thread.sleep(500)
+        type("f("); assertEquals("f()\n", text()); type("\"a \${"); assertEquals("f(\"a \${}\")\n", text())
+        // escrever os fechos passa por cima dos que já lá estão
+        type("1}\")"); assertEquals("f(\"a \${1}\")\n", text())
+        ide { a -> a.vm.insert(a.vm.current!!, "[") }; assertEquals("f(\"a \${1}\")[]\n", text()); d.pressDelete(); Thread.sleep(300); assertEquals("f(\"a \${1}\")\n", text())
+        ide { a -> val f = a.vm.current!!; f.value = f.value.copy(selection = androidx.compose.ui.text.TextRange(0, 1)); a.vm.insert(f, "(") }; assertEquals("(f)(\"a \${1}\")\n", text()); shot("9-pares")
+        ide { a -> a.vm.apply(a.vm.current!!) { Edit(code, 0) } }
+    }
+
     /** Um layout escrito no teclado, só com as sugestões, e outro com o que já há no projeto. */
     @Test fun g_xmlComSugestoes() {
         start(); tap(By.text("Minha app")); await("o ficheiro não abriu", 20_000) { it.current != null }

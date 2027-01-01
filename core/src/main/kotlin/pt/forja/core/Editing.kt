@@ -5,7 +5,6 @@ data class Edit(val text: String, val start: Int, val end: Int = start)
 
 object Editing {
     private const val UNIT = "    "
-    private val PAIRS = mapOf('(' to ')', '[' to ']', '{' to '}', '"' to '"')
 
     /** Diz se [at] está entre os parênteses de uma chamada, `nome(…`. */
     fun insideCall(s: String, at: Int): Boolean {
@@ -127,33 +126,28 @@ object Editing {
     fun lineOf(s: String, i: Int): Int { var n = 1; for (k in 0 until minOf(i, s.length)) if (s[k] == '\n') n++; return n }
     fun offsetOfLine(s: String, line: Int): Int { var i = 0; repeat(line - 1) { val n = s.indexOf('\n', i); if (n < 0) return i; i = n + 1 }; return i }
 
-    /** Aplica fecho automático de pares e indentação quando foi escrito um único caráter. */
-    fun onType(old: Edit, new: Edit): Edit {
-        if (new.start != new.end || old.start != old.end) return new
+    private val CODE = setOf("kt", "kts", "java", "gradle", "json", "aidl")
+    /** O ficheiro [path] tem textos, comentários e parênteses como o Kotlin? */
+    fun isCode(path: String) = path.substringAfterLast('.', "").lowercase() in CODE
+
+    /** Aplica fecho automático de pares ([Pairs]) e indentação quando foi escrito um único caráter. */
+    fun onType(old: Edit, new: Edit, code: Boolean = true): Edit {
+        if (old.start != old.end) return Pairs.wrapped(old, new, code) ?: new
+        if (new.start != new.end) return new
         val at = new.start - 1
         val typed = new.text.length == old.text.length + 1 && at == old.start && at >= 0 && new.text.startsWith(old.text.substring(0, old.start)) && new.text.endsWith(old.text.substring(old.start))
         if (typed) {
             val c = new.text[at]
-            val next = new.text.getOrNull(at + 1)
             if (c == '\n') return newline(new, at)
-            if (next == c && c in ")]}\"" && (c != '"' || at == 0 || new.text[at - 1] != '\\')) return Edit(old.text, at + 1)
+            Pairs.typed(old.text, at, c, code)?.let { return it }
             if (c == '}' && new.text.substring(lineStart(new.text, at), at).isBlank()) {
                 val ls = lineStart(new.text, at)
                 val ind = new.text.substring(ls, at)
                 if (ind.length >= 4) return Edit(new.text.removeRange(ls, ls + 4), at - 3)
             }
-            val close = PAIRS[c]
-            if (close != null && (next == null || next.isWhitespace() || next in ")]},;") && !(c == '"' && at > 0 && (new.text[at - 1].isLetterOrDigit() || new.text[at - 1] == '"')))
-                return Edit(new.text.substring(0, at + 1) + close + new.text.substring(at + 1), at + 1)
             return new
         }
-        // apagar o primeiro elemento de um par vazio
-        if (new.text.length == old.text.length - 1 && new.start == old.start - 1 && new.start >= 0) {
-            val c = old.text.getOrNull(new.start)
-            if (c != null && PAIRS[c] != null && PAIRS[c] == old.text.getOrNull(old.start) && new.text.getOrNull(new.start) == PAIRS[c])
-                return Edit(new.text.removeRange(new.start, new.start + 1), new.start)
-        }
-        return new
+        return Pairs.erased(old, new) ?: new
     }
 
     private fun newline(n: Edit, at: Int): Edit {
