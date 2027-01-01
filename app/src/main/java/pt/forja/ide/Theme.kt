@@ -8,6 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import pt.forja.core.Severity
 import pt.forja.core.Style
 
 private val Dark = darkColorScheme(
@@ -29,18 +30,22 @@ private val Light = lightColorScheme(
     error = Color(0xFFB3271B), onError = Color.White
 )
 
-class CodeColors(private val m: Map<Style, Color>) { operator fun get(s: Style) = m.getValue(s) }
+/** Cores do código e dos problemas. O amarelo dos avisos não é o `secondary`, que é igual ao das palavras-chave. */
+class CodeColors(private val m: Map<Style, Color>, private val error: Color, private val warning: Color) {
+    operator fun get(s: Style) = m.getValue(s)
+    operator fun get(s: Severity) = when (s) { Severity.ERROR -> error; Severity.WARNING -> warning }
+}
 
 private val DarkCode = CodeColors(mapOf(
     Style.KEYWORD to Color(0xFFE0B98C), Style.STRING to Color(0xFFA9D18E), Style.NUMBER to Color(0xFF82C4E0), Style.COMMENT to Color(0xFF888DA8),
     Style.ANNOTATION to Color(0xFFD6CB74), Style.FUNCTION to Color(0xFF9DC4F0), Style.TYPE to Color(0xFFD9DFEE), Style.COMPOSABLE to Color(0xFF8ED1B5),
     Style.PROPERTY to Color(0xFFD5B4DC), Style.TAG to Color(0xFFE0B98C), Style.ATTR to Color(0xFF9DC4F0), Style.PUNCT to Color(0xFFACB0C6)
-))
+), error = Color(0xFFFF5F57), warning = Color(0xFFF5C542))
 private val LightCode = CodeColors(mapOf(
     Style.KEYWORD to Color(0xFF8A4B08), Style.STRING to Color(0xFF3B6B1E), Style.NUMBER to Color(0xFF0B648A), Style.COMMENT to Color(0xFF646980),
     Style.ANNOTATION to Color(0xFF766A00), Style.FUNCTION to Color(0xFF1F5AA0), Style.TYPE to Color(0xFF2A3550), Style.COMPOSABLE to Color(0xFF23694F),
     Style.PROPERTY to Color(0xFF7A3D86), Style.TAG to Color(0xFF8A4B08), Style.ATTR to Color(0xFF1F5AA0), Style.PUNCT to Color(0xFF50546B)
-))
+), error = Color(0xFFD11F1F), warning = Color(0xFF8F6200))
 
 val LocalCode = staticCompositionLocalOf { DarkCode }
 

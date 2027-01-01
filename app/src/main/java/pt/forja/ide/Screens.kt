@@ -404,7 +404,7 @@ private fun ProblemList(vm: IdeViewModel, l: List<Problem>, empty: String) {
         items(l) { p ->
             Column(Modifier.fillMaxWidth().clickable(enabled = p.file.isNotEmpty()) { vm.openFile(p.file, p.line) }.padding(vertical = 4.dp)) {
                 Column(Modifier.padding(horizontal = 12.dp)) {
-                    Text(p.message, style = MaterialTheme.typography.bodyMedium, color = if (p.severity == Severity.ERROR) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.secondary)
+                    Text(p.message, style = MaterialTheme.typography.bodyMedium, color = LocalCode.current[p.severity])
                     if (p.file.isNotEmpty()) Text("${p.file.substringAfterLast('/')}, linha ${p.line}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 if (p.fixes.isNotEmpty()) FixChips(p.fixes.map { p to it }, vm::fix)

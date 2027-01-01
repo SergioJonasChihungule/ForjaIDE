@@ -24,11 +24,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isAltPressed
@@ -52,7 +57,6 @@ import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
@@ -63,6 +67,7 @@ import kotlinx.coroutines.flow.filterNotNull
 import pt.forja.core.Editing
 import pt.forja.core.Highlighter
 import pt.forja.core.Lexer
+import pt.forja.core.Problem
 import pt.forja.core.Severity
 import pt.forja.core.Span
 import pt.forja.core.Style
@@ -104,8 +109,8 @@ private fun CodeArea(vm: IdeViewModel, f: OpenFile, modifier: Modifier) {
     val found = remember(text, vm.finding, vm.findText, vm.findCase) { vm.matches(text) }
     val word = remember(text, f.value.selection) { if (f.value.selection.start != f.value.selection.end) null else vm.word()?.takeIf { it.length > 1 && it !in Lexer.KEYWORDS } }
     val marks = remember(text, f.value.selection, found, from, to) { found.map { it.first to it.last + 1 } + braces(text, f.value.selection.start) + same(text, word, from, to) }
-    val transform = remember(text, spans, from, to, problems, marks, colors, cs) {
-        VisualTransformation { t -> TransformedText(paint(t.text, spans, from, to, colors, problems.filter { it.end <= t.text.length }.map { Triple(it.start, it.end, it.severity == Severity.ERROR) }, marks, cs), OffsetMapping.Identity) }
+    val transform = remember(text, spans, from, to, marks, colors, cs) {
+        VisualTransformation { t -> TransformedText(paint(t.text, spans, from, to, colors, marks, cs), OffsetMapping.Identity) }
     }
     val line = remember(text, f.value.selection) { Editing.lineOf(text, f.value.selection.start) }
 
@@ -128,11 +133,11 @@ private fun CodeArea(vm: IdeViewModel, f: OpenFile, modifier: Modifier) {
     val stops = remember(text, vm.breakpoints.list) { vm.breakpoints.lines(f) }
     val halted = DebugLink.stop?.takeIf { it.file == f.path }?.line
     Row(Modifier.fillMaxSize().verticalScroll(vs)) {
-        val worst = remember(problems) { problems.groupBy { it.line }.mapValues { (_, l) -> l.any { it.severity == Severity.ERROR } } }
+        val worst = remember(problems) { problems.groupBy { it.line }.mapValues { (_, l) -> l.minOf { it.severity } } }
         Text(
             buildAnnotatedString {
                 for (i in 1..lines) {
-                    val c = when (worst[i]) { true -> cs.error; false -> cs.secondary; null -> if (i == line) cs.onSurface else cs.outline }
+                    val c = worst[i]?.let { colors[it] } ?: if (i == line) cs.onSurface else cs.outline
                     val a = length; append(i.toString()); addStyle(SpanStyle(color = c), a, length)
                     if (i < lines) append('\n')
                 }
@@ -151,7 +156,7 @@ private fun CodeArea(vm: IdeViewModel, f: OpenFile, modifier: Modifier) {
             BasicTextField(
                 value = f.value, onValueChange = { vm.onEdit(f, it) }, textStyle = style, cursorBrush = SolidColor(cs.primary), visualTransformation = transform, onTextLayout = { f.layout = it },
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = KeyboardType.Ascii),
-                modifier = Modifier.onFocusChanged { f.focused = it.isFocused }.widthIn(min = 1200.dp).padding(start = 8.dp, end = 80.dp, top = 8.dp, bottom = 200.dp).onPreviewKeyEvent { k -> shortcut(vm, f, k) }
+                modifier = Modifier.onFocusChanged { f.focused = it.isFocused }.widthIn(min = 1200.dp).padding(start = 8.dp, end = 80.dp, top = 8.dp, bottom = 200.dp).squiggles(f, problems, from, to, colors).onPreviewKeyEvent { k -> shortcut(vm, f, k) }
             )
         }
     }
@@ -208,7 +213,7 @@ private fun FollowCursor(f: OpenFile, density: Density) {
     }
 }
 
-private fun paint(t: String, spans: List<Span>, from: Int, to: Int, c: CodeColors, problems: List<Triple<Int, Int, Boolean>>, marks: List<Pair<Int, Int>>, cs: ColorScheme): AnnotatedString = buildAnnotatedString {
+private fun paint(t: String, spans: List<Span>, from: Int, to: Int, c: CodeColors, marks: List<Pair<Int, Int>>, cs: ColorScheme): AnnotatedString = buildAnnotatedString {
     append(t)
     for (s in spans) {
         if (s.end <= from) continue
@@ -216,7 +221,40 @@ private fun paint(t: String, spans: List<Span>, from: Int, to: Int, c: CodeColor
         if (s.end <= t.length) addStyle(SpanStyle(color = c[s.style], fontStyle = if (s.style == Style.COMMENT) FontStyle.Italic else null), s.start, s.end)
     }
     for ((a, b) in marks) if (b > from && a < to && b <= t.length) addStyle(SpanStyle(background = cs.primary.copy(alpha = 0.22f)), a, b)
-    for ((a, b, e) in problems) if (b > from && a < to && a < b) addStyle(SpanStyle(textDecoration = TextDecoration.Underline, background = (if (e) cs.error else cs.secondary).copy(alpha = 0.18f)), a, b)
+}
+
+/**
+ * Sublinhado ondulado: vermelho nos erros, amarelo nos avisos. É desenhado à parte porque o sublinhado do texto sai sempre
+ * com a cor da letra; assim também não se volta a medir o texto quando os problemas mudam.
+ */
+private fun Modifier.squiggles(f: OpenFile, problems: List<Problem>, from: Int, to: Int, colors: CodeColors) = drawWithCache {
+    val l = f.layout
+    // os erros ficam por cima: onde coincidem com um aviso, tapam-no
+    val waves = if (l == null) emptyList() else listOf(Severity.WARNING, Severity.ERROR).map { s ->
+        val path = Path()
+        for (p in problems) if (p.severity == s && p.end >= from && p.start <= to)
+            for ((a, b) in Editing.underlines(l.layoutInput.text.text, maxOf(p.start, from), minOf(p.end, to))) path.wave(l, a, b)
+        colors[s] to path
+    }
+    val stroke = Stroke(1.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+    onDrawBehind { for ((c, path) in waves) drawPath(path, c, style = stroke) }
+}
+
+private fun Path.wave(l: TextLayoutResult, a: Int, b: Int) {
+    val row = l.getLineForOffset(a)
+    val bottom = l.getLineBottom(row)
+    val h = bottom - l.getLineTop(row)
+    val half = h * 0.14f
+    if (half <= 0f) return
+    // a onda depende só de x, para duas sobrepostas coincidirem
+    fun y(x: Float): Float { val k = (x / half) % 2f; return bottom - h * 0.11f + h * 0.06f * (1f - 2f * if (k <= 1f) k else 2f - k) }
+    val start = l.getHorizontalPosition(a, true)
+    // um parêntese em falta no fim da linha não tem largura: fica com uma onda visível
+    val end = maxOf(l.getHorizontalPosition(b, true), start + half * 3)
+    moveTo(start, y(start))
+    var k = (start / half).toInt() + 1
+    while (k * half < end) { lineTo(k * half, y(k * half)); k++ }
+    lineTo(end, y(end))
 }
 
 /** Sugestões por baixo do cursor (ou por cima, se lá houver mais espaço) e parâmetros da chamada do outro lado. */
@@ -340,7 +378,7 @@ fun LineFixes(vm: IdeViewModel, f: OpenFile) {
     val l = vm.fixesAt(f, line)
     val p = l.firstOrNull()?.first ?: f.problems.filter { it.line == line }.minByOrNull { if (at in it.start..it.end) it.end - it.start else 100_000 } ?: return
     Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 6.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(vertical = if (l.isEmpty()) 6.dp else 0.dp)) {
-        Text(p.message, Modifier.padding(start = 12.dp, end = 12.dp, top = if (l.isEmpty()) 0.dp else 6.dp), style = MaterialTheme.typography.bodySmall, color = if (p.severity == Severity.ERROR) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.secondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(p.message, Modifier.padding(start = 12.dp, end = 12.dp, top = if (l.isEmpty()) 0.dp else 6.dp), style = MaterialTheme.typography.bodySmall, color = LocalCode.current[p.severity], maxLines = 2, overflow = TextOverflow.Ellipsis)
         if (l.isNotEmpty()) FixChips(l, vm::fix)
     }
 }

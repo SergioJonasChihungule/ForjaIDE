@@ -213,7 +213,7 @@ private fun InspectPage(vm: IdeViewModel) {
     val e = l.count { it.severity == Severity.ERROR }
     Text("${if (e == 1) "1 erro" else "$e erros"}, ${if (l.size - e == 1) "1 aviso" else "${l.size - e} avisos"}", Modifier.padding(horizontal = 16.dp, vertical = 4.dp), style = MaterialTheme.typography.labelLarge)
     LazyColumn(Modifier.fillMaxSize()) {
-        items(l) { p -> Line(p.message, if (vm.allTexts.containsKey(p.file)) "${p.file.substringAfterLast('/')}, linha ${p.line}" else p.file.substringAfterLast('/'), if (p.severity == Severity.ERROR) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.secondary) { if (vm.allTexts.containsKey(p.file)) { s.hide(); vm.openFile(p.file, p.line) } } }
+        items(l) { p -> Line(p.message, if (vm.allTexts.containsKey(p.file)) "${p.file.substringAfterLast('/')}, linha ${p.line}" else p.file.substringAfterLast('/'), LocalCode.current[p.severity]) { if (vm.allTexts.containsKey(p.file)) { s.hide(); vm.openFile(p.file, p.line) } } }
     }
 }
 

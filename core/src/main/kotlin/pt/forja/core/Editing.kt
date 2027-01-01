@@ -109,6 +109,21 @@ object Editing {
 
     fun lineStart(s: String, i: Int) = s.lastIndexOf('\n', i - 1) + 1
     fun lineEnd(s: String, i: Int) = s.indexOf('\n', i).let { if (it < 0) s.length else it }
+    /** Partes de [a] a [b] a sublinhar, uma por linha e sem os espaços das pontas. Se não houver nada visível, o próprio ponto [a]. */
+    fun underlines(s: String, a: Int, b: Int): List<Pair<Int, Int>> {
+        val from = a.coerceIn(0, s.length); val to = b.coerceIn(from, s.length)
+        val out = ArrayList<Pair<Int, Int>>()
+        var i = from
+        while (i < to) {
+            val end = minOf(lineEnd(s, i), to)
+            var x = i; var y = end
+            while (x < y && s[x].isWhitespace()) x++
+            while (y > x && s[y - 1].isWhitespace()) y--
+            if (x < y) out.add(x to y)
+            i = end + 1
+        }
+        return out.ifEmpty { listOf(from to from) }
+    }
     fun lineOf(s: String, i: Int): Int { var n = 1; for (k in 0 until minOf(i, s.length)) if (s[k] == '\n') n++; return n }
     fun offsetOfLine(s: String, line: Int): Int { var i = 0; repeat(line - 1) { val n = s.indexOf('\n', i); if (n < 0) return i; i = n + 1 }; return i }
 
