@@ -28,7 +28,7 @@ class ForjaApp : Application() {
 }
 
 class MainActivity : ComponentActivity() {
-    private val vm: IdeViewModel by viewModels()
+    internal val vm: IdeViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

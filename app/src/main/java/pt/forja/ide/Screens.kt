@@ -367,7 +367,8 @@ private fun Panels(vm: IdeViewModel) {
                 }
             }
         }
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+        // com o teclado aberto, as linhas de código precisam mais deste espaço
+        if (!WindowInsets.isImeVisible) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
             Panel.entries.forEach { p ->
                 TextButton(onClick = { vm.panel = if (vm.panel == p) null else p }) {
                     val n = if (p == Panel.PROBLEMS && problems.isNotEmpty()) " ${problems.size}" else ""
