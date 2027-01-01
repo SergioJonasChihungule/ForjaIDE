@@ -322,6 +322,39 @@ class ProjectIndex {
         return Edit(r, pos + (r.length - t.length))
     }
 
+    /**
+     * O que Enter escolhe na lista, ou null se deve só mudar de linha: com a palavra já completa ou ao dar um nome novo,
+     * aceitar a primeira sugestão estragava o que se escreveu. Uma linha escolhida com as setas ([chosen] > 0) é sempre aceite.
+     */
+    fun onEnter(s: String, at: Int, list: List<Completion>, chosen: Int): Completion? {
+        val first = list.getOrNull(chosen) ?: return null
+        fun changes(c: Completion) = apply(s, at, c).text != s
+        if (chosen > 0) return first.takeIf(::changes)
+        if (first.start >= 0) {
+            if (first.start > at) return null
+            val typed = s.substring(first.start, at)
+            // depois de um espaço a lista aparece sozinha: Enter continua a servir para pôr o atributo na linha seguinte
+            if (typed.isEmpty() && s.getOrNull(at - 1)?.isWhitespace() != false) return null
+            return (list.firstOrNull { it.label == typed } ?: first).takeIf(::changes)
+        }
+        var a = at
+        while (a > 0 && (s[a - 1].isLetterOrDigit() || s[a - 1] == '_')) a--
+        val word = s.substring(a, at)
+        if (word.isEmpty()) return first.takeIf(::changes)
+        val before = s.substring(Editing.lineStart(s, a), a).trimEnd()
+        if (NAMING.containsMatchIn(before)) return null
+        val exact = list.filter { it.label == word }
+        if (exact.isNotEmpty()) {
+            if (word in Lexer.KEYWORDS || exact.any { it.detail == "palavra-chave" || !changes(it) }) return null
+            return exact.first().takeIf { it.import != null || !before.endsWith(":") }
+        }
+        // um nome que já existe está completo, mesmo que haja outros mais compridos
+        if (word in Lexer.KEYWORDS || symbols().any { it.name == word } || Lexer.lex(s).any { it.type == T.IDENT && it.text == word && at !in it.start..it.end }) return null
+        // a lista pode ser ainda a da letra anterior
+        return list.firstOrNull { fits(it.label, word) }?.takeIf(::changes)
+    }
+    private fun fits(l: String, p: String): Boolean { var i = 0; for (c in l) if (i < p.length && c.equals(p[i], true)) i++; return i == p.length }
+
     private fun score(l: String, p: String): Int? {
         if (l.startsWith(p)) return 0
         if (l.startsWith(p, true)) return 1
@@ -368,6 +401,7 @@ class ProjectIndex {
             "background", "border", "clickable", "combinedClickable", "horizontalScroll", "verticalScroll", "clip", "alpha", "shadow", "rotate", "scale", "drawBehind", "blur",
             "graphicsLayer", "testTag", "semantics", "animateContentSize", "collectAsState", "collectAsStateWithLifecycle", "launch", "asStateFlow", "update", "currentBackStackEntryAsState"
         )
+        private val NAMING = Regex("\\b(?:val|var|fun|class|object|interface|typealias|package)$")
         private val COMMON = listOf(
             "let { | }", "also { | }", "apply { | }", "run { | }", "map { | }", "filter { | }", "forEach { | }", "size|", "isEmpty()|", "isNotEmpty()|", "first()|", "last()|",
             "firstOrNull()|", "find { | }", "any { | }", "sortedBy { | }", "joinToString()|", "toString()|", "value|", "copy(|)", "length|", "uppercase()|", "lowercase()|", "trim()|", "add(|)", "remove(|)", "collectAsState()|"

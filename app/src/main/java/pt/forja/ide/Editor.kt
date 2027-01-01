@@ -329,13 +329,11 @@ private fun matching(s: String, at: Int): Int? {
 private fun shortcut(vm: IdeViewModel, f: OpenFile, k: androidx.compose.ui.input.key.KeyEvent): Boolean {
     if (k.type != KeyEventType.KeyDown) return false
     if (f.bulb.key(k.key, f)) return true
-    if (f.completions.isNotEmpty() && !k.isCtrlPressed) when (k.key) {
+    if (f.completions.isNotEmpty() && !k.isCtrlPressed && !k.isAltPressed) when (k.key) {
         Key.DirectionDown -> { f.chosen = (f.chosen + 1) % f.completions.size; return true }
         Key.DirectionUp -> { f.chosen = (f.chosen + f.completions.size - 1) % f.completions.size; return true }
         Key.Enter -> {
-            val c = f.completions[f.chosen.coerceIn(f.completions.indices)]
-            // com a palavra já completa, Enter é só uma mudança de linha
-            if (vm.changes(f, c)) { vm.accept(f, c); return true }
+            if (vm.enter(f)) return true
             f.completions = emptyList(); return false
         }
         Key.Escape -> { f.completions = emptyList(); return true }

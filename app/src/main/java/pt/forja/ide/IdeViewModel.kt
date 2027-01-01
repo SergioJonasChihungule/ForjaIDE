@@ -355,6 +355,8 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
             if (v.selection != f.value.selection) { f.completions = emptyList(); f.value = v; cursorMoved(f) } else f.value = v
             return
         }
+        // o teclado do ecrã não envia a tecla Enter: escreve logo a mudança de linha
+        if (f.completions.isNotEmpty() && old.start == old.end && v.text.length == old.text.length + 1 && v.text.getOrNull(old.start) == '\n' && v.text == old.text.replaceRange(old.start, old.start, "\n") && enter(f)) return
         val new = Edit(v.text, v.selection.start, v.selection.end)
         val e = if (f.xml) XmlText.onType(old, new) else Editing.onType(old, new)
         f.shift(old.text, e.text)
@@ -393,7 +395,11 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
         replace(f, Edit(t, at.coerceIn(0, t.length)))
         preview.follow(file, at)
     }
-    fun changes(f: OpenFile, c: Completion) = index.apply(f.value.text, f.value.selection.start, c).text != f.value.text
+    /** Enter com a lista aberta. Devolve false quando deve só mudar de linha. */
+    fun enter(f: OpenFile): Boolean {
+        val c = index.onEnter(f.value.text, f.value.selection.start, f.completions, f.chosen.coerceIn(f.completions.indices)) ?: return false
+        accept(f, c); return true
+    }
     // ---- lâmpada ----
 
     /** Junta o que se pode fazer na linha do cursor: primeiro as correções de erros, depois as de avisos e por fim as outras ações. */

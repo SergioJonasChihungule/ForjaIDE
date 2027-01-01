@@ -134,6 +134,26 @@ class ToolsTest {
         assertEquals("{nome}|", c("fun f(nome: String) { print(\"$d|abc\") }")[0].insert)
         assertTrue(c("fun f(nome: String) { print(\"custa no|\") }").isEmpty())
     }
+    /** Enter aceita a sugestão, mas não estraga uma palavra completa nem um nome novo. */
+    @Test fun enterNasSugestoes() {
+        val ix = ProjectIndex()
+        fun enter(s: String, chosen: Int = 0): String? {
+            val i = s.indexOf('|'); val t = s.removeRange(i, i + 1); ix.update(mapOf("A.kt" to t))
+            return ix.onEnter(t, i, ix.complete("A.kt", t, i), chosen)?.let { ix.apply(t, i, it).text }
+        }
+        val r = enter("package a\n\nfun T() {\n    Colu|\n}\n")!!
+        assertTrue(r, r.contains("import androidx.compose.foundation.layout.Column\n") && r.contains("\n    Column"))
+        assertTrue(enter("fun T() {\n    Column|\n}\n")!!.contains("layout.Column\n"))
+        assertTrue(enter("fun calcular() {}\nfun T() {\n    calc|\n}")!!.contains("    calcular()\n"))
+        assertEquals(null, enter("fun T() {\n    val nome = 1\n    val nomeCompleto = 2\n    val x = nome|\n}"))
+        assertTrue(enter("fun T() {\n    val nome = 1\n    val nomeCompleto = 2\n    val nomeProprio = 3\n    val x = nome|\n}", 1) != null)
+        for (x in listOf("return|", "if (a) b else|", "val colu|", "class Colu|", "val x = null|", "val x = 1|")) assertEquals(x, null, enter("fun T() {\n    $x\n}"))
+        // a lista ainda é a da letra anterior
+        val t = "fun T() {\n    Colx\n}"; assertEquals(null, ix.onEnter(t, t.indexOf("x\n") + 1, listOf(Completion("Column", "", "Column(|)")), 0))
+        // XML: depois de um espaço, Enter muda de linha; a meio de um nome, aceita
+        val x = "<Button "; val a = Completion("android:text", "", "android:text=\"|\"", kind = "attr", start = 8)
+        assertEquals(null, ix.onEnter(x, 8, listOf(a), 0)); assertEquals(a, ix.onEnter(x + "tex", 11, listOf(a), 0))
+    }
     @Test fun refatorar() {
         fun sel(s: String): Edit { val a = s.indexOf('<'); val b = s.indexOf('>'); return Edit(s.removeRange(b, b + 1).removeRange(a, a + 1), a, b - 1) }
         assertEquals("    if () {\n        a()\n        b()\n    }\nc", Editing.surround(sel("    <a()\n    b()>\nc"), Editing.SURROUND[0].second).text)

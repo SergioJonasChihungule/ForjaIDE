@@ -481,6 +481,22 @@ class OfflineTest {
         assertTrue(code(), code().contains("import androidx.compose.foundation.layout.Spacer") && code().contains("import androidx.compose.ui.Modifier"))
     }
 
+    /** Enter aceita a sugestão com um teclado físico e com o do ecrã, que só escreve a mudança de linha. */
+    @Test fun g_enterAceitaSugestao() {
+        start(); tap(By.text("Minha app")); await("o ficheiro não abriu", 20_000) { it.current != null }
+        fun text() = ide { it.vm.current!!.value.text }
+        for (screen in listOf(true, false)) {
+            val code = "package com.exemplo.minhaapp\n\nimport androidx.compose.runtime.Composable\n\n@Composable\nfun Saudar() {\n    \n}\n"
+            ide { a -> a.vm.apply(a.vm.current!!) { Edit(code, 0) } }
+            tap(By.clazz("android.widget.EditText"))
+            ide { a -> val f = a.vm.current!!; f.value = f.value.copy(selection = androidx.compose.ui.text.TextRange(code.indexOf("\n}"))) }; Thread.sleep(500)
+            type("Colu"); await("não sugeriu Column em ${text()}", 20_000) { v -> v.current!!.completions.firstOrNull()?.label == "Column" }
+            if (screen) ide { a -> val f = a.vm.current!!; val at = f.value.selection.start; a.vm.onEdit(f, androidx.compose.ui.text.input.TextFieldValue(f.value.text.replaceRange(at, at, "\n"), androidx.compose.ui.text.TextRange(at + 1))) } else type("\n")
+            Thread.sleep(500)
+            assertTrue(text(), text().contains("import androidx.compose.foundation.layout.Column\n") && text().contains("\n    Column") && !text().contains("Colu\n"))
+        }
+    }
+
     /** Um layout escrito no teclado, só com as sugestões, e outro com o que já há no projeto. */
     @Test fun g_xmlComSugestoes() {
         start(); tap(By.text("Minha app")); await("o ficheiro não abriu", 20_000) { it.current != null }
