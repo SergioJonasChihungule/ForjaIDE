@@ -115,14 +115,14 @@ private fun CodeArea(vm: IdeViewModel, f: OpenFile, modifier: Modifier) {
     FollowCursor(f, density)
 
     // o que flutua sobre o fundo do editor não conta como espaço visível: o cursor e as sugestões ficam por cima
-    var size by remember(f) { mutableStateOf(IntSize.Zero) }
-    LaunchedEffect(f, size, vm.cover) { f.window = IntSize(size.width, (size.height - vm.cover).coerceAtLeast(0)) }
+    var whole by remember(f) { mutableStateOf(IntSize.Zero) }
+    LaunchedEffect(f, whole, vm.cover) { f.window = IntSize(whole.width, (whole.height - vm.cover).coerceAtLeast(0)) }
 
     // o Compose tentaria mostrar o campo de texto inteiro e mexia o ecrã sozinho; quem segue o cursor é FollowCursor
     CompositionLocalProvider(LocalBringIntoViewSpec provides STILL) {
     val swatches = remember(text) { if (text.length > MAX_HIGHLIGHT) emptyList() else COLOR.findAll(text).map { Editing.lineOf(text, it.range.first) to Color(it.groupValues[1].toLong(16)) }.toList() }
     var gutter by remember { mutableIntStateOf(0) }
-    Box(modifier.background(cs.surface).onSizeChanged { size = it }) {
+    Box(modifier.background(cs.surface).onSizeChanged { whole = it }) {
     Row(Modifier.fillMaxSize().verticalScroll(vs)) {
         val worst = remember(problems) { problems.groupBy { it.line }.mapValues { (_, l) -> l.any { it.severity == Severity.ERROR } } }
         Text(
