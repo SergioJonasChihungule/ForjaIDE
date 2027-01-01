@@ -121,7 +121,11 @@ class Workbench(private val vm: IdeViewModel, private val app: Application, priv
     /** Nome do remoto novo, à espera do endereço. */
     var naming by mutableStateOf<String?>(null)
 
+    /** Porque falhou a última operação do Git: fica à vista no painel até se fechar ou outra correr bem. */
+    var failed by mutableStateOf<String?>(null)
+
     private fun forgetGit() {
+        failed = null
         seeker?.cancel(); seeker = null; seeking = false; seen = 0; trouble = null
         hasGit = false; status = null; commits = emptyList(); last = null; narrow = null; onlyPath = null; onlyBranch = null; limit = PAGE
         branches = emptyList(); stashes = emptyList(); tags = emptyList(); remotes = emptyList(); diff = null; blame = null; naming = null; draft = ""
@@ -159,23 +163,27 @@ class Workbench(private val vm: IdeViewModel, private val app: Application, priv
         if (onlyBranch != null && r.branches.none { it.name == onlyBranch && !it.current }) onlyBranch = null
         hasGit = true; status = r.status; last = r.last; commits = r.commits; narrow = r.narrow; branches = r.branches; stashes = r.stashes; tags = r.tags; remotes = r.remotes
     }
+    private suspend fun attempt(g: Git, f: (Git) -> String?) {
+        failed = null
+        try { withContext(Dispatchers.IO) { f(g) }?.let { vm.message = it } } catch (e: CancellationException) { throw e } catch (e: Exception) { failed = e.message ?: e.javaClass.simpleName; throw e }
+    }
     /** [files] se a operação mexe nos ficheiros do projeto: o editor volta a lê-los. */
     private fun git(files: Boolean = false, f: (Git) -> String?) = go(files) {
         val g = git ?: return@go
         vm.saveAll()
-        try { withContext(Dispatchers.IO) { f(g) }?.let { vm.message = it } } finally { if (files) vm.sync(false).join(); load() }
+        try { attempt(g, f) } finally { if (files) vm.sync(false).join(); load() }
     }
     /** Fala com o servidor. Espera pelo [seeker], para não mexerem os dois nos mesmos ramos. */
     private fun online(files: Boolean = false, f: (Git) -> String?) = go(files) {
         val g = git ?: return@go
         vm.saveAll(); if (seeker?.isActive == true) { progress = "A ver o servidor"; seeker?.join() }
-        try { withContext(Dispatchers.IO) { f(g) }?.let { vm.message = it }; seen = System.currentTimeMillis(); trouble = null } finally { if (files) vm.sync(false).join(); load() }
+        try { attempt(g, f); seen = System.currentTimeMillis(); trouble = null } finally { if (files) vm.sync(false).join(); load() }
     }
     /** Preparar não muda o histórico: só se volta a ler o estado. */
     private fun prepare(f: (Git) -> String?) = go {
         val g = git ?: return@go
         vm.saveAll()
-        try { withContext(Dispatchers.IO) { f(g) }?.let { vm.message = it } } finally { status = withContext(Dispatchers.IO) { g.status() } }
+        try { attempt(g, f) } finally { status = withContext(Dispatchers.IO) { g.status() } }
     }
     fun start() = git { it.init(); "Repositório criado neste telemóvel" }
 

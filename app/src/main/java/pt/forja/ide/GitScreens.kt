@@ -143,11 +143,12 @@ internal fun GitPage(vm: IdeViewModel, close: () -> Unit = {}) {
             if (tab != GitTab.HISTORY) Summary(vm, s, tab)
             s.doing?.let { Halted(w, it, s) { a -> ask = a } }
             Progress(w)
+            w.failed?.let { x -> Tile(line = MaterialTheme.colorScheme.error) { Row(Modifier.padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) { Box(Modifier.weight(1f).padding(vertical = 8.dp)) { Small(x, MaterialTheme.colorScheme.error) }; TextButton(onClick = { w.failed = null }) { Text("Fechar") } } } }
             when (tab) {
                 GitTab.CHANGES -> ChangesTab(vm, s, close) { ask = it }
                 GitTab.HISTORY -> HistoryTab(vm, s) { ask = it }
                 GitTab.BRANCHES -> BranchesTab(vm, s, { tab = GitTab.HISTORY }) { ask = it }
-                GitTab.REMOTES -> RemotesTab(vm, s) { ask = it }
+                GitTab.REMOTES -> RemotesTab(vm, s, { tab = GitTab.HISTORY }) { ask = it }
                 GitTab.SETTINGS -> SettingsTab(vm, close)
             }
         }
@@ -343,7 +344,7 @@ private fun ColumnScope.BranchesTab(vm: IdeViewModel, s: Git.Status, history: ()
 }
 
 @Composable
-private fun ColumnScope.RemotesTab(vm: IdeViewModel, s: Git.Status, ask: (Ask) -> Unit) {
+private fun ColumnScope.RemotesTab(vm: IdeViewModel, s: Git.Status, history: () -> Unit, ask: (Ask) -> Unit) {
     val w = vm.studio.work; val on = !w.busy && s.remote != null && s.doing == null
     val start = "https://github.com/" + vm.store.login.ifEmpty { "dono" } + "/"
     LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(bottom = 16.dp)) {
@@ -357,7 +358,7 @@ private fun ColumnScope.RemotesTab(vm: IdeViewModel, s: Git.Status, ask: (Ask) -
                     FilledTonalButton(onClick = { w.pull(vm.store.gitRebase) }, enabled = on, modifier = Modifier.weight(1f)) { Text("Receber" + if (s.behind > 0) " ${s.behind}" else "") }
                     Menu("receber", on, listOf(Act("Receber e juntar") { w.pull(false) }, Act("Receber e reaplicar por cima") { w.pull(true) }))
                 }
-                OutlinedButton(onClick = { w.news() }, enabled = !w.busy && s.remote != null, modifier = Modifier.fillMaxWidth()) { Text("Ver o que há de novo") }
+                OutlinedButton(onClick = { w.news(); history() }, enabled = !w.busy && s.remote != null, modifier = Modifier.fillMaxWidth()) { Text("Ver o que há de novo") }
             }
         }
         item { Section("Repositórios", w.remotes.size, null, false) {} }

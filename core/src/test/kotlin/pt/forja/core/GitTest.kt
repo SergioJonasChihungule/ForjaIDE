@@ -35,8 +35,9 @@ class GitTest {
         val b = File(d, "b"); Git.clone(bare.toURI().toString(), b, null); val gb = Git(b); assertEquals("1\n", File(b, "f.txt").readText())
         File(b, "f.txt").writeText("B\n"); gb.all("B"); gb.push(null)
         File(a, "f.txt").writeText("A\n")
-        assertTrue(assertThrows(IllegalStateException::class.java) { ga.pull(null) }.message!!.contains("commit"))
-        ga.all("A")
+        // o que está por gravar mexe na mesma linha: recebe-se na mesma e fica guardado
+        assertTrue(ga.pull(null).contains("Guardado de lado")); assertEquals("B\n", File(a, "f.txt").readText()); assertEquals(0, ga.status().behind); assertTrue("+A" in ga.showStash(0)); ga.dropStash(0)
+        ga.reset("HEAD~1", Git.Reset.HARD); File(a, "f.txt").writeText("A\n"); ga.all("A")
         assertTrue(assertThrows(IllegalStateException::class.java) { ga.push(null) }.message!!.contains("Recebe"))
         assertTrue(ga.pull(null).startsWith("Há conflitos em f.txt")); assertEquals('!', ga.status().changes[0].state.letter)
         assertThrows(IllegalArgumentException::class.java) { ga.all("x") }
@@ -139,6 +140,24 @@ class GitTest {
         ga.pull(null, rebase = true); assertEquals(setOf("a" to Git.Side.OUT, "2" to Git.Side.BOTH, "b" to Git.Side.BOTH, "um" to Git.Side.BOTH), ga.see())
         ga.push(null); assertTrue(ga.see().all { it.second == Git.Side.BOTH })
         d.deleteRecursively()
+    }
+
+    /** Com mudanças por gravar num ficheiro que também mudou no servidor, recebe-se e nada se perde. */
+    @Test fun receberComMudancasPorGravar() {
+        for (rebase in listOf(false, true)) {
+            val d = tmp(); val u = File(d, "r.git").also { org.eclipse.jgit.api.Git.init().setBare(true).setInitialBranch("main").setDirectory(it).call().close() }.toURI().toString()
+            val (b, gb) = repo(d, "b"); File(b, ".git/config").appendText("\n[remote \"origin\"]\n\turl = $u\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n"); val t = (1..20).map { "linha $it\n" }
+            gb.save(b, "f.txt", t.joinToString(""), "um"); gb.save(b, "x.txt", "x\n"); gb.push(null)
+            val a = File(d, "a"); Git.clone(u, a, null); val ga = Git(a, "Ana", "ana@x.y")
+            gb.save(b, "f.txt", "nova\n" + t.joinToString(""), "dois"); gb.save(b, "n.txt", "do servidor\n"); gb.push(null)
+            File(a, "f.txt").writeText(t.joinToString("") + "minha\n"); File(a, "x.txt").delete(); File(a, "solto.txt").writeText("s")
+            assertTrue(ga.pull(null, rebase), ga.status().behind == 0)
+            assertEquals("nova\n" + t.joinToString("") + "minha\n", File(a, "f.txt").readText()); assertEquals("f.txt:M solto.txt:N x.txt:A", letters(ga.status().changes)); assertEquals("do servidor\n", File(a, "n.txt").readText()); assertEquals(0, ga.stashes().size)
+            // um ficheiro novo com o nome de um que chega: fica o do servidor e o meu guardado
+            gb.save(b, "solto.txt", "outro\n"); gb.push(null)
+            val m = ga.pull(null, rebase); assertEquals(m, 0, ga.status().behind); assertEquals("outro\n", File(a, "solto.txt").readText()); assertEquals(1, ga.stashes().size); assertTrue(m, "Guardado de lado" in m)
+            d.deleteRecursively()
+        }
     }
 
     @Test fun remotos() {

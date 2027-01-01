@@ -244,18 +244,22 @@ class Git(private val root: File, private val name: String = "", private val ema
         val r = g.rebase().setOperation(if (skip) RebaseCommand.Operation.SKIP else RebaseCommand.Operation.CONTINUE).call()
         told(if (r.status == RebaseResult.Status.NOTHING_TO_COMMIT) g.rebase().setOperation(RebaseCommand.Operation.SKIP).call() else r)
     }
+    /** A operação não começou, porque apagava mudanças por gravar. */
+    private class Dirty(m: String) : IllegalStateException(m)
     private fun told(r: RebaseResult): String = when (r.status) {
         RebaseResult.Status.UP_TO_DATE -> "Já estava tudo atualizado"
-        RebaseResult.Status.CONFLICTS, RebaseResult.Status.STOPPED, RebaseResult.Status.EDIT -> "Há conflitos. Resolve-os, prepara os ficheiros e continua."
-        RebaseResult.Status.UNCOMMITTED_CHANGES -> throw IllegalStateException("Faz primeiro um commit, ou guarda as mudanças de lado")
-        RebaseResult.Status.FAILED, RebaseResult.Status.STASH_APPLY_CONFLICTS -> throw IllegalStateException("Faz primeiro um commit: a operação apagava o que mudaste")
+        // no JGit, CONFLICTS quer dizer que nem começou; os conflitos a sério são STOPPED
+        RebaseResult.Status.CONFLICTS -> throw Dirty("Faz primeiro um commit: a operação apagava o que mudaste")
+        RebaseResult.Status.STOPPED, RebaseResult.Status.EDIT -> "Há conflitos. Resolve-os, prepara os ficheiros e continua."
+        RebaseResult.Status.UNCOMMITTED_CHANGES -> throw Dirty("Faz primeiro um commit, ou guarda as mudanças de lado")
+        RebaseResult.Status.FAILED, RebaseResult.Status.STASH_APPLY_CONFLICTS -> throw Dirty("Faz primeiro um commit: a operação apagava o que mudaste")
         RebaseResult.Status.ABORTED -> "Reaplicação cancelada"
         else -> "Commits reaplicados"
     }
     private fun told(r: MergeResult, done: String): String = when (r.mergeStatus) {
         MergeResult.MergeStatus.ALREADY_UP_TO_DATE -> "Já estava tudo atualizado"
         MergeResult.MergeStatus.CONFLICTING -> "Há conflitos em " + r.conflicts.keys.joinToString { it.substringAfterLast('/') } + ". Escolhe a versão certa e faz commit."
-        MergeResult.MergeStatus.CHECKOUT_CONFLICT, MergeResult.MergeStatus.FAILED, MergeResult.MergeStatus.ABORTED -> throw IllegalStateException("Faz primeiro um commit: a operação apagava o que mudaste")
+        MergeResult.MergeStatus.CHECKOUT_CONFLICT, MergeResult.MergeStatus.FAILED, MergeResult.MergeStatus.ABORTED -> throw Dirty("Faz primeiro um commit: a operação apagava o que mudaste")
         else -> done
     }
     private fun idle(g: JGit) { doing(g)?.let { throw IllegalStateException("Termina ou cancela primeiro: ${it.label.lowercase()} a meio") }; sign(g) }
@@ -417,15 +421,24 @@ class Git(private val root: File, private val name: String = "", private val ema
     } }
     private fun upstream(g: JGit, b: String) = g.repository.config.getString("branch", b, "merge")?.removePrefix("refs/heads/") ?: b
 
-    /** Recebe e junta ou, com [rebase], põe os commits daqui por cima. Devolve o que aconteceu, para mostrar. */
+    /** Recebe e junta ou, com [rebase], põe os commits daqui por cima. Se o que está por gravar estorvar, é guardado de lado e reposto no fim:
+     *  se já não encaixar, fica guardado. Devolve o que aconteceu, para mostrar. */
     fun pull(token: String?, rebase: Boolean = false, progress: (String) -> Unit = {}): String = open { g ->
         check(!loose(g)) { "Muda primeiro para um ramo" }
         val from = home(g); val u = requireNotNull(url(g, from)) { "Este projeto ainda não tem repositório remoto" }
         idle(g)
-        val r = try { remote { g.pull().setRemote(from).setRemoteBranchName(upstream(g, g.repository.branch)).setRebase(rebase).setCredentialsProvider(credentials(u, token)).setProgressMonitor(Monitor(progress)).setTimeout(60).call() } }
-        catch (e: org.eclipse.jgit.api.errors.CheckoutConflictException) { throw IllegalStateException("Faz primeiro um commit: receber apagava o que mudaste em " + e.conflictingPaths.orEmpty().joinToString { it.substringAfterLast('/') }) }
-        catch (e: org.eclipse.jgit.api.errors.RefNotAdvertisedException) { throw IllegalStateException("O ramo ${g.repository.branch} ainda não existe no servidor. Envia-o primeiro.", e) }
-        r.rebaseResult?.let { told(it) } ?: r.mergeResult?.let { told(it, "Alterações recebidas") } ?: "Alterações recebidas"
+        fun get(): String {
+            val r = try { remote { g.pull().setRemote(from).setRemoteBranchName(upstream(g, g.repository.branch)).setRebase(rebase).setCredentialsProvider(credentials(u, token)).setProgressMonitor(Monitor(progress)).setTimeout(60).call() } }
+            catch (e: org.eclipse.jgit.api.errors.CheckoutConflictException) { throw Dirty("Faz primeiro um commit: receber apagava o que mudaste em " + e.conflictingPaths.orEmpty().joinToString { it.substringAfterLast('/') }) }
+            catch (e: org.eclipse.jgit.api.errors.RefNotAdvertisedException) { throw IllegalStateException("O ramo ${g.repository.branch} ainda não existe no servidor. Envia-o primeiro.", e) }
+            return r.rebaseResult?.let { told(it) } ?: r.mergeResult?.let { told(it, "Alterações recebidas") } ?: "Alterações recebidas"
+        }
+        try { get() } catch (_: Dirty) {
+            stash("Antes de receber")
+            val m = try { get() } catch (e: Exception) { if (doing(g) == null) unstash(0, true); throw e }
+            if (doing(g) != null) "$m O que tinhas por gravar está em Guardado de lado."
+            else try { unstash(0, true); "$m. O que tinhas por gravar continua por gravar." } catch (_: IllegalStateException) { "$m. O que tinhas por gravar mexe nas mesmas linhas: ficou em Guardado de lado, nas Alterações." }
+        }
     }
 
     private class Monitor(val say: (String) -> Unit) : ProgressMonitor {
