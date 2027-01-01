@@ -120,9 +120,19 @@ class ProjectIndex {
             val n = im.substringAfterLast(" as ").substringAfterLast('.')
             if (n != "*" && n !in used && n !in OPERATORS) {
                 // a linha inteira: `import a.item` não pode apanhar `import a.items`
-                val a = Regex("(?m)^import[ \\t]+${Regex.escape(im)}[ \\t]*$").find(text)?.range
-                if (a != null) add(a.first, a.last + 1, "Import não utilizado", Severity.WARNING, null, Kind.UNUSED, n)
+                val a = importLine(text, im)
+                if (a >= 0) add(a, Editing.lineEnd(text, a), "Import não utilizado", Severity.WARNING, null, Kind.UNUSED, n)
             }
+        }
+    }
+
+    private fun importLine(text: String, im: String): Int {
+        var a = 0
+        while (true) {
+            val b = Editing.lineEnd(text, a)
+            if (text.startsWith("import ", a) && text.substring(a + 7, b).trim() == im) return a
+            if (b >= text.length) return -1
+            a = b + 1
         }
     }
 
