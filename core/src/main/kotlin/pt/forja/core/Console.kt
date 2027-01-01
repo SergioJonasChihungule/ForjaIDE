@@ -32,6 +32,6 @@ object Console {
     fun choose(files: Map<String, String>, open: String?): String? =
         open?.let { mainOf(it, files[it] ?: "") } ?: files[AppConfig.GRADLE]?.let { configured(it) } ?: files.entries.sortedBy { it.key }.firstNotNullOfOrNull { mainOf(it.key, it.value) }
 
-    /** As bibliotecas da Forja que um programa de consola pode usar; as restantes só existem no Android. */
-    fun allows(jar: String, gradle: String) = jar.startsWith("kotlin-stdlib") || jar.startsWith("kotlinx-coroutines-core") && "kotlinx-coroutines" in Gradle.clean(gradle)
+    /** As bibliotecas da Forja que um programa de consola pode usar; as restantes só existem no Android. Cada ficheiro chama-se `grupo.nome.jar` (ver `make.py`). */
+    fun allows(jar: String, gradle: String) = jar.startsWith("org.jetbrains.kotlin.kotlin-stdlib") || jar.startsWith("org.jetbrains.kotlinx.kotlinx-coroutines-core") && "kotlinx-coroutines" in Gradle.clean(gradle)
 }

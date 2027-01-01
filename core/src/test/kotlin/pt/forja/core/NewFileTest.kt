@@ -115,6 +115,9 @@ class NewFileTest {
         assertEquals("a.Jogo", Console.mainOf("app/src/main/kotlin/a/X.kt", "@file:JvmName(\"Jogo\")\npackage a\nfun main() = Unit"))
         assertNull(Console.mainOf("app/src/main/kotlin/X.kt", "object X { fun main() { } }\n// fun main()"))
         assertTrue(Console.isConsole("plugins {\n    kotlin(\"jvm\")\n    application\n}")); assertFalse(Console.isConsole("plugins { id(\"com.android.application\") }")); assertFalse(Console.isConsole(null as String?))
+        val g = f[AppConfig.GRADLE]!!; val co = "org.jetbrains.kotlinx.kotlinx-coroutines-core-jvm.jar"
+        assertTrue(Console.allows("org.jetbrains.kotlin.kotlin-stdlib.jar", g)); assertFalse(Console.allows("androidx.compose.ui.ui-android.jar", g))
+        assertFalse(Console.allows(co, g)); assertTrue(Console.allows(co, Gradle.add(g, "implementation", "org.jetbrains.kotlinx:kotlinx-coroutines-core:1.8.1")))
         d.deleteRecursively()
     }
 }

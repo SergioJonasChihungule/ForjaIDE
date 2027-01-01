@@ -23,7 +23,7 @@ object Server {
         // num programa de consola não se sugere o que só existe no Android
         val jars = listOf(File(kit, "android.jar")) + ((File(kit, "libs").listFiles().orEmpty().filter { !console || Console.allows(it.name, gradle) } + modules.flatMap { File(it.dir, "libs").listFiles().orEmpty().toList() }).filter { it.extension == "jar" }.sortedBy { it.name } + extra).filter { it.isFile }
         val optIns = Regex("-opt-in=([\\w.]+)").findAll(gradle).map { it.groupValues[1] }.toList()
-        val engine = Engine(jars, (modules.map { File(it.dir, "src/main/java") }.ifEmpty { listOf(File(project, "app/src/main/java")) }).filter { d -> d.walkTopDown().any { it.extension == "java" } }, optIns, if (extra.isEmpty() && !console) File(kit, "indice-2.tsv") else if (extra.isEmpty()) File(project, ".forja/indice-consola${if ("kotlinx-coroutines" in gradle) "-corrotinas" else ""}.tsv") else File(project, ".forja/indice-${extra.map { it.path }.hashCode()}.tsv"))
+        val engine = Engine(jars, (modules.map { File(it.dir, "src/main/java") }.ifEmpty { listOf(File(project, "app/src/main/java")) }).filter { d -> d.walkTopDown().any { it.extension == "java" } }, optIns, if (extra.isEmpty() && !console) File(kit, "indice-2.tsv") else if (extra.isEmpty()) File(project, ".forja/indice-consola-2${if ("kotlinx-coroutines" in gradle) "-corrotinas" else ""}.tsv") else File(project, ".forja/indice-${extra.map { it.path }.hashCode()}.tsv"))
         fun reply(m: Map<String, Any?>) { out.println(Json.write(m)) }
         reply(mapOf("ready" to true))
         for (line in generateSequence(::readLine)) {
