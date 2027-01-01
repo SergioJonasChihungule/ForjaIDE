@@ -25,13 +25,16 @@ class Project(val root: File) {
     fun read(path: String) = file(path).readText()
 
     /** Guarda o ficheiro e mantém a versão anterior no histórico local. */
-    fun write(path: String, text: String) {
+    fun write(path: String, text: String) = synchronized(WRITING) {
+        // a gravação automática e as ferramentas podem gravar o mesmo ficheiro ao mesmo tempo
         val f = file(path)
-        if (f.exists()) { if (f.readText() == text) return; snapshot(path, f) }
+        if (f.exists()) { if (f.readText() == text) return@synchronized; snapshot(path, f) }
         f.parentFile!!.mkdirs()
-        val tmp = File(f.parentFile, f.name + ".tmp~")
+        // fora da árvore do projeto: a análise e o compilador leem as pastas enquanto se grava e não podem encontrar ficheiros a meio
+        val tmp = File(root, ".forja/gravar.tmp").also { it.parentFile!!.mkdirs() }
         tmp.writeText(text)
         if (!tmp.renameTo(f)) { f.writeText(text); tmp.delete() }
+        Unit
     }
 
     private fun histDir(path: String) = File(root, ".forja/historico/" + path.replace('/', '!'))
@@ -105,6 +108,7 @@ class Project(val root: File) {
         val SKIP = setOf(".git", ".gradle", ".idea", ".forja", "build", ".kotlin")
         private val TEXT = setOf("kt", "kts", "java", "xml", "json", "gradle", "properties", "toml", "yml", "yaml", "md", "txt", "pro", "gitignore", "html", "css", "js", "svg", "csv")
         const val MAX_TEXT = 1_000_000L
+        private val WRITING = Any()
         private const val SNAP_GAP = 60_000L
         private const val MAX_SNAPS = 40
         private const val MAX_ZIP = 300_000_000L

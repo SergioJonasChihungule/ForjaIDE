@@ -89,6 +89,12 @@ E/AndroidRuntime( 812): 	... 11 more"""
         d.deleteRecursively()
     }
 
+    @Test fun gravacoesAoMesmoTempo() {
+        val d = Files.createTempDirectory("w").toFile(); val p = Templates.create(d, "X", "a.b", "vazio"); val errors = java.util.Collections.synchronizedList(ArrayList<Throwable>())
+        (1..8).map { n -> Thread { try { repeat(300) { if (n < 5) p.write(Resources.COLORS, "<resources/>" + " ".repeat(n * 50) + it) else { p.resourceClass(); p.payload() } } } catch (e: Throwable) { errors.add(e) } }.also { it.start() } }.forEach { it.join() }
+        assertEquals(emptyList<Throwable>(), errors); assertEquals(listOf("colors.xml", "strings.xml", "themes.xml"), File(p.root, "app/src/main/res/values").list()!!.sorted()); d.deleteRecursively()
+    }
+
     /** Manifesto binário mínimo: tabela de identificadores e um elemento com dois atributos. */
     private fun axml(): ByteArray {
         val b = ByteBuffer.allocate(200).order(ByteOrder.LITTLE_ENDIAN)

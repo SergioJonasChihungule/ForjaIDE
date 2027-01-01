@@ -412,7 +412,7 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
         cursorMoved(f)
         analyze(350)
         saving?.cancel()
-        saving = viewModelScope.launch { delay(1200); saveNow() }
+        saving = io { delay(1200); saveNow() } // sem espaço ou sem acesso à pasta, avisa em vez de fechar a app
     }
 
     private fun analyze(wait: Long) {
@@ -431,7 +431,8 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
                 if (buildProblems === built) buildProblems = l
             }
             structure = current?.let { index.outline(it.path) } ?: emptyList()
-            val (s, c) = withContext(Dispatchers.IO) { resources = p.resourceClass(); p.strings() to p.colors() }
+            // um ficheiro apagado a meio, por outra app ou pelo terminal, não pode fechar o IDE: a próxima análise volta a ler
+            val (s, c) = try { withContext(Dispatchers.IO) { resources = p.resourceClass(); p.strings() to p.colors() } } catch (_: java.io.IOException) { return@launch }
             preview.load(index.files(), s, c, current?.path)
             delay(if (wait == 0L) 0 else 500)
             compile()
