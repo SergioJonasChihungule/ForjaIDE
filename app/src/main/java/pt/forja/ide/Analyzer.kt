@@ -13,9 +13,10 @@ import kotlinx.coroutines.withTimeoutOrNull
 import pt.forja.core.Change
 import pt.forja.core.Completion
 import pt.forja.core.Editing
+import pt.forja.core.Fix
 import pt.forja.core.Json
+import pt.forja.core.Kind
 import pt.forja.core.Problem
-import pt.forja.core.QuickFix
 import pt.forja.core.Severity
 import java.io.File
 import java.io.IOException
@@ -97,8 +98,16 @@ class Analyzer(private val context: Context, private val scope: CoroutineScope, 
             (m["problems"] as List<Map<String, Any?>>).map { p ->
                 val f = p["file"] as String
                 val a = (p["start"] as Number).toInt()
-                Problem(f, a, (p["end"] as Number).toInt(), Editing.lineOf(files[f] ?: "", a), p["message"] as String, if (p["error"] == true) Severity.ERROR else Severity.WARNING,
-                    fixes = (p["fixes"] as List<Map<String, Any?>>).map { x -> QuickFix(x["title"] as String, (x["edits"] as List<List<Any?>>).map { Change((it[0] as Number).toInt(), (it[1] as Number).toInt(), it[2] as String) }) })
+                val text = files[f] ?: ""
+                val raw = p["fixes"] as List<Map<String, Any?>>
+                val imports = raw.count { (it["title"] as String).startsWith("Importar ") }
+                Problem(f, a, (p["end"] as Number).toInt(), Editing.lineOf(text, a), p["message"] as String, if (p["error"] == true) Severity.ERROR else Severity.WARNING, kind = Kind.COMPILER, name = p["code"] as? String ?: "",
+                    fixes = raw.map { x ->
+                        val title = x["title"] as String
+                        val changes = (x["edits"] as List<List<Any?>>).map { Change((it[0] as Number).toInt(), (it[1] as Number).toInt(), it[2] as String) }
+                        val fq = title.removePrefix("Importar ").takeIf { title.startsWith("Importar ") && ' ' !in it && '.' in it }
+                        if (fq == null) Fix(title, text, changes) else Fix("Importar ${fq.substringAfterLast('.')}" + if (imports > 1) " (${fq.substringBeforeLast('.')})" else "", text, emptyList(), fq, imports == 1)
+                    })
             }
         }
     }

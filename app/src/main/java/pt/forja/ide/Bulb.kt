@@ -24,7 +24,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -83,11 +82,11 @@ private val YELLOW = Color(0xFFF2B33D)
 
 /** A lâmpada na margem, na linha do cursor, e o menu que ela abre. Não tira o foco ao editor: o teclado fica onde está. */
 @Composable
-fun BoxScope.BulbLayer(vm: IdeViewModel, f: OpenFile, layout: () -> TextLayoutResult?, gutter: Int, line: Int) {
+fun BoxScope.BulbLayer(vm: IdeViewModel, f: OpenFile, gutter: Int, line: Int) {
     val b = f.bulb
-    LaunchedEffect(f, f.value.text, f.value.selection, f.problems) { delay(250); vm.lookAround(f) }
-    val l = layout() ?: return
-    if (b.items.isEmpty() || !b.fits(f) || f.window.height == 0 || line > l.lineCount || l.layoutInput.text.length != f.value.text.length) return
+    LaunchedEffect(f, f.value.text, f.value.selection, f.problems, vm.buildProblems) { delay(250); vm.lookAround(f) }
+    val l = f.layout ?: return
+    if (b.items.isEmpty() || !b.fits(f) || f.window.height == 0 || line > l.lineCount || l.layoutInput.text.text != f.value.text) return
     val d = LocalDensity.current
     val pad = with(d) { 8.dp.toPx() }
     val top = (pad + l.getLineTop(line - 1) - f.vertical.value).toInt()

@@ -1,11 +1,16 @@
 package pt.forja.core
 
 enum class Severity { ERROR, WARNING }
-class Change(val start: Int, val end: Int, val text: String)
-class QuickFix(val title: String, val changes: List<Change>) {
-    fun apply(s: String): String { val b = StringBuilder(s); changes.sortedByDescending { it.start }.forEach { b.replace(it.start.coerceIn(0, b.length), it.end.coerceIn(0, b.length), it.text) }; return b.toString() }
+/** Origem do problema: diz ao [Fixer] o que pode propor. */
+enum class Kind { IMPORT, UNUSED, LITERAL, OPEN, EXTRA, MISMATCH, SYNTAX, XML, BUILD, COMPILER }
+/** [name] e [ref] dependem de [kind]: o nome em falta e a posição do parêntese que ficou aberto. [col] só existe nos erros do compilador. */
+class Problem(
+    val file: String, val start: Int, val end: Int, val line: Int, val message: String, val severity: Severity, val importFix: String? = null,
+    val kind: Kind = Kind.BUILD, val name: String = "", val ref: Int = 0, val col: Int = 0, val fixes: List<Fix> = emptyList()
+) {
+    fun with(f: List<Fix>) = Problem(file, start, end, line, message, severity, importFix, kind, name, ref, col, f)
+    fun at(line: Int, col: Int) = Problem(file, start, end, line, message, severity, importFix, kind, name, ref, col)
 }
-class Problem(val file: String, val start: Int, val end: Int, val line: Int, val message: String, val severity: Severity, val importFix: String? = null, val fixes: List<QuickFix> = emptyList())
 class Symbol(val name: String, val kind: String, val file: String, val pos: Int, val detail: String, val pkg: String, val depth: Int = 0)
 class Completion(val label: String, val detail: String, val insert: String, val import: String? = null, val kind: String = "", val type: String = "")
 class Hit(val file: String, val start: Int, val end: Int, val line: Int, val preview: String)
@@ -38,34 +43,39 @@ class ProjectIndex {
     fun outline(path: String): List<Symbol> = cache[path]?.let { outline(it.file) } ?: emptyList()
 
     fun problems(path: String, text: String): List<Problem> {
+        val out = syntax(path, text)
+        if (!path.endsWith(".kt")) return out
+        imports(Parser(text, path).parseFile(), Lexer.lex(text), text) { a, b, m, s, fix, kind, n -> out.add(Problem(path, a, b, Editing.lineOf(text, a), m, s, fix, kind, n)) }
+        return out.sortedBy { it.start }
+    }
+
+    /** Só os erros de sintaxe, que não dependem do resto do projeto. */
+    fun syntax(path: String, text: String): ArrayList<Problem> {
         if (path.endsWith(".xml")) return xmlProblems(path, text)
-        if (!path.endsWith(".kt") && !path.endsWith(".kts")) return emptyList()
         val out = ArrayList<Problem>()
-        fun add(a: Int, b: Int, m: String, s: Severity, fix: String? = null) = out.add(Problem(path, a, maxOf(b, minOf(a + 1, text.length)), Editing.lineOf(text, a), m, s, fix))
-        val toks = Lexer.lex(text)
+        if (!path.endsWith(".kt") && !path.endsWith(".kts")) return out
+        fun add(a: Int, b: Int, m: String, kind: Kind, ref: Int = 0) = out.add(Problem(path, a, maxOf(b, minOf(a + 1, text.length)), Editing.lineOf(text, a), m, Severity.ERROR, null, kind, "", ref))
         val stack = ArrayList<Token>()
-        for (t in toks) {
-            if (t.bad) add(t.start, t.end, if (t.type == T.STRING) "String por fechar" else "Literal ou comentário por fechar", Severity.ERROR)
+        for (t in Lexer.lex(text)) {
+            if (t.bad) add(t.start, t.end, if (t.type == T.STRING) "String por fechar" else "Literal ou comentário por fechar", Kind.LITERAL)
             if (t.type != T.OP) continue
             when (t.text) {
                 "(", "[", "{" -> stack.add(t)
                 ")", "]", "}" -> {
                     val o = stack.lastOrNull()
-                    if (o == null) add(t.start, t.end, "'${t.text}' a mais", Severity.ERROR)
-                    else if (MATCH[o.text] != t.text) { add(t.start, t.end, "Esperava '${MATCH[o.text]}' para fechar a linha ${Editing.lineOf(text, o.start)}", Severity.ERROR); stack.removeAt(stack.size - 1) }
+                    if (o == null) add(t.start, t.end, "'${t.text}' a mais", Kind.EXTRA)
+                    else if (MATCH[o.text] != t.text) { add(t.start, t.end, "Esperava '${MATCH[o.text]}' para fechar a linha ${Editing.lineOf(text, o.start)}", Kind.MISMATCH, o.start); stack.removeAt(stack.size - 1) }
                     else stack.removeAt(stack.size - 1)
                 }
             }
         }
-        stack.forEach { add(it.start, it.end, "'${it.text}' por fechar", Severity.ERROR) }
-        if (path.endsWith(".kts")) return out
-        val f = Parser(text, path).parseFile()
-        if (out.isEmpty()) f.errors.forEach { add(it.pos.coerceIn(0, text.length), it.pos + 1, it.message ?: "Erro de sintaxe", Severity.ERROR) }
-        imports(f, toks, text, ::add)
-        return out.sortedBy { it.start }
+        stack.forEach { add(it.start, it.end, "'${it.text}' por fechar", Kind.OPEN) }
+        if (out.isEmpty() && path.endsWith(".kt")) Parser(text, path).parseFile().errors.forEach { add(it.pos.coerceIn(0, text.length), it.pos + 1, it.message ?: "Erro de sintaxe", Kind.SYNTAX) }
+        out.sortBy { it.start }
+        return out
     }
 
-    private fun imports(f: KtFile, toks: List<Token>, text: String, add: (Int, Int, String, Severity, String?) -> Boolean) {
+    private fun imports(f: KtFile, toks: List<Token>, text: String, add: (Int, Int, String, Severity, String?, Kind, String) -> Unit) {
         val names = f.imports.map { it.substringAfterLast(" as ").substringAfterLast('.') }.toSet()
         val stars = f.imports.filter { it.endsWith(".*") }.map { it.removeSuffix(".*") }
         val all = symbols()
@@ -99,19 +109,30 @@ class ProjectIndex {
                 n[0].isUpperCase() -> true
                 else -> next == "(" || next == "{"
             }
-            if (ok) add(t.start, t.end, "Falta importar $n", Severity.ERROR, fq)
+            if (ok) add(t.start, t.end, "Falta importar $n", Severity.ERROR, fq, Kind.IMPORT, n)
         }
         if (used.contains("by") && Regex("\\bby\\s+(remember|mutable|animate|\\w+\\.collectAs)").containsMatchIn(text) && stars.none { it == "androidx.compose.runtime" }) {
             val at = Regex("\\bby\\b").find(text)!!.range.first
             for (n in if (Regex("\\bvar\\s+\\w+[^\\n]*\\bby\\b").containsMatchIn(text)) listOf("getValue", "setValue") else listOf("getValue"))
-                if (n !in names) add(at, at + 2, "Falta importar $n", Severity.ERROR, "androidx.compose.runtime.$n")
+                if (n !in names) add(at, at + 2, "Falta importar $n", Severity.ERROR, "androidx.compose.runtime.$n", Kind.IMPORT, n)
         }
         for (im in f.imports) {
             val n = im.substringAfterLast(" as ").substringAfterLast('.')
-            if (n != "*" && n !in used && n != "getValue" && n != "setValue") {
-                val a = text.indexOf("import $im")
-                if (a >= 0) add(a, a + im.length + 7, "Import não utilizado", Severity.WARNING, null)
+            if (n != "*" && n !in used && n !in OPERATORS) {
+                // a linha inteira: `import a.item` não pode apanhar `import a.items`
+                val a = importLine(text, im)
+                if (a >= 0) add(a, Editing.lineEnd(text, a), "Import não utilizado", Severity.WARNING, null, Kind.UNUSED, n)
             }
+        }
+    }
+
+    private fun importLine(text: String, im: String): Int {
+        var a = 0
+        while (true) {
+            val b = Editing.lineEnd(text, a)
+            if (text.startsWith("import ", a) && text.substring(a + 7, b).trim() == im) return a
+            if (b >= text.length) return -1
+            a = b + 1
         }
     }
 
@@ -138,22 +159,25 @@ class ProjectIndex {
         return l.type == T.NUMBER || l.text == "size" || l.text == "count"
     }
 
-    private fun xmlProblems(path: String, s: String): List<Problem> {
+    private fun xmlProblems(path: String, s: String): ArrayList<Problem> {
         val out = ArrayList<Problem>()
         val st = ArrayList<Pair<String, Int>>()
         val clean = Regex("<!--.*?-->|<!\\[CDATA\\[.*?\\]\\]>", RegexOption.DOT_MATCHES_ALL).replace(s) { " ".repeat(it.value.length) }
-        fun add(a: Int, m: String) { out.add(Problem(path, a, minOf(a + 1, s.length), Editing.lineOf(s, a), m, Severity.ERROR)) }
+        fun add(a: Int, m: String, n: String) { out.add(Problem(path, a, minOf(a + 1, s.length), Editing.lineOf(s, a), m, Severity.ERROR, null, Kind.XML, n)) }
         for (m in Regex("<(/?)([\\w:.\\-]+)((?:[^<>\"]|\"[^\"]*\")*?)(/?)>").findAll(clean)) {
             val n = m.groupValues[2]
-            if (m.groupValues[1] == "/") { if (st.lastOrNull()?.first == n) st.removeAt(st.size - 1) else { add(m.range.first, "</$n> não corresponde a ${st.lastOrNull()?.let { "<${it.first}>" } ?: "nenhum elemento aberto"}"); return out } }
+            if (m.groupValues[1] == "/") { if (st.lastOrNull()?.first == n) st.removeAt(st.size - 1) else { add(m.range.first, "</$n> não corresponde a ${st.lastOrNull()?.let { "<${it.first}>" } ?: "nenhum elemento aberto"}", st.lastOrNull()?.first ?: ""); return out } }
             else if (m.groupValues[4] != "/") st.add(n to m.range.first)
         }
-        st.forEach { add(it.second, "<${it.first}> por fechar") }
+        st.forEach { add(it.second, "<${it.first}> por fechar", it.first) }
         return out
     }
 
     /** As ações da 💡 para a posição ou seleção dada, além das correções de erros. */
     fun intentions(path: String, text: String, from: Int, to: Int, files: Map<String, String>): List<Intention> = Intentions(path, text, from, to, files, symbols()).find()
+
+    /** Funções de extensão conhecidas: só estas fazem sentido importar depois de um ponto. */
+    fun extension(n: String) = n in EXT || n in UNITS || symbols().any { it.name == n && it.depth == 0 && it.kind == "fun" }
 
     // ---- navegação e pesquisa ----
 
@@ -330,6 +354,11 @@ class ProjectIndex {
 
     companion object {
         private val MATCH = mapOf("(" to ")", "[" to "]", "{" to "}")
+        /** Usados por operadores e convenções, sem o nome aparecer no código. */
+        private val OPERATORS = setOf(
+            "getValue", "setValue", "provideDelegate", "invoke", "iterator", "next", "hasNext", "contains", "get", "set", "plus", "minus", "times", "div", "rem", "rangeTo", "rangeUntil",
+            "not", "inc", "dec", "unaryPlus", "unaryMinus", "compareTo", "plusAssign", "minusAssign", "timesAssign", "divAssign", "component1", "component2", "component3", "component4", "component5"
+        )
         private val UNITS = setOf("dp", "sp", "em")
         private val EXT = setOf(
             "padding", "fillMaxSize", "fillMaxWidth", "fillMaxHeight", "size", "width", "height", "widthIn", "heightIn", "sizeIn", "wrapContentSize", "wrapContentHeight",

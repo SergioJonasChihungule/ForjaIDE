@@ -7,8 +7,8 @@ import java.text.Normalizer
  * Com [children], abre um submenu. [caret] põe o cursor a [Pair.second] caracteres do início de uma das alterações.
  */
 class Intention(val title: String, val changes: List<Change>, val others: Map<String, List<Change>> = emptyMap(), val caret: Pair<Change, Int>? = null, val children: List<Intention> = emptyList()) {
-    fun apply(s: String): String = QuickFix(title, changes).apply(s)
-    fun applyOthers(files: Map<String, String>): Map<String, String> = others.mapNotNull { (p, c) -> files[p]?.let { p to QuickFix(title, c).apply(it) } }.toMap()
+    fun apply(s: String): String = Companion.edit(s, changes)
+    fun applyOthers(files: Map<String, String>): Map<String, String> = others.mapNotNull { (p, c) -> files[p]?.let { p to Companion.edit(it, c) } }.toMap()
     /** Onde fica o cursor depois de aplicar, a partir da posição [at] de antes. */
     fun caretAfter(at: Int): Int {
         fun before(p: Int) = changes.filter { it.end <= p && it !== caret?.first }.sumOf { it.text.length - (it.end - it.start) }
@@ -16,6 +16,9 @@ class Intention(val title: String, val changes: List<Change>, val others: Map<St
         // dentro de um bloco que mudou, fica o mais perto possível de onde estava
         val c = changes.firstOrNull { at > it.start && at < it.end } ?: return at + before(at)
         return c.start + minOf(at - c.start, c.text.length) + before(c.start)
+    }
+    private companion object {
+        fun edit(s: String, l: List<Change>): String { val b = StringBuilder(s); l.sortedByDescending { it.start }.forEach { b.replace(it.start, it.end, it.text) }; return b.toString() }
     }
 }
 
