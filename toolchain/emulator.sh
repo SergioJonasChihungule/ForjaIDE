@@ -22,4 +22,5 @@ adb shell am start -W -n com.exemplo.minhaapp/.MainActivity; sleep 6; adb exec-o
 adb shell pidof com.exemplo.minhaapp || { adb logcat -d | grep -A30 "FATAL" | tail -60; exit 1; }
 adb shell run-as com.exemplo.minhaapp id 2>&1 | grep -q "not debuggable" || { echo "O APK publicado continua em modo de testes"; exit 1; }
 rm -f shots/files/*.apk
-grep -q "^OK (8 tests)" test.txt
+# têm de ter corrido todos os testes que existem no ficheiro
+grep -q "^OK ($(grep -c "@Test" app/src/androidTest/java/pt/forja/ide/OfflineTest.kt) tests)" test.txt
