@@ -84,6 +84,8 @@ internal class TouchSelection(private val vm: IdeViewModel, private val f: OpenF
     private fun offset(at: Offset): Int? {
         val l = f.layout ?: return null
         val p = inside(at)
+        // por baixo da última linha é o fim do ficheiro
+        if (p.y - pad + f.vertical.value > l.getLineBottom(l.lineCount - 1)) return f.value.text.length
         return l.getOffsetForPosition(Offset(p.x - gutter - pad + f.horizontal.value, p.y - pad + f.vertical.value)).coerceIn(0, f.value.text.length)
     }
     /** O dedo está depois do fim da linha ou por baixo da última? */
