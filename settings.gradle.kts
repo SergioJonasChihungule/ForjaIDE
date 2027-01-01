@@ -13,4 +13,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "ForjaIDE"
-include(":app", ":core")
+include(":app", ":core", ":builder")

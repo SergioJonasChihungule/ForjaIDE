@@ -4,3 +4,5 @@
 .kotlin/
 build/
 local.properties
+toolchain/out/
+app/src/main/assets/
