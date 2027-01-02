@@ -45,7 +45,7 @@ fun BuildWave(vm: IdeViewModel, modifier: Modifier = Modifier) {
     AnimatedVisibility(
         vm.phase == BuildPhase.RUNNING || vm.deploying, modifier,
         enter = fadeIn() + expandVertically(expandFrom = Alignment.Top), exit = fadeOut() + shrinkVertically(shrinkTowards = Alignment.Top)
-    ) { Wave(Modifier.fillMaxWidth().height(12.dp).semantics { contentDescription = "Compilação em curso"; progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate }) }
+    ) { Wave(Modifier.fillMaxWidth().height(8.dp).semantics { contentDescription = "Compilação em curso"; progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate }) }
 }
 
 /** Uma onda ténue a toda a largura, percorrida por dois troços vivos que esticam e encolhem. */
@@ -60,7 +60,7 @@ private fun Wave(modifier: Modifier) {
     val path = remember { Path() }
     // shift e time só são lidos ao desenhar: a animação nunca recompõe nada
     Canvas(modifier) {
-        val length = 36.dp.toPx(); val tall = 3.dp.toPx(); val step = 2.dp.toPx()
+        val length = 20.dp.toPx(); val tall = 1.5.dp.toPx(); val step = 1.dp.toPx()
         val middle = size.height / 2
         val stroke = Stroke(3.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
         val offset = if (moving) shift else 0f
