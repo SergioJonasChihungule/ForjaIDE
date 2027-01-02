@@ -182,7 +182,13 @@ object DocsGenerator {
     private fun android(cache: File): File {
         val f = File(cache, "sources-35.zip")
         if (f.length() > 0) return f
-        val b = listOf("sources-35_r02.zip", "sources-35_r01.zip").firstNotNullOfOrNull { fetch("https://dl.google.com/android/repository/$it") } ?: throw IOException("Não há código-fonte do Android 35")
+        // o nome do ficheiro muda com as revisões: diz-o o catálogo que o sdkmanager usa
+        val base = "https://dl.google.com/android/repository/"
+        val list = fetch(base + "repository2-3.xml")?.decodeToString() ?: throw IOException("Não há catálogo do SDK")
+        val pack = list.substringAfter("<remotePackage path=\"sources;android-35\"", "").substringBefore("</remotePackage>")
+        val name = Regex("<url>([^<]+\\.zip)</url>").find(pack)?.groupValues?.get(1) ?: throw IOException("O catálogo do SDK não tem o código-fonte do Android 35: " + Regex("path=\"(sources;[^\"]+)\"").findAll(list).joinToString { it.groupValues[1] })
+        val b = fetch(if (name.startsWith("https://")) name else base + name) ?: throw IOException("Não há $name")
+        println("Documentação: código-fonte do Android em $name")
         File(cache, f.name + ".parte").let { it.writeBytes(b); check(it.renameTo(f)) { "Não foi possível guardar $f" } }
         return f
     }
