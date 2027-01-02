@@ -201,7 +201,7 @@ class ToolsTest {
         assertEquals("nome =", c("data class U(val nome: String)\nval u = U(no|)")[0].label)
         // aceitar deixa o cursor no valor
         val t = "fun T() { Column(verti) }"; val at = t.indexOf("verti") + 5; ix.update(mapOf("A.kt" to t))
-        val e = ix.apply(t, at, ix.onEnter(t, at, ix.complete("A.kt", t, at), 0)!!); assertEquals("fun T() { Column(verticalArrangement = ) }", e.text); assertEquals(e.text.indexOf("= ") + 2, e.start)
+        val e = ix.apply(t, at, ix.complete("A.kt", t, at).let { it[ix.pick(t, at, it)] }); assertEquals("fun T() { Column(verticalArrangement = ) }", e.text); assertEquals(e.text.indexOf("= ") + 2, e.start)
         // o que o compilador já disse de um construtor serve da próxima vez
         ix.signatures.learn(CallSite("TextStyle", false, emptySet()), listOf("color: Color = …", "fontSize: TextUnit = …")); assertEquals(listOf("fontSize ="), args("val s = TextStyle(fontS|)"))
         assertEquals(listOf("a" to "Map<String, Int>", "b" to "(X, Y) -> Z", "c" to "Int"), Signatures.split("(a: Map<String, Int> = …, b: (X, Y) -> Z, c: Int)").map { it.name to it.type })
@@ -210,22 +210,34 @@ class ToolsTest {
     /** Enter aceita a sugestão, mas não estraga uma palavra completa nem um nome novo. */
     @Test fun enterNasSugestoes() {
         val ix = ProjectIndex()
-        fun enter(s: String, chosen: Int = 0): String? {
+        fun enter(s: String): String? {
             val i = s.indexOf('|'); val t = s.removeRange(i, i + 1); ix.update(mapOf("A.kt" to t))
-            return ix.onEnter(t, i, ix.complete("A.kt", t, i), chosen)?.let { ix.apply(t, i, it).text }
+            val l = ix.complete("A.kt", t, i); return l.getOrNull(ix.pick(t, i, l))?.let { ix.apply(t, i, it).text }
         }
         val r = enter("package a\n\nfun T() {\n    Colu|\n}\n")!!
         assertTrue(r, r.contains("import androidx.compose.foundation.layout.Column\n") && r.contains("\n    Column"))
         assertTrue(enter("fun T() {\n    Column|\n}\n")!!.contains("layout.Column\n"))
         assertTrue(enter("fun calcular() {}\nfun T() {\n    calc|\n}")!!.contains("    calcular()\n"))
         assertEquals(null, enter("fun T() {\n    val nome = 1\n    val nomeCompleto = 2\n    val x = nome|\n}"))
-        assertTrue(enter("fun T() {\n    val nome = 1\n    val nomeCompleto = 2\n    val nomeProprio = 3\n    val x = nome|\n}", 1) != null)
+        // aparecer no ficheiro não chega para a palavra estar completa: nos imports, num argumento, num membro ou noutra função
+        val head = "import androidx.compose.ui.text.TextStyle\nimport androidx.compose.material3.Text\n"
+        for (x in listOf("", "fun A() { Text(text = \"a\") }\n", "fun A() { b.text }\n", "fun A(text: String) { a(text) }\n", "fun A(text: String) = 1\n", "fun A() { val text = 1 }\n", "fun A() { b { text -> 1 } }\n", "class A(val text: String) { fun b() {} }\n"))
+            assertTrue(x, enter(head + x + "fun T() {\n    text|\n}")?.contains("\n    Text") == true)
+        assertTrue(enter(head + "fun Rotulo(text: String) { }\nfun T() {\n    Rotulo(text|)\n}")!!.contains("Rotulo(text = )"))
+        // mas um nome que se pode usar ali está completo
+        for (x in listOf("fun T(text: String) {\n    text|\n}", "fun T(text: String) {\n    if (a) { b() }\n    text|\n}", "fun T() {\n    val (text, b) = c\n    text|\n}", "fun T() {\n    for (text in c) text|\n}", "fun T() {\n    a { text -> text|\n }\n}", "fun T() {\n    a { text, b -> text|\n }\n}", "class T(val text: String) {\n    fun a() {\n        text|\n    }\n}", "class T {\n    fun a() {\n        text|\n    }\n    val text = 1\n}", "fun T() {\n    a { it| }\n}"))
+            assertEquals(x, null, enter(head + x))
         for (x in listOf("return|", "if (a) b else|", "val colu|", "class Colu|", "val x = null|", "val x = 1|")) assertEquals(x, null, enter("fun T() {\n    $x\n}"))
         // a lista ainda é a da letra anterior
-        val t = "fun T() {\n    Colx\n}"; assertEquals(null, ix.onEnter(t, t.indexOf("x\n") + 1, listOf(Completion("Column", "", "Column(|)")), 0))
+        val t = "fun T() {\n    Colx\n}"; assertEquals(-1, ix.pick(t, t.indexOf("x\n") + 1, listOf(Completion("Column", "", "Column(|)"))))
         // XML: depois de um espaço, Enter muda de linha; a meio de um nome, aceita
         val x = "<Button "; val a = Completion("android:text", "", "android:text=\"|\"", kind = "attr", start = 8)
-        assertEquals(null, ix.onEnter(x, 8, listOf(a), 0)); assertEquals(a, ix.onEnter(x + "tex", 11, listOf(a), 0))
+        assertEquals(-1, ix.pick(x, 8, listOf(a))); assertEquals(0, ix.pick(x + "tex", 11, listOf(a)))
+        // a mudança de linha pode vir sozinha, com as últimas letras ou com a palavra corrigida
+        fun caret(s: String) = Edit(s.replace("|", ""), s.indexOf('|'))
+        fun late(old: String, new: String): String? = Editing.beforeEnter(caret(old), caret(new))?.let { it.text.substring(0, it.start) + "|" + it.text.substring(it.start) }
+        assertEquals("a Colu| b", late("a Colu| b", "a Colu\n| b")); assertEquals("a Column| b", late("a Colu| b", "a Column\n| b")); assertEquals("a Column| b", late("a colu| b", "a Column\n| b"))
+        for ((o, n) in listOf("a| b" to "ab| b", "a| b" to "a\n\n| b", "a| b" to "a (\n| b", "a| b" to "a\n|b", "a b|" to "\n|")) assertEquals(n, null, late(o, n))
     }
     @Test fun refatorar() {
         fun sel(s: String): Edit { val a = s.indexOf('<'); val b = s.indexOf('>'); return Edit(s.removeRange(b, b + 1).removeRange(a, a + 1), a, b - 1) }

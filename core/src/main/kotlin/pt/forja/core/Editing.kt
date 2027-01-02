@@ -117,6 +117,19 @@ object Editing {
     }
 
     /**
+     * O teclado do ecrã não envia a tecla Enter: escreve a mudança de linha, às vezes junta com as últimas letras ou com a palavra toda outra vez.
+     * Devolve o texto antes dela, ou null se não foi isso que aconteceu.
+     */
+    fun beforeEnter(old: Edit, new: Edit): Edit? {
+        val at = new.start - 1
+        if (old.start != old.end || new.start != new.end || new.text.getOrNull(at) != '\n' || new.text.substring(at + 1) != old.text.substring(old.start)) return null
+        val was = old.text.substring(0, old.start); val now = new.text.substring(0, at)
+        val same = was.commonPrefixWith(now).length
+        fun word(s: String) = s.substring(same).all { it.isLetterOrDigit() || it == '_' }
+        return if (word(was) && word(now)) Edit(new.text.removeRange(at, at + 1), at) else null
+    }
+
+    /**
      * Uma tecla que chegou antes de o campo de texto saber o que a Forja mudou: [next] foi escrito sobre [raw], o que o teclado tinha,
      * e não sobre [real], o que está no editor. Devolve o mesmo passo feito sobre [real], ou null se não foi só escrever.
      */

@@ -626,6 +626,15 @@ class OfflineTest {
             Thread.sleep(500)
             assertTrue(text(), text().contains("import androidx.compose.foundation.layout.Column\n") && text().contains("\n    Column") && !text().contains("Colu\n"))
         }
+        // `text` aparece no import, mas não é um nome completo; apagar uma letra não fecha a lista; a mudança de linha pode trazer letras
+        val code = "package com.exemplo.minhaapp\n\nimport androidx.compose.runtime.Composable\nimport androidx.compose.ui.text.TextStyle\n\n@Composable\nfun Saudar() {\n    \n}\n"
+        fun fresh() { ide { a -> val f = a.vm.current!!; a.vm.apply(f) { Edit(code, code.indexOf("\n}")) } }; Thread.sleep(1000) }
+        fun open() = await("a lista devia estar aberta", 20_000) { v -> v.current!!.completions.isNotEmpty() && v.current!!.chosen >= 0 }
+        fresh(); type("text"); open(); type("\n"); assertTrue(text(), "\n    text\n" !in text() && ide { it.vm.current!!.completions.isEmpty() })
+        fresh(); type("Colum"); open(); d.pressDelete(); Thread.sleep(300); open(); type("\n"); assertTrue(text(), "\n    Column" in text() && "Colu\n" !in text())
+        fresh(); type("Col"); open()
+        ide { a -> val f = a.vm.current!!; val at = f.value.selection.start; a.vm.onEdit(f, androidx.compose.ui.text.input.TextFieldValue(f.value.text.replaceRange(at, at, "umn\n"), androidx.compose.ui.text.TextRange(at + 4))) }; Thread.sleep(300)
+        assertTrue(text(), "\n    Column" in text() && "Column\n" !in text())
     }
 
     /** Os pares fecham-se com o teclado e com a barra de símbolos, e envolvem o que estiver selecionado. */

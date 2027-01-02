@@ -71,7 +71,14 @@ class OpenFile(val path: String, text: String) {
     var completions by mutableStateOf<List<Completion>>(emptyList())
     /** A última lista do compilador e a palavra para que foi pedida: enquanto se continua a mesma palavra, só se estreita. */
     var complete: Ranked? = null
+    /** A linha realçada, que é a que Enter aceita; -1 quando Enter só muda de linha. */
     var chosen by mutableIntStateOf(0)
+    /** A linha foi escolhida com as setas: uma lista nova não a muda. */
+    internal var moved = false
+    /** Onde começa a palavra da lista, e se entretanto se escreveu mais: [chosen] volta então a ser calculado no Enter. */
+    internal var listed = -1
+    internal var stale = false
+    fun move(by: Int) { chosen = (maxOf(chosen, if (by < 0) 0 else -1) + by + completions.size) % completions.size; moved = true; stale = false }
     var info by mutableStateOf<CursorInfo?>(null)
     val bulb = Bulb()
     /** Resultado do compilador, com as posições ajustadas enquanto se escreve, e da análise rápida. */
@@ -407,16 +414,22 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
             if (v.selection != f.value.selection) { f.completions = emptyList(); f.value = v; cursorMoved(f) } else f.value = v
             return
         }
-        // o teclado do ecrã não envia a tecla Enter: escreve logo a mudança de linha
-        if (f.completions.isNotEmpty() && old.start == old.end && v.text.length == old.text.length + 1 && v.text.getOrNull(old.start) == '\n' && v.text == old.text.replaceRange(old.start, old.start, "\n") && enter(f)) return
         val new = Edit(v.text, v.selection.start, v.selection.end)
+        if (f.completions.isNotEmpty()) Editing.beforeEnter(old, new)?.let { b ->
+            val late = b.text != old.text
+            if (late) onEdit(f, TextFieldValue(b.text, TextRange(b.start)))
+            if (enter(f)) return
+            dismiss(f)
+            if (late) { insert(f, "\n"); return }
+        }
         val cut = f.cut?.takeIf { android.os.SystemClock.uptimeMillis() - it.second < 150 }?.first
         f.cut = if (old.start != old.end && v.text.length < old.text.length) old to android.os.SystemClock.uptimeMillis() else null
         val e = cut?.let { Editing.wrapLate(it, old, new) } ?: if (f.xml) XmlText.onType(old, new) else Editing.onType(old, new, Editing.isCode(f.path))
         f.shift(old.text, e.text)
         f.push(old, force = e.text.getOrNull(e.start - 1)?.isWhitespace() == true)
         f.value = if (e == new) v else TextFieldValue(e.text, TextRange(e.start, e.end))
-        changed(f, complete = v.text.length > old.text.length)
+        // apagar uma letra com a lista aberta não a fecha
+        changed(f, complete = v.text.length > old.text.length || f.completions.isNotEmpty())
     }
     fun apply(f: OpenFile, op: (Edit) -> Edit) = replace(f, op(f.edit))
     private fun replace(f: OpenFile, e: Edit) {
@@ -451,9 +464,11 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
     }
     /** Enter com a lista aberta. Devolve false quando deve só mudar de linha. */
     fun enter(f: OpenFile): Boolean {
-        val c = index.onEnter(f.value.text, f.value.selection.start, f.completions, f.chosen.coerceIn(f.completions.indices)) ?: return false
-        accept(f, c); return true
+        val i = if (f.stale) index.pick(f.value.text, f.value.selection.start, f.completions) else f.chosen
+        accept(f, f.completions.getOrNull(i) ?: return false); return true
     }
+    /** Fecha a lista, sem que uma resposta atrasada do compilador a volte a abrir. */
+    fun dismiss(f: OpenFile) { turn++; asking?.cancel(); f.completions = emptyList() }
     // ---- lâmpada ----
 
     /** Junta o que se pode fazer na linha do cursor: primeiro as correções de erros, depois as de avisos e por fim as outras ações. */
@@ -654,24 +669,37 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
         val n = ++turn
         fun still() = n == turn && f.value.text == v.text && f.value.selection == v.selection
         asking?.cancel()
+        val start = at - v.text.substring(0, at).takeLastWhile { it.isLetterOrDigit() || it == '_' }.length
+        val word = v.text.substring(start, at)
+        // a lista à vista acompanha logo a palavra; se é de outro sítio, fecha já, para Enter não aceitar o que lá estava
+        if (f.completions.isNotEmpty()) {
+            f.completions = if (f.xml) { if (v.text.getOrNull(at - 1).let { it != null && (it.isLetterOrDigit() || it in "._-") }) f.completions else emptyList() } else if (start == f.listed) index.narrow(f.completions, word) else emptyList()
+            f.chosen = 0; f.stale = true
+        }
+        f.moved = false
+        /** Mostra [l] com a linha [i] realçada, ou com a que já se tinha escolhido com as setas. */
+        fun show(l: List<Completion>, i: Int) {
+            val kept = if (f.moved) f.completions.getOrNull(f.chosen)?.let { c -> l.indexOfFirst { it.label == c.label && it.import == c.import } } ?: -1 else -1
+            f.moved = kept >= 0; f.completions = l; f.chosen = if (kept >= 0) kept else i; f.listed = start; f.stale = false
+        }
+        suspend fun pick(l: List<Completion>) = withContext(Dispatchers.Default) { index.pick(v.text, at, l) }
         asking = viewModelScope.launch {
             val quick = if (f.xml) { val all = texts; val paths = tree; withContext(Dispatchers.IO) { try { xmlAssist().complete(f.path, v.text, at, all, paths) } catch (_: java.io.IOException) { emptyList() } } } else withContext(Dispatchers.Default) { index.complete(f.path, v.text, at) }
             if (!still()) return@launch
-            val start = at - v.text.substring(0, at).takeLastWhile { it.isLetterOrDigit() || it == '_' }.length
-            val word = v.text.substring(start, at)
             val before = v.text.substring(0, start); val after = v.text.substring(at)
             // a mesma palavra com mais letras: estreita a lista do compilador, em vez de voltar por um instante à rápida
             val last = f.complete?.takeIf { !f.xml && it.before == before && it.after == after && word.startsWith(it.word) }?.let { index.narrow(it.list, word) }.orEmpty()
-            f.chosen = 0; f.completions = last.ifEmpty { quick }
+            val now = last.ifEmpty { quick }; val first = pick(now)
+            if (!still()) return@launch
+            show(now, first)
             if (!f.path.endsWith(".kt") || analyzer.state != AnalysisState.READY) return@launch
             val r = analyzer.complete(sources(), f.path, v.text, at) ?: return@launch
             if (still() && r.isNotEmpty()) {
                 val (exact, live) = quick.filter { it.detail in LIVE }.partition { v.text.substring(0, at).endsWith(it.label) }
                 val l = exact + r + live.take(3)
                 f.complete = Ranked(before, after, word, l)
-                // a mesma lista não mexe na linha escolhida com as setas
-                if (l.map { it.label to it.import } != f.completions.map { it.label to it.import }) f.chosen = 0
-                f.completions = l
+                val best = pick(l)
+                if (still()) show(l, best)
             }
         }
     }

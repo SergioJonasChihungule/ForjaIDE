@@ -331,36 +331,77 @@ class ProjectIndex {
     }
 
     /**
-     * O que Enter escolhe na lista, ou null se deve só mudar de linha: com a palavra já completa ou ao dar um nome novo,
-     * aceitar a primeira sugestão estragava o que se escreveu. Uma linha escolhida com as setas ([chosen] > 0) é sempre aceite.
+     * A linha da lista que fica realçada, que é a que Enter aceita, ou -1 se Enter deve só mudar de linha: com a palavra já completa
+     * ou ao dar um nome novo, aceitar a primeira sugestão estragava o que se escreveu.
      */
-    fun onEnter(s: String, at: Int, list: List<Completion>, chosen: Int): Completion? {
-        val first = list.getOrNull(chosen) ?: return null
+    fun pick(s: String, at: Int, list: List<Completion>): Int {
+        val first = list.firstOrNull() ?: return -1
         fun changes(c: Completion) = apply(s, at, c).text != s
-        if (chosen > 0) return first.takeIf(::changes)
         if (first.start >= 0) {
-            if (first.start > at) return null
+            if (first.start > at) return -1
             val typed = s.substring(first.start, at)
             // depois de um espaço a lista aparece sozinha: Enter continua a servir para pôr o atributo na linha seguinte
-            if (typed.isEmpty() && s.getOrNull(at - 1)?.isWhitespace() != false) return null
-            return (list.firstOrNull { it.label == typed } ?: first).takeIf(::changes)
+            if (typed.isEmpty() && s.getOrNull(at - 1)?.isWhitespace() != false) return -1
+            val i = list.indexOfFirst { it.label == typed }.let { if (it >= 0) it else list.indexOfFirst { c -> fits(c.label, typed) } }.coerceAtLeast(0)
+            return if (changes(list[i])) i else -1
         }
         var a = at
         while (a > 0 && (s[a - 1].isLetterOrDigit() || s[a - 1] == '_')) a--
         val word = s.substring(a, at)
-        if (word.isEmpty()) return first.takeIf(::changes)
+        if (word.isEmpty()) return 0
         val before = s.substring(Editing.lineStart(s, a), a).trimEnd()
-        if (NAMING.containsMatchIn(before)) return null
+        if (NAMING.containsMatchIn(before)) return -1
         val exact = list.filter { it.label == word }
         if (exact.isNotEmpty()) {
-            if (word in Lexer.KEYWORDS || exact.any { it.detail == "palavra-chave" || !changes(it) }) return null
-            return exact.first().takeIf { it.import != null || !before.endsWith(":") }
+            if (word in Lexer.KEYWORDS || exact.any { it.detail == "palavra-chave" || !changes(it) }) return -1
+            return if (exact.first().import != null || !before.endsWith(":")) list.indexOf(exact.first()) else -1
         }
         // um nome que já existe está completo, mesmo que haja outros mais compridos
-        if (word in Lexer.KEYWORDS || symbols().any { it.name == word } || Lexer.lex(s).any { it.type == T.IDENT && it.text == word && at !in it.start..it.end }) return null
+        if (word in Lexer.KEYWORDS || known(s, a, word)) return -1
         // a lista pode ser ainda a da letra anterior
-        return list.firstOrNull { fits(it.label, word) }?.takeIf(::changes)
+        return list.indexOfFirst { fits(it.label, word) }.let { if (it >= 0 && changes(list[it])) it else -1 }
     }
+
+    /**
+     * [word], escrita em [a], já é o nome de alguma coisa que se pode usar ali? Não basta aparecer no ficheiro: `text` está em
+     * `import androidx.compose.ui.text.TextStyle` e em `Text(text = …)`, e quem o escreve quer quase sempre a sugestão.
+     */
+    private fun known(s: String, a: Int, word: String): Boolean {
+        val ts = Lexer.lex(s).filter { it.type != T.COMMENT && it.type != T.EOF }
+        fun header(t: Token) = s.substring(Editing.lineStart(s, t.start), t.start).trimStart().let { it.startsWith("import ") || it.startsWith("package ") }
+        if (s.getOrNull(a - 1) == '.') return symbols().any { it.depth > 0 && it.name == word } || ts.indices.any { i -> ts[i].text == word && ts[i].start != a && ts.getOrNull(i - 1)?.text.let { it == "." || it == "?." } && !header(ts[i]) }
+        if (word == "it" || word == "field" || symbols().any { it.depth == 0 && it.name == word }) return true
+        val open = ArrayList<String>() // o que está aberto em cada nome, para distinguir um parâmetro de uma variável
+        val here = ts.indexOfFirst { it.start >= a }.let { if (it < 0) ts.size else it }
+        for (i in 0 until here) {
+            val t = ts[i]
+            if (t.type == T.OP) { if (t.text in OPENS) open.add(t.text) else if (t.text in CLOSES) open.removeLastOrNull() }
+            if (t.text != word || t.type != T.IDENT) continue
+            val prev = ts.getOrNull(i - 1)?.text; val next = ts.getOrNull(i + 1)?.text
+            if (header(t)) { if (next != "." && prev == ".") return true else continue }
+            val inside = open.lastOrNull() == "("
+            val declared = prev == "val" || prev == "var" || prev == "fun" || next == ":" || next == "in" && prev == "(" || next == "->" && (prev == "{" || prev == ",") || next == "," && prev == "{" ||
+                inside && (next == "," || next == ")") && spread(ts, i)
+            if (!declared) continue
+            // um parâmetro acaba com o corpo da função; o resto acaba com o bloco onde está
+            val param = inside && !spread(ts, i)
+            var d = 0; var out = false
+            for (j in i + 1 until here) {
+                when (ts[j].text) { "{" -> d++; "}" -> { d--; if (d < 0 || param && d == 0) out = true }; "fun", "class", "interface", "object" -> if (param && d == 0) out = true }
+                if (out) break
+            }
+            if (!out) return true
+        }
+        // o que a classe declara mais abaixo também se pode usar
+        var d = 0; var low = 0
+        for (i in here until ts.size) {
+            if (ts[i].text == "{") d++ else if (ts[i].text == "}") { d--; low = minOf(low, d) }
+            if (d < 0 && d == low && ts[i].text == word && ts[i].type == T.IDENT && ts.getOrNull(i - 1)?.text.let { it == "val" || it == "var" || it == "fun" }) return true
+        }
+        return false
+    }
+    /** O nome em [i] faz parte de `val (a, b) = …`? */
+    private fun spread(ts: List<Token>, i: Int): Boolean { var j = i; while (j > 0 && (ts[j].type == T.IDENT || ts[j].text == ",")) j--; return ts[j].text == "(" && ts.getOrNull(j - 1)?.text.let { it == "val" || it == "var" } }
     private fun fits(l: String, p: String): Boolean { var i = 0; for (c in l) if (i < p.length && c.equals(p[i], true)) i++; return i == p.length }
 
     private fun score(l: String, p: String): Int? {
@@ -409,6 +450,8 @@ class ProjectIndex {
             "background", "border", "clickable", "combinedClickable", "horizontalScroll", "verticalScroll", "clip", "alpha", "shadow", "rotate", "scale", "drawBehind", "blur",
             "graphicsLayer", "testTag", "semantics", "animateContentSize", "collectAsState", "collectAsStateWithLifecycle", "launch", "asStateFlow", "update", "currentBackStackEntryAsState"
         )
+        private val OPENS = setOf("(", "[", "{")
+        private val CLOSES = setOf(")", "]", "}")
         private val NAMING = Regex("\\b(?:val|var|fun|class|object|interface|typealias|package)$")
         private val COMMON = listOf(
             "let { | }", "also { | }", "apply { | }", "run { | }", "map { | }", "filter { | }", "forEach { | }", "size|", "isEmpty()|", "isNotEmpty()|", "first()|", "last()|",

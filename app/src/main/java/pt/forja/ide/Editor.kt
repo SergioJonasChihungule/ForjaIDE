@@ -364,13 +364,13 @@ private fun shortcut(vm: IdeViewModel, f: OpenFile, k: androidx.compose.ui.input
     if (k.type != KeyEventType.KeyDown) return false
     if (f.bulb.key(k.key, f)) return true
     if (f.completions.isNotEmpty() && !k.isCtrlPressed && !k.isAltPressed) when (k.key) {
-        Key.DirectionDown -> { f.chosen = (f.chosen + 1) % f.completions.size; return true }
-        Key.DirectionUp -> { f.chosen = (f.chosen + f.completions.size - 1) % f.completions.size; return true }
-        Key.Enter -> {
+        Key.DirectionDown -> { f.move(1); return true }
+        Key.DirectionUp -> { f.move(-1); return true }
+        Key.Enter, Key.NumPadEnter -> {
             if (vm.enter(f)) return true
-            f.completions = emptyList(); return false
+            vm.dismiss(f); return false
         }
-        Key.Escape -> { f.completions = emptyList(); return true }
+        Key.Escape -> { vm.dismiss(f); return true }
     }
     if (k.key == Key.F2) { vm.nextProblem(f); return true }
     if (k.isAltPressed && k.key == Key.Enter) { f.bulb.show(f); return true }
