@@ -41,7 +41,7 @@ import kotlin.system.exitProcess
 private const val ANDROID = "http://schemas.android.com/apk/res/android"
 private const val TOOLS = "http://schemas.android.com/tools"
 private const val MIN_SDK = 24
-private const val FORMAT = "3"
+private const val FORMAT = "4"
 
 class Failure(message: String) : Exception(message)
 
@@ -113,12 +113,19 @@ class Build(private val project: File, private val kit: File, private val work: 
     private val stamps = File(work, "estado.txt")
     private val done = HashMap<String, String>().apply { if (stamps.exists()) stamps.readLines().forEach { l -> put(l.substringBefore('='), l.substringAfter('=')) } }
 
+    /** O que a tarefa em curso tem a dizer do que fez, como quantos ficheiros compilou. */
+    private var note = ""
+
     /** Corre uma tarefa só se as entradas mudaram desde a última compilação com sucesso. */
     private fun task(name: String, key: String, output: File, run: () -> Unit) {
         if (done[name] == key && output.exists()) { println("@= $name"); System.out.flush(); return }
         println("@@ $name"); System.out.flush()
         done.remove(name); save()
+        val start = System.nanoTime(); note = ""
         run()
+        val s = (System.nanoTime() - start) / 1_000_000_000
+        // para se ver onde vai o tempo; o que é instantâneo não interessa
+        if (s > 0 || note.isNotEmpty()) { println("  ${listOf("$s s", note).filter { it.isNotEmpty() }.joinToString(", ")}"); System.out.flush() }
         done[name] = key; save()
     }
     private fun save() = stamps.writeText(done.entries.joinToString("\n") { it.key + "=" + it.value })
@@ -172,10 +179,12 @@ class Build(private val project: File, private val kit: File, private val work: 
         val k1 = hash(version, roots.flatMap { listOf(File(it, "AndroidManifest.xml"), File(it, "res"), File(it, "assets")) })
         task("recursos", k1, base) { gen.deleteRecursively(); gen.mkdirs(); resources(cfg, min, base, gen); buildConfig(cfg, gen); if (!release) { val d = File(gen, "pt/forja/registo").apply { mkdirs() }; File(d, "Registo.java").writeText(Registo.SOURCE); File(d, "Depurador.java").writeText(Registo.DEBUG) } }
         val k2 = hash(version, sources, gen, localJars)
-        if (processors.isNotEmpty()) task("ksp", k2, ksp) { ksp.deleteRecursively(); Ksp(project, kit, ksp, sources + gen, compilePath, processors, extra.filter { it.role == Libraries.KSP_TOOL }.flatMap { it.jars }, options()).run { rel(it) } }
+        if (processors.isNotEmpty()) task("ksp", k2, ksp) { ksp.deleteRecursively(); Ksp(project, kit, ksp, sources + gen, compilePath, processors, extra.filter { it.role == Libraries.KSP_TOOL }.flatMap { it.jars }, kspOptions()).run { rel(it) } }
         else ksp.deleteRecursively()
-        task("compilarKotlin", k2, classes) { done.remove("compilarJava"); classes.deleteRecursively(); classes.mkdirs(); kotlin(cfg, sources + listOf(File(ksp, "kotlin"), File(ksp, "java")).filter { it.isDirectory } + gen, classes, emptyList()) }
-        task("compilarJava", k2, classes) { java(gen, classes); File(ksp, "classes").takeIf { it.isDirectory }?.copyRecursively(classes, true); Hilt.link(classes) }
+        // só do compilador de Kotlin: a pasta das classes junta-lhes as de Java e muda algumas
+        val own = File(work, "classes-kotlin")
+        task("compilarKotlin", k2, own) { done.remove("compilarJava"); incremental(cfg, hash(version, localJars), sources + listOf(File(ksp, "kotlin"), File(ksp, "java")).filter { it.isDirectory } + gen, own) }
+        task("compilarJava", k2, classes) { join(own, classes); generated(version, gen).copyRecursively(classes, true); javac(files("java", sources + File(ksp, "java")), classes, listOf(classes) + compilePath); File(ksp, "classes").takeIf { it.isDirectory }?.copyRecursively(classes, true); Hilt.link(classes) }
         if (mode == Mode.TESTES) { tests(cfg, classes); return }
         val native = roots.map { File(it, "jniLibs") }
         val optimize = release && cfg.minify
@@ -185,7 +194,7 @@ class Build(private val project: File, private val kit: File, private val work: 
             task("dex", k2 + min + if (mode == Mode.DEPURAR) "d" else "", dex) {
                 dex.deleteRecursively(); dex.mkdirs()
                 val from = if (mode != Mode.DEPURAR) classes else File(work, "classes-depurar").also { to -> Instrument(sourceLines(), compilePath).use { it.all(classes, to) } }
-                dex(from, dex, min)
+                dex(from, dex, min, File(work, if (mode == Mode.DEPURAR) "dex-partes-depurar" else "dex-partes"), version)
             }
         }
         val all = dexes(dex).toMutableList()
@@ -206,7 +215,7 @@ class Build(private val project: File, private val kit: File, private val work: 
     private fun sourceLines() = (files("kt", sources) + files("java", sources)).associate { f -> val t = f.readText(); (Regex("(?m)^\\s*package\\s+([\\w.]+)").find(t)?.groupValues?.get(1)?.replace('.', '/')?.plus("/") ?: "") + f.name to t.count { it == '\n' } + 1 }
     private fun dexes(d: File) = d.listFiles().orEmpty().filter { it.extension == "dex" }.sortedBy { it.name.filter(Char::isDigit).toIntOrNull() ?: 1 }
     /** Opções do `ksp { arg("nome", "valor") }`. */
-    private fun options() = modules.flatMap { m -> Regex("\\barg\\s*\\(\\s*\"([^\"]+)\"\\s*,\\s*\"([^\"]*)\"").findAll(Gradle.clean(m.gradle)).map { it.groupValues[1] to it.groupValues[2] } }.toMap()
+    private fun kspOptions() = modules.flatMap { m -> Regex("\\barg\\s*\\(\\s*\"([^\"]+)\"\\s*,\\s*\"([^\"]*)\"").findAll(Gradle.clean(m.gradle)).map { it.groupValues[1] to it.groupValues[2] } }.toMap()
 
     // ---- recursos ----
 
@@ -334,19 +343,49 @@ class Build(private val project: File, private val kit: File, private val work: 
     /** Com [friends], o código vê também o que é `internal` nessas classes: é o caso dos testes. */
     private fun kotlin(cfg: Config, from: List<File>, classes: File, more: List<File>, friends: File? = null) {
         if (files("kt", from).isEmpty()) return
-        compile(listOfNotNull(friends?.let { "-Xfriend-paths=" + it.path }) + cfg.compilerArgs, from, classes, compilePath + more, listOf(File(kit, "tools/compose-plugin.jar")) + extra.filter { it.role == Libraries.PLUGIN }.flatMap { it.jars })
+        compile(listOfNotNull(friends?.let { "-Xfriend-paths=" + it.path }) + cfg.compilerArgs, from, classes, compilePath + more, plugins)
     }
+    private val plugins get() = listOf(File(kit, "tools/compose-plugin.jar")) + extra.filter { it.role == Libraries.PLUGIN }.flatMap { it.jars }
+
+    /** O código da app: só o que mudou desde a última vez e o que depende disso. Ver [Incremental]. */
+    private fun incremental(cfg: Config, key: String, from: List<File>, classes: File) {
+        val all = files("kt", from)
+        if (all.isEmpty()) { classes.deleteRecursively(); classes.mkdirs(); return }
+        val r = Incremental(File(work, "incremental"), classes, key).compile(options(cfg.compilerArgs, compilePath, plugins), all, files("java", from))
+        val log = rel(r.log)
+        if (!r.ok) throw Failure(log)
+        print(log)
+        note = if (r.count == null) "${all.size} ficheiros" else "${r.count} de ${all.size} ficheiros"
+    }
+
+    /** Põe em [to] o mesmo que está em [from], sem voltar a copiar o que já lá está igual. */
+    private fun join(from: File, to: File) {
+        to.mkdirs()
+        to.walkBottomUp().filter { it.isFile && !File(from, it.relativeTo(to).path).isFile }.forEach { it.delete() }
+        from.walkTopDown().filter { it.isFile }.forEach { f ->
+            val t = File(to, f.relativeTo(from).path)
+            if (t.length() != f.length() || t.lastModified() != f.lastModified()) { t.parentFile.mkdirs(); f.copyTo(t, true); t.setLastModified(f.lastModified()) }
+        }
+    }
+
+    /** As classes `R` e as outras que a Forja escreve. São muitas e não dependem do código do projeto. */
+    private fun generated(version: String, gen: File): File {
+        val to = File(work, "classes-geradas"); val key = hash(version, gen)
+        if (done["geradas"] != key || !to.isDirectory) { done.remove("geradas"); save(); to.deleteRecursively(); to.mkdirs(); javac(files("java", listOf(gen)), to, listOf(to) + compilePath); done["geradas"] = key }
+        return to
+    }
+
+    private fun options(args: List<String>, cp: List<File>, plugins: List<File>) = listOf("-cp", cp.joinToString(File.pathSeparator) { it.path }, "-no-jdk", "-no-stdlib", "-no-reflect", "-jvm-target", "17", "-module-name", "app_debug") +
+        (if (plugins.isEmpty()) emptyList() else listOf("-Xplugin=" + plugins.joinToString(",") { it.path })) + args
     private fun compile(args: List<String>, from: List<File>, classes: File, cp: List<File>, plugins: List<File>) {
         if (files("kt", from).isEmpty()) return
-        val a = listOf("-d", classes.path, "-cp", cp.joinToString(File.pathSeparator) { it.path }, "-no-jdk", "-no-stdlib", "-no-reflect", "-jvm-target", "17", "-module-name", "app_debug") +
-            (if (plugins.isEmpty()) emptyList() else listOf("-Xplugin=" + plugins.joinToString(",") { it.path })) + args + from.map { it.path }
+        val a = listOf("-d", classes.path) + options(args, cp, plugins) + from.map { it.path }
         val o = ByteArrayOutputStream()
         val code = PrintStream(o, true, "UTF-8").use { K2JVMCompiler().exec(it, MessageRenderer.GRADLE_STYLE, *a.toTypedArray()) }
         val log = rel(o.toString("UTF-8"))
         if (code != ExitCode.OK) throw Failure(log) else print(log)
     }
 
-    private fun java(gen: File, classes: File) = javac(files("java", sources + gen + File(ksp, "java")), classes, listOf(classes) + compilePath)
     private fun javac(src: List<File>, to: File, cp: List<File>) {
         val jc = ToolProvider.getSystemJavaCompiler() ?: wrong("Falta o compilador de Java no pacote de ferramentas")
         val d = DiagnosticCollector<JavaFileObject>()
@@ -356,12 +395,32 @@ class Build(private val project: File, private val kit: File, private val work: 
         }
     }
 
-    private fun dex(classes: File, to: File, min: Int) {
-        D8.run(
-            D8Command.builder().addProgramFiles(files("class", listOf(classes)).map { it.toPath() } + localJars.map { it.toPath() })
-                .addLibraryFiles(androidJar.toPath()).addClasspathFiles((libs + addedJars).map { it.toPath() })
-                .setMinApiLevel(min).setMode(if (release) CompilationMode.RELEASE else CompilationMode.DEBUG).setOutput(to.toPath(), OutputMode.DexIndexed).build()
-        )
+    /**
+     * As classes são repartidas por grupos, e só se convertem os grupos onde alguma mudou. Uma classe e as que estão
+     * dentro dela ficam sempre juntas, porque o D8 precisa de as ver ao mesmo tempo. Cada grupo dá o seu DEX no APK.
+     */
+    private fun dex(classes: File, to: File, min: Int, parts: File, version: String) {
+        val all = files("class", listOf(classes)).sortedBy { it.path }
+        // num projeto pequeno não compensa: abrir as bibliotecas demora mais do que converter tudo
+        var n = 1; while (n < 16 && all.size > n * 150) n *= 2
+        val groups = all.groupBy { Math.floorMod(it.relativeTo(classes).invariantSeparatorsPath.removeSuffix(".class").substringBefore('$').hashCode(), n) }.toSortedMap().map { (i, l) -> "$n-$i" to l } +
+            (if (localJars.isEmpty()) emptyList() else listOf("jars" to localJars))
+        parts.listFiles().orEmpty().filter { d -> groups.none { it.first == d.name } }.forEach { it.deleteRecursively() }
+        var made = 0; var k = 0
+        for ((name, l) in groups) {
+            val d = File(parts, name); val mark = File(d, "chave"); val key = hash(version, min, l)
+            if (mark.takeIf { it.isFile }?.readText() != key) {
+                d.deleteRecursively(); d.mkdirs(); made++
+                D8.run(
+                    D8Command.builder().addProgramFiles(l.map { it.toPath() })
+                        .addLibraryFiles(androidJar.toPath()).addClasspathFiles((libs + addedJars + if (name == "jars") emptyList() else localJars + classes).map { it.toPath() })
+                        .setMinApiLevel(min).setMode(if (release) CompilationMode.RELEASE else CompilationMode.DEBUG).setOutput(d.toPath(), OutputMode.DexIndexed).build()
+                )
+                mark.writeText(key)
+            }
+            dexes(d).forEach { f -> k++; f.copyTo(File(to, if (k == 1) "classes.dex" else "classes$k.dex")) }
+        }
+        note = "$made de ${groups.size} grupos"
     }
 
     /** O DEX de uma biblioteca fica ao lado dela: serve para todos os projetos. */

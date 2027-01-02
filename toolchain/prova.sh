@@ -10,6 +10,13 @@ t forja pt.forja.builder.SampleKt "$OUT/samples" "$OUT/kit" "$OUT/cache"
 t forja pt.forja.builder.MainKt "$P" "$OUT/kit" "$W" "$A/testes.apk" testar
 # a segunda vez reaproveita tudo
 forja pt.forja.builder.MainKt "$P" "$OUT/kit" "$W" "$A/testes.apk" testar | tee "$A/log"; ! grep "^@@" "$A/log"
+# muda uma linha: compila só esse ficheiro e dá exatamente o mesmo que compilar tudo de novo
+D=$P/app/src/main/java/com/exemplo/completa/MainActivity.kt; cp "$D" "$A/antes.kt"; sed -i 's/decodeFromString<Marca>(s).nome/&.trim()/' "$D"; grep -q 'nome.trim()' "$D"
+t forja pt.forja.builder.MainKt "$P" "$OUT/kit" "$W" "$A/linha.apk" testar | tee "$A/log"; grep -q " 1 de [0-9]* ficheiros" "$A/log"
+forja pt.forja.builder.MainKt "$P" "$OUT/kit" "$W-limpo" "$A/limpo.apk" testar > "$A/log"; diff -r "$W/classes" "$W-limpo/classes"
+# um erro aparece na mesma, e desfazê-lo volta ao que estava
+sed -i 's/nome.trim()/nomeQueNaoExiste/' "$D"; forja pt.forja.builder.MainKt "$P" "$OUT/kit" "$W" "$A/linha.apk" testar | tee "$A/log" && exit 1; grep -q "MainActivity.kt:.*nomeQueNaoExiste" "$A/log"
+cp "$A/antes.kt" "$D"; forja pt.forja.builder.MainKt "$P" "$OUT/kit" "$W" "$A/testes.apk" testar | tee "$A/log"; grep -q " 1 de [0-9]* ficheiros" "$A/log"; rm "$A/linha.apk" "$A/limpo.apk"
 # dos dois testes unitários, um falha de propósito
 forja pt.forja.builder.MainKt "$P" "$OUT/kit" "$W" "$A/nada" testes | tee "$A/log" && exit 1
 grep -q "^@T.ok.com.exemplo.completa.LerTest.leONome" "$A/log"; grep -q "^@T.falhou.com.exemplo.completa.LerTest.falhaDeProposito" "$A/log"
@@ -33,6 +40,8 @@ mkdir -p "$OUT/propria/assets/motor" "$OUT/propria/lib/arm64-v8a"; echo motor > 
 F=$OUT/samples/forja; rm -rf "$F"; mkdir -p "$F"; git archive HEAD | tar -x -C "$F"
 forja pt.forja.builder.SampleKt "$OUT/samples" "$OUT/kit" "$OUT/cache" forja
 t forja pt.forja.builder.MainKt "$F" "$OUT/kit" "$W-f" "$OUT/forja-na-forja.apk" testar "" "" "$OUT/propria" || echo "::warning::A Forja não se compila a si própria"
+sed -i 's/super.onResume()/&; android.util.Log.d("App", "Resumed")/' "$F/app/src/main/java/pt/forja/ide/MainActivity.kt"
+t forja pt.forja.builder.MainKt "$F" "$OUT/kit" "$W-f" "$OUT/forja-na-forja.apk" testar "" "" "$OUT/propria" | tee "$A/log"; grep -q " 1 de [0-9]* ficheiros" "$A/log"
 if [ -f "$OUT/forja-na-forja.apk" ]; then unzip -l "$OUT/forja-na-forja.apk" > "$A/log"; grep -q "assets/motor/forja-core.jar" "$A/log"; grep -q "lib/arm64-v8a/libforjapty.so" "$A/log"; fi
 ls -l "$A"
 # um .aab que o bundletool aceita é um .aab que a Play Store aceita

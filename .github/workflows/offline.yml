@@ -96,7 +96,9 @@ jobs:
             cd /data/prova; K=$PWD/kit
             export LD_LIBRARY_PATH=$K/jre/lib:$K/jre/lib/server:$K/native TMPDIR=$PWD/w HOME=$PWD/w
             CP=$(echo $PWD/motor/*.jar $K/tools/*.jar | tr " " ":")
-            $K/jre/bin/java -Xmx1200m -Xss4m -XX:+UseSerialGC -XX:-UsePerfData -XX:TieredStopAtLevel=1 -Djava.io.tmpdir=$TMPDIR -Duser.home=$TMPDIR -Djdk.lang.Process.launchMechanism=VFORK -Dfile.encoding=UTF-8 -Dstdout.encoding=UTF-8 -Xbootclasspath/a:$PWD/arranque/java-sql.jar --add-exports=java.base/jdk.internal.reflect=ALL-UNNAMED --patch-module=java.desktop=$PWD/arranque/java-desktop.jar -cp $CP pt.forja.builder.MainKt $PWD/completa $K $PWD/w/c $PWD/w/completa.apk testar 2>&1' | grep -v linker
+            forja() { $K/jre/bin/java -Xmx1200m -Xss4m -XX:+UseSerialGC -XX:-UsePerfData -XX:TieredStopAtLevel=1 -Djava.io.tmpdir=$TMPDIR -Duser.home=$TMPDIR -Djdk.lang.Process.launchMechanism=VFORK -Dfile.encoding=UTF-8 -Dstdout.encoding=UTF-8 -Xbootclasspath/a:$PWD/arranque/java-sql.jar --add-exports=java.base/jdk.internal.reflect=ALL-UNNAMED --patch-module=java.desktop=$PWD/arranque/java-desktop.jar -cp $CP pt.forja.builder.MainKt $PWD/completa $K $PWD/w/c $PWD/w/completa.apk testar 2>&1; }
+            forja && sed -i "s/decodeFromString<Marca>(s).nome/&.trim()/" completa/app/src/main/java/com/exemplo/completa/MainActivity.kt && forja' | grep -v linker | tee saida.txt
+          grep " 1 de [0-9]* ficheiros" saida.txt
       - name: Motor de análise com as bibliotecas reais
         run: |
           set -o pipefail
