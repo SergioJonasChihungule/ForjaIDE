@@ -38,7 +38,20 @@ class Git(private val root: File, private val name: String = "", private val ema
     class Change(val path: String, val state: State)
     class Status(val branch: String, val changes: List<Change>, val ahead: Int, val behind: Int, val remote: String?, val merging: Boolean,
         /** O que já está preparado para o próximo commit e o que ainda não está. O mesmo ficheiro pode aparecer nos dois. */
-        val staged: List<Change> = emptyList(), val unstaged: List<Change> = emptyList(), val doing: Doing? = null, val tracked: Boolean = false)
+        val staged: List<Change> = emptyList(), val unstaged: List<Change> = emptyList(), val doing: Doing? = null, val tracked: Boolean = false) {
+        private fun files(staged: List<Change>, unstaged: List<Change>, changes: List<Change> = this.changes) = Status(branch, changes, ahead, behind, remote, merging, staged, unstaged, doing, tracked)
+        /** O ramo deste, com os ficheiros de [o]. */
+        fun with(o: Status) = files(o.staged, o.unstaged, o.changes)
+        /** Como fica depois de preparar ([on]) ou tirar [paths], para mostrar sem esperar pelo Git. Um conflito só ele sabe se está resolvido. */
+        fun moved(paths: Collection<String>, on: Boolean): Status {
+            val go = (if (on) unstaged else staged).filter { it.path in paths && it.state != State.CONFLICT }; val names = go.mapTo(HashSet()) { it.path }
+            val here = (if (on) staged else unstaged); val known = here.associateBy { it.path }
+            // um ficheiro novo que voltou a mudar continua a ser novo
+            val to = (here.filter { it.path !in names } + go.map { c -> if (known[c.path]?.state == State.NEW && c.state == State.CHANGED) known.getValue(c.path) else c }).sortedBy { it.path }
+            val from = (if (on) unstaged else staged).filter { it.path !in names }
+            return if (on) files(to, from) else files(from, to)
+        }
+    }
     /** Operação que parou a meio por causa de conflitos. */
     enum class Doing(val label: String) { MERGE("Junção"), REBASE("Reaplicação de commits"), PICK("Cópia de commit"), REVERT("Anulação de commit") }
     class Commit(val id: String, val message: String, val author: String, val time: Long, val parents: Int, val refs: List<String> = emptyList(), val side: Side = Side.BOTH)
@@ -65,24 +78,32 @@ class Git(private val root: File, private val name: String = "", private val ema
     }
     private fun setup(g: JGit) {
         // a memória partilhada do Android não guarda permissões: sem isto, tudo aparecia como mudado
-        g.repository.config.apply { setBoolean("core", null, "filemode", false); save() }
+        // só grava se for preciso: isto também corre ao ler, e a configuração não pode ser escrita por dois ao mesmo tempo
+        g.repository.config.apply { if (getBoolean("core", null, "filemode", true)) { setBoolean("core", null, "filemode", false); save() } }
         // o histórico local da Forja nunca entra no repositório
         val x = File(g.repository.directory, "info/exclude"); x.parentFile!!.mkdirs()
         if (!x.exists() || ".forja/" !in x.readText()) x.appendText("\n.forja/\n")
     }
 
+    /** O ramo e a distância ao servidor, sem percorrer os ficheiros do projeto: é imediato. */
+    fun glance(): Status = open { g -> head(g) }
+    private fun head(g: JGit): Status {
+        val r = g.repository
+        val t = try { BranchTrackingStatus.of(r, r.branch) } catch (_: java.io.IOException) { null }
+        val never = if (t == null && r.resolve(Constants.HEAD) != null) g.log().setMaxCount(500).call().count() else 0
+        return Status(branch(g), emptyList(), t?.aheadCount ?: never, t?.behindCount ?: 0, url(g, home(g)), r.repositoryState.name.startsWith("MERGING"), doing = doing(g), tracked = t != null)
+    }
     fun status(): Status = open { g ->
         setup(g)
-        val s = g.status().call(); val r = g.repository
+        val s = g.status().call()
         val m = java.util.TreeMap<String, State>()
         (s.untracked + s.added).forEach { m[it] = State.NEW }; (s.modified + s.changed).forEach { if (m[it] != State.NEW) m[it] = State.CHANGED }; (s.missing + s.removed).forEach { m[it] = State.DELETED }; s.conflicting.forEach { m[it] = State.CONFLICT }
         fun l(vararg x: Pair<Set<String>, State>) = x.flatMap { (p, st) -> p.map { Change(it, st) } }.sortedBy { it.path }
-        val t = try { BranchTrackingStatus.of(r, r.branch) } catch (_: java.io.IOException) { null }
-        val never = if (t == null && r.resolve(Constants.HEAD) != null) g.log().setMaxCount(500).call().count() else 0
+        val h = head(g)
         Status(
-            branch(g), m.map { Change(it.key, it.value) }, t?.aheadCount ?: never, t?.behindCount ?: 0, url(g, home(g)), r.repositoryState.name.startsWith("MERGING"),
+            h.branch, m.map { Change(it.key, it.value) }, h.ahead, h.behind, h.remote, h.merging,
             l(s.added to State.NEW, s.changed to State.CHANGED, s.removed to State.DELETED),
-            l(s.untracked to State.NEW, s.modified - s.conflicting to State.CHANGED, s.missing - s.conflicting to State.DELETED, s.conflicting to State.CONFLICT), doing(g), t != null
+            l(s.untracked to State.NEW, s.modified - s.conflicting to State.CHANGED, s.missing - s.conflicting to State.DELETED, s.conflicting to State.CONFLICT), h.doing, h.tracked
         )
     }
     /** Um commit que já está num repositório do GitHub. */

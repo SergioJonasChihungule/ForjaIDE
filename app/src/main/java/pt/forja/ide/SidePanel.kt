@@ -49,7 +49,7 @@ internal fun SidePanel(vm: IdeViewModel, shown: Boolean, modifier: Modifier, clo
                 Column(Modifier.fillMaxSize()) {
                     Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(side.title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 1)
-                        if (side == Side.GIT && w.busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                        if (side == Side.GIT && (w.busy || w.reading)) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                     }
                     when (side) {
                         Side.GIT -> GitPage(vm, close)

@@ -77,6 +77,9 @@ class GitTest {
         File(a, "f.txt").writeText("2\n"); g.stage(listOf("f.txt")); File(a, "f.txt").writeText("3\n"); File(a, "x.txt").delete(); File(a, "n.txt").writeText("n")
         g.status().let { assertEquals("f.txt:M", letters(it.staged)); assertEquals("f.txt:M n.txt:N x.txt:A", letters(it.unstaged)) }
         g.diff("f.txt", true).let { assertTrue(it, "+2" in it && "+3" !in it) }; g.diff("f.txt", false).let { assertTrue(it, "-2" in it && "+3" in it) }
+        // o que se mostra logo ao tocar é o que o Git diz a seguir
+        g.status().let { s -> val m = s.moved(listOf("f.txt", "n.txt", "x.txt"), true); assertEquals("f.txt:M n.txt:N x.txt:A", letters(m.staged)); assertEquals("", letters(m.unstaged)); m.moved(listOf("f.txt"), false).let { assertEquals("n.txt:N x.txt:A", letters(it.staged)); assertEquals("f.txt:M", letters(it.unstaged)) } }
+        g.glance().let { assertEquals("main", it.branch); assertTrue(it.changes.isEmpty()); assertEquals(3, it.with(g.status()).changes.size); assertEquals(g.status().ahead, it.ahead) }
         assertEquals(3, g.stageAll()); assertEquals("f.txt:M n.txt:N x.txt:A", letters(g.status().staged)); g.unstage(listOf("f.txt", "x.txt")); assertEquals("f.txt:M x.txt:A", letters(g.status().unstaged)); assertEquals("3\n", File(a, "f.txt").readText())
         g.commitStaged("três"); g.stageAll(); g.commitStaged("três, refeito", amend = true); assertEquals(listOf("três, refeito", "dois", "um"), g.log().map { it.message }); assertTrue(g.status().changes.isEmpty()); assertEquals("Ana", g.log()[0].author)
         g.undo(); assertEquals("dois", g.log()[0].message); assertEquals("f.txt:M n.txt:N x.txt:A", letters(g.status().staged)); g.discardAll(); assertTrue(g.status().changes.isEmpty()); assertEquals("1\n", File(a, "f.txt").readText()); assertFalse(File(a, "n.txt").exists()); assertTrue(File(a, "x.txt").exists())

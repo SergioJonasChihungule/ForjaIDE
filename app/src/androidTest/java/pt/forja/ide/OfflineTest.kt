@@ -724,7 +724,7 @@ class OfflineTest {
         start()
         create(); see(By.textContains("MainActivity.kt"))
         val path = ide { it.vm.current!!.path }
-        fun idle(what: String) { Thread.sleep(300); await(what, 60_000) { !it.studio.work.busy } }
+        fun idle(what: String) { Thread.sleep(300); await(what, 60_000) { it.studio.work.run { !busy && !reading } } }
         ide { it.vm.studio.show(Tool.GIT) }; idle("ler o Git"); tap(By.text("Criar repositório")); idle("criar o repositório")
         see(By.text("Commit")); shot("12-git")
         ide { a -> a.vm.studio.work.commit("Início", a.vm.studio.work.status!!.changes.map { it.path }) }; idle("commit")
@@ -742,15 +742,16 @@ class OfflineTest {
         ide { it.vm.studio.work.discard(path) }; idle("desfazer"); assertTrue("O editor tem de mostrar o ficheiro reposto", ide { "31.sp" !in it.vm.current!!.value.text })
         // preparar, gravar, ramos e guardar de lado, com os botões do ecrã
         ide { a -> a.vm.studio.extras.create("notas.txt", "uma\n") }; Thread.sleep(1500); ide { it.vm.studio.show(Tool.GIT) }; idle("ler o ficheiro novo")
-        tap(By.text("Adicionar tudo")); idle("adicionar tudo"); assertEquals(listOf("notas.txt"), ide { a -> a.vm.studio.work.status!!.staged.map { it.path } }); see(By.textContains("Preparado")); shot("12-git-preparado")
+        // uma leitura em curso não esconde o que já se sabia nem impede de mexer
+        ide { a -> val w = a.vm.studio.work; w.refresh(); assertTrue("O Git tem de ficar à vista enquanto lê", w.reading && !w.busy && w.status!!.changes.size == 1 && w.commits.isNotEmpty()); w.stageAll(); assertEquals("Preparar tem de se ver logo", listOf("notas.txt"), w.status!!.staged.map { it.path }) }; idle("adicionar tudo"); assertEquals(listOf("notas.txt"), ide { a -> a.vm.studio.work.status!!.staged.map { it.path } }); see(By.textContains("Preparado")); shot("12-git-preparado")
         ide { it.vm.studio.work.commitStaged("Notas", false, false) {} }; idle("gravar o preparado"); assertEquals(listOf("Notas", "Início"), ide { a -> a.vm.studio.work.commits.map { it.message } })
         // alguém envia um commit: aparece no histórico antes de ser recebido
         val root = ide { it.vm.project!!.root }; val other = File(ctx.cacheDir, "outro").apply { deleteRecursively() }
         pt.forja.core.Git.clone("file:" + root.path, other, null); File(other, "servidor.txt").writeText("x\n"); pt.forja.core.Git(other, "Bia", "bia@x.y").run { stageAll(); commitStaged("Do servidor") }
         File(root, ".git/config").appendText("\n[remote \"origin\"]\n\turl = file:${other.path}\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n[branch \"main\"]\n\tremote = origin\n\tmerge = refs/heads/main\n")
-        ide { it.vm.studio.show(Tool.GIT) }; await("ver o servidor", 60_000) { it.studio.work.run { !busy && !seeking && status?.behind == 1 } }
+        ide { it.vm.studio.show(Tool.GIT) }; await("ver o servidor", 60_000) { it.studio.work.run { !busy && !seeking && !reading && status?.behind == 1 } }
         assertEquals("Notas", ide { it.vm.studio.work.last!!.message }); tap(By.text("Histórico")); see(By.text("Do servidor")); see(By.text("Por receber")); shot("12-git-por-receber")
-        tap(By.text("Receber 1")); await("receber", 60_000) { it.studio.work.run { !busy && status?.behind == 0 } }
+        tap(By.text("Receber 1")); await("receber", 60_000) { it.studio.work.run { !busy && !reading && status?.behind == 0 } }
         assertEquals("" + ide { it.vm.message }, "Do servidor", ide { it.vm.studio.work.last!!.message }); assertTrue(File(root, "servidor.txt").exists())
         ide { it.vm.studio.work.removeRemote("origin") }; idle("tirar o remoto"); other.deleteRecursively()
         ide { it.vm.studio.work.checkout("teste", true) }; idle("criar ramo")

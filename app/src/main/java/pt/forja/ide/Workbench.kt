@@ -9,6 +9,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
@@ -39,7 +41,9 @@ class Workbench(private val vm: IdeViewModel, private val app: Application, priv
     private fun say(s: String) { scope.launch { if (busy) progress = s } }
 
     fun opened() {
-        tests.clear(); forgetGit(); missing = false
+        tests.clear(); halt(); forgetGit(); missing = false
+        // lê-se já, para o painel estar pronto quando o abrirem, mas depois de o código aparecer
+        refresh(WARM)
         stop(); chat?.cancel(); turns.clear(); unanswered = null; found = null
     }
 
@@ -91,6 +95,13 @@ class Workbench(private val vm: IdeViewModel, private val app: Application, priv
 
     private val git get() = vm.project?.let { Git(it.root, vm.store.gitName, vm.store.gitEmail) }
     var hasGit by mutableStateOf(false); private set
+    /** Já se sabe se o projeto tem Git, e já se sabe que ficheiros mudaram. Até lá, o ecrã aparece na mesma. */
+    var known by mutableStateOf(false); private set
+    var listed by mutableStateOf(false); private set
+    /** A ler o repositório em segundo plano. Não impede nada: o que já se sabe continua à vista e a funcionar. */
+    var reading by mutableStateOf(false); private set
+    private var reader: Job? = null
+    private var turn = 0
     var status by mutableStateOf<Git.Status?>(null); private set
     /** O histórico do ramo, também com o que está no servidor por receber. O commit atual é [last]. */
     var commits by mutableStateOf<List<Git.Commit>>(emptyList()); private set
@@ -127,41 +138,62 @@ class Workbench(private val vm: IdeViewModel, private val app: Application, priv
     private fun forgetGit() {
         failed = null
         seeker?.cancel(); seeker = null; seeking = false; seen = 0; trouble = null
-        hasGit = false; status = null; commits = emptyList(); last = null; narrow = null; onlyPath = null; onlyBranch = null; limit = PAGE
+        hasGit = false; known = false; listed = false; status = null; commits = emptyList(); last = null; narrow = null; onlyPath = null; onlyBranch = null; limit = PAGE
         branches = emptyList(); stashes = emptyList(); tags = emptyList(); remotes = emptyList(); diff = null; blame = null; naming = null; draft = ""
     }
-    private class Loaded(val status: Git.Status, val last: Git.Commit?, val commits: List<Git.Commit>, val narrow: List<Git.Commit>?, val branches: List<Git.Branch>, val stashes: List<Git.Stash>, val tags: List<Git.Tag>, val remotes: List<Git.Remote>)
-    fun refresh() = go { load() }
-    /** Ao abrir o Git: mostra logo o que há no telemóvel e, se já passou um bocado, pergunta ao servidor. */
-    fun peek() { scope.launch { if (!busy) refresh().join(); if (System.currentTimeMillis() - seen > FRESH) seek(false) } }
+    /** Volta a ler tudo, em paralelo com o que se estiver a fazer. Uma leitura nova toma o lugar da anterior. */
+    fun refresh(after: Long = 0): Job {
+        halt(); val n = turn; reading = true
+        return scope.launch {
+            try { delay(after); load() } catch (e: CancellationException) { throw e } catch (e: Exception) { vm.message = e.message ?: e.javaClass.simpleName } finally { if (turn == n) reading = false }
+        }.also { reader = it }
+    }
+    /** Larga a leitura em curso: o que ela trouxesse já não era verdade. */
+    private fun halt() { turn++; reader?.cancel(); reader = null; reading = false }
+    /** Ao abrir o Git: o que já se sabe está à vista. Ao mesmo tempo, volta a ler e, se já passou um bocado, pergunta ao servidor. */
+    fun peek() { if (!busy) refresh(); if (System.currentTimeMillis() - seen > FRESH) seek(false) }
     /** O botão Atualizar: pergunta sempre ao servidor. */
-    fun reload() { scope.launch { if (!busy) refresh().join(); seek(true) } }
+    fun reload() { if (!busy) refresh(); seek(true) }
     private fun seek(asked: Boolean) {
         val p = vm.project; val g = git
-        if (p == null || g == null || remotes.isEmpty() || seeker?.isActive == true) return
-        seeking = true
+        if (p == null || g == null || seeker?.isActive == true) return
         seeker = scope.launch {
             try {
+                if (!withContext(Dispatchers.IO) { g.exists && g.remotes().isNotEmpty() }) return@launch
+                seeking = true
                 val n = withContext(Dispatchers.IO) { g.news(vm.store.token, seconds = 20) }
                 seen = System.currentTimeMillis(); trouble = null
-                if (n > 0) { while (busy) delay(200); refresh().join() } else if (asked) vm.message = tr(R.string.the_history_is_up_to_date)
+                if (n > 0) { while (busy) delay(200); refresh() } else if (asked) vm.message = tr(R.string.the_history_is_up_to_date)
             } catch (e: CancellationException) { throw e } catch (e: Exception) { trouble = e.message ?: tr(R.string.could_not_check_the_server); if (asked) vm.message = trouble }
             finally { if (vm.project === p) seeking = false }
         }
     }
+    /** Cada parte aparece assim que é lida. Percorrer os ficheiros é o que demora, por isso corre ao lado do resto. */
     private suspend fun load() {
-        val g = git ?: return
-        vm.saveAll()
-        val n = limit; val path = onlyPath
-        val r = withContext(Dispatchers.IO) {
-            if (!g.exists) null else {
-                val b = g.allBranches(); val from = onlyBranch?.takeIf { x -> b.any { it.name == x && !it.current } }
-                Loaded(g.status(), g.log(1).firstOrNull(), g.log(n, server = true), if (path == null && from == null) null else g.log(n, path, from, server = true), b, g.stashes(), g.tags(), g.remotes())
+        val g = git ?: return; val p = vm.project
+        vm.saveNow()
+        if (!withContext(Dispatchers.IO) { g.exists }) { if (vm.project === p) { forgetGit(); known = true }; return }
+        val n = limit; val path = onlyPath; val want = onlyBranch
+        fun here() = vm.project === p
+        coroutineScope {
+            val files = async(Dispatchers.IO) { g.status() }
+            launch {
+                val (now, at, far) = withContext(Dispatchers.IO) { Triple(g.glance(), g.log(1).firstOrNull(), g.remotes()) }
+                if (!here()) return@launch
+                // se os ficheiros já chegaram, trazem também o ramo
+                if (!files.isCompleted) status = status?.let { now.with(it) } ?: now
+                hasGit = true; known = true; last = at; remotes = far
+                val (l, b) = withContext(Dispatchers.IO) { g.log(n, server = true) to g.allBranches() }
+                if (!here()) return@launch
+                commits = l; branches = b
+                val from = want?.takeIf { x -> b.any { it.name == x && !it.current } }
+                val some = if (path == null && from == null) null else withContext(Dispatchers.IO) { g.log(n, path, from, server = true) }
+                val (kept, marks) = withContext(Dispatchers.IO) { g.stashes() to g.tags() }
+                if (here()) { onlyBranch = from; narrow = some; stashes = kept; tags = marks }
             }
+            val s = files.await()
+            if (here()) { status = s; hasGit = true; known = true; listed = true }
         }
-        if (r == null) { forgetGit(); return }
-        if (onlyBranch != null && r.branches.none { it.name == onlyBranch && !it.current }) onlyBranch = null
-        hasGit = true; status = r.status; last = r.last; commits = r.commits; narrow = r.narrow; branches = r.branches; stashes = r.stashes; tags = r.tags; remotes = r.remotes
     }
     private suspend fun attempt(g: Git, f: (Git) -> String?) {
         failed = null
@@ -170,26 +202,29 @@ class Workbench(private val vm: IdeViewModel, private val app: Application, priv
     /** [files] se a operação mexe nos ficheiros do projeto: o editor volta a lê-los. */
     private fun git(files: Boolean = false, f: (Git) -> String?) = go(files) {
         val g = git ?: return@go
+        halt()
         vm.saveAll()
         try { attempt(g, f) } finally { if (files) vm.sync(false).join(); load() }
     }
     /** Fala com o servidor. Espera pelo [seeker], para não mexerem os dois nos mesmos ramos. */
     private fun online(files: Boolean = false, f: (Git) -> String?) = go(files) {
         val g = git ?: return@go
+        halt()
         vm.saveAll(); if (seeker?.isActive == true) { progress = tr(R.string.checking_the_server); seeker?.join() }
         try { attempt(g, f); seen = System.currentTimeMillis(); trouble = null } finally { if (files) vm.sync(false).join(); load() }
     }
-    /** Preparar não muda o histórico: só se volta a ler o estado. */
-    private fun prepare(f: (Git) -> String?) = go {
+    /** Preparar ([on]) ou tirar: a lista muda logo ao tocar, e confirma-se a seguir em segundo plano. */
+    private fun prepare(on: Boolean, paths: List<String>?, f: (Git) -> String?) = go {
         val g = git ?: return@go
-        vm.saveAll()
-        try { attempt(g, f) } finally { status = withContext(Dispatchers.IO) { g.status() } }
+        halt(); vm.saveNow()
+        status = status?.let { s -> s.moved(paths ?: s.unstaged.map { it.path }, on) }
+        try { attempt(g, f) } finally { refresh() }
     }
     fun start() = git { it.init(); tr(R.string.repository_created_on_this_phone) }
 
-    fun stage(paths: List<String>) = prepare { it.stage(paths); null }
-    fun stageAll() = prepare { val n = it.stageAll(); if (n == 1) tr(R.string.one_file_staged) else tr(R.string.files_staged_x, n) }
-    fun unstage(paths: List<String>) = prepare { it.unstage(paths); null }
+    fun stage(paths: List<String>) = prepare(true, paths) { it.stage(paths); null }
+    fun stageAll() = prepare(true, null) { val n = it.stageAll(); if (n == 1) tr(R.string.one_file_staged) else tr(R.string.files_staged_x, n) }
+    fun unstage(paths: List<String>) = prepare(false, paths) { it.unstage(paths); null }
     fun ignore(path: String) = git(true) { it.ignore(path); tr(R.string.is_now_ignored, path.substringAfterLast('/')) }
     fun commit(message: String, paths: Collection<String>) = git { it.commit(message, paths, vm.store.gitName, vm.store.gitEmail); tr(R.string.committed) }
     /** [done] só corre se o commit ficou feito: assim a mensagem escrita nunca se perde. */
@@ -213,7 +248,9 @@ class Workbench(private val vm: IdeViewModel, private val app: Application, priv
     /** Escolhe que histórico se vê: o de um ficheiro, o de um ramo ou, sem nada, o do ramo atual. */
     fun look(path: String? = null, branch: String? = null) {
         if (busy) { vm.message = tr(R.string.wait_for_the_previous_operation_to_finish); return }
-        onlyPath = path; onlyBranch = branch?.takeIf { b -> branches.none { it.name == b && it.current } }; limit = PAGE; refresh()
+        onlyPath = path; onlyBranch = branch?.takeIf { b -> branches.none { it.name == b && it.current } }; limit = PAGE
+        // tudo já cá está; um ficheiro ou um ramo lê-se agora, sem mostrar entretanto o que era de outro
+        narrow = if (onlyPath == null && onlyBranch == null) null else emptyList(); refresh()
     }
     fun older() { if (!busy) { limit += PAGE; refresh() } }
     fun revert(id: String) = git(true) { it.revert(id) }
@@ -289,5 +326,5 @@ class Workbench(private val vm: IdeViewModel, private val app: Application, priv
         vm.message = if (l.size == 1) tr(R.string.changed_you_can_undo_it_if_it, l[0].path.substringAfterLast('/')) else tr(R.string.files_changed_x, l.size)
     }
 
-    private companion object { const val PAGE = 100; const val FRESH = 60_000L }
+    private companion object { const val PAGE = 100; const val FRESH = 60_000L; const val WARM = 1_500L }
 }

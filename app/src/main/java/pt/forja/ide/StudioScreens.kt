@@ -78,7 +78,7 @@ fun StudioOverlay(vm: IdeViewModel) {
             if (t != Tool.SEARCH) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = { s.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr(R.string.back)) }
                 Text(t.label, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (s.busy || s.extras.busy || s.work.busy) CircularProgressIndicator(Modifier.padding(end = 16.dp).size(20.dp), strokeWidth = 2.dp)
+                if (s.busy || s.extras.busy || s.work.busy || t == Tool.GIT && s.work.reading) CircularProgressIndicator(Modifier.padding(end = 16.dp).size(20.dp), strokeWidth = 2.dp)
                 else if (t == Tool.INSPECT) IconButton(onClick = { s.inspect() }) { Icon(Icons.Default.Refresh, tr(R.string.inspect_again)) }
             }
             when (t) {

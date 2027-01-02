@@ -733,7 +733,7 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
     private fun write(p: Project, f: OpenFile) {
         try { p.write(f.path, f.value.text); f.dirty = false } catch (e: Exception) { message = tr(R.string.could_not_save_2, f.name, e.message) }
     }
-    private suspend fun saveNow() {
+    internal suspend fun saveNow() {
         val p = project ?: return
         for (f in tabs.filter { it.dirty }) {
             val t = f.value.text

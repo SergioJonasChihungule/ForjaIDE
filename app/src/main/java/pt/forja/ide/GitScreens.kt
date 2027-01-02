@@ -90,7 +90,7 @@ private fun Summary(vm: IdeViewModel, s: Git.Status, tab: GitTab) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(tab.title, style = MaterialTheme.typography.titleMedium)
-                    Small(s.branch + " · " + if (s.remote == null) tr(R.string.only_on_this_phone) else if (!s.tracked) tr(R.string.branch_not_pushed_yet) else if (s.ahead + s.behind == 0) tr(R.string.same_as_the_server) else listOfNotNull(tr(R.string.to_push_x, s.ahead).takeIf { s.ahead > 0 }, tr(R.string.to_pull_x, s.behind).takeIf { s.behind > 0 }).joinToString(" · "))
+                    Small(if (s === NOTHING) tr(R.string.reading_the_repository) else s.branch + " · " + if (s.remote == null) tr(R.string.only_on_this_phone) else if (!s.tracked) tr(R.string.branch_not_pushed_yet) else if (s.ahead + s.behind == 0) tr(R.string.same_as_the_server) else listOfNotNull(tr(R.string.to_push_x, s.ahead).takeIf { s.ahead > 0 }, tr(R.string.to_pull_x, s.behind).takeIf { s.behind > 0 }).joinToString(" · "))
                 }
                 if (!full) IconButton(onClick = { w.reload() }, enabled = !w.busy && !w.seeking) { if (w.seeking) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) else Icon(Icons.Default.Refresh, tr(R.string.refresh)) }
             }
@@ -117,12 +117,16 @@ private fun Letter(s: Git.State) {
     Box(Modifier.size(24.dp).clip(RoundedCornerShape(6.dp)).background(c.copy(alpha = 0.2f)), contentAlignment = Alignment.Center) { Text(s.letter.toString(), color = c, style = MaterialTheme.typography.labelLarge) }
 }
 
+private val NOTHING = Git.Status("", emptyList(), 0, 0, null, false)
+
 @Composable
 internal fun GitPage(vm: IdeViewModel, close: () -> Unit = {}) {
-    val w = vm.studio.work; val s = w.status
+    val w = vm.studio.work
+    // ainda sem nada lido, o painel aparece na mesma e vai-se enchendo
+    val s = w.status ?: NOTHING
     var tab by remember { mutableStateOf(GitTab.CHANGES) }
     var ask by remember { mutableStateOf<Ask?>(null) }
-    if (!w.hasGit || s == null) {
+    if (w.known && !w.hasGit) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (w.busy) Small(w.progress.ifEmpty { tr(R.string.reading_the_repository) }) else { Text(tr(R.string.this_project_has_no_git_history_yet)); Button(onClick = { w.start() }) { Text(tr(R.string.create_repository)) } }
         }
@@ -191,7 +195,7 @@ private fun ColumnScope.ChangesTab(vm: IdeViewModel, s: Git.Status, close: () ->
     var amend by remember { mutableStateOf(false) }
     val last = w.last
     LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
-        if (s.changes.isEmpty()) item { Box(Modifier.padding(16.dp)) { Small(tr(R.string.nothing_has_changed_since_the_last_commit)) } }
+        if (s.changes.isEmpty()) item { Box(Modifier.padding(16.dp)) { Small(tr(if (w.listed) R.string.nothing_has_changed_since_the_last_commit else R.string.reading_the_repository)) } }
         else item {
             FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = { w.stageAll() }, enabled = !w.busy && s.unstaged.isNotEmpty()) { Text(tr(R.string.stage_all)) }
@@ -286,7 +290,7 @@ private fun ColumnScope.HistoryTab(vm: IdeViewModel, s: Git.Status, ask: (Ask) -
                 if (p != null) AssistChip(onClick = { w.blame(p) }, enabled = !w.busy, label = { Text(tr(R.string.who_changed_each_line)) })
             }
         }
-        if (l.isEmpty() && !w.busy) item { Box(Modifier.padding(16.dp)) { Small(tr(R.string.no_commits_yet)) } }
+        if (l.isEmpty() && !w.busy) item { Box(Modifier.padding(16.dp)) { Small(tr(if (w.reading) R.string.reading_the_repository else R.string.no_commits_yet)) } }
         items(l, key = { it.id }) { c ->
             val first = c.id == w.last?.id; val into = c.side == Git.Side.IN
             CommitCard(c, { w.show(c) }) { Menu(c.id.take(7), !w.busy, buildList {
@@ -374,7 +378,7 @@ private fun ColumnScope.RemotesTab(vm: IdeViewModel, s: Git.Status, history: () 
                 OutlinedButton(onClick = {
                     if (w.remotes.isEmpty()) ask(Ask(tr(R.string.link_to_a_repository), tr(R.string.first_create_an_empty_repository_on_github), tr(R.string.save), field = tr(R.string.https_address), initial = start) { w.remote(it, "origin") })
                     else ask(Ask(tr(R.string.another_repository), tr(R.string.give_it_a_short_name_the_address), tr(R.string.next), field = tr(R.string.name), initial = "upstream") { n -> if (w.remotes.any { it.name == n }) vm.message = tr(R.string.there_is_already_a_remote_called, n) else w.naming = n })
-                }, enabled = !w.busy) { Text(tr(R.string.link_repository)) }
+                }, enabled = !w.busy && w.hasGit) { Text(tr(R.string.link_repository)) }
                 if (vm.store.login.isEmpty()) Small(tr(R.string.to_push_or_to_use_private_repositories))
             }
         }
