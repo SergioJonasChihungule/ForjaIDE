@@ -620,13 +620,13 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
         tabs.forEach { it.forgetCompiler() }
         analyzer.start(p.root) { analyze(0); val first = analysis; viewModelScope.launch { signatures(); first?.join(); analyzer.warm(sources()); signatures() } }
     }
-    private var known = ""
+    private var indexed = ""
     /** Lê os parâmetros das funções das bibliotecas, para os sugerir sem esperar pelo compilador. */
     private suspend fun signatures() {
         val f = analyzer.index ?: return
         withContext(Dispatchers.IO) {
             val now = "$f ${f.lastModified()}"
-            if (now != known && f.isFile) try { f.useLines { index.signatures.load(it) }; known = now } catch (_: java.io.IOException) { }
+            if (now != indexed && f.isFile) try { f.useLines { index.signatures.load(it) }; indexed = now } catch (_: java.io.IOException) { }
         }
     }
     /** Ao sair da app, a análise para: ocuparia memória sem utilidade. */
