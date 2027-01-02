@@ -35,6 +35,9 @@ import org.jetbrains.kotlin.incremental.components.NoLookupLocation
 import org.jetbrains.kotlin.load.kotlin.computeJvmDescriptor
 import org.jetbrains.kotlin.name.FqName
 import org.jetbrains.kotlin.name.Name
+import org.jetbrains.kotlin.progress.CompilationCanceledException
+import org.jetbrains.kotlin.progress.CompilationCanceledStatus
+import org.jetbrains.kotlin.progress.ProgressIndicatorAndCompilationCanceledStatus
 import org.jetbrains.kotlin.psi.*
 import org.jetbrains.kotlin.psi.psiUtil.collectDescendantsOfType
 import org.jetbrains.kotlin.psi.psiUtil.endOffset
@@ -64,10 +67,13 @@ import org.jetbrains.kotlin.types.TypeUtils
 import org.jetbrains.kotlin.types.error.ErrorUtils
 import org.jetbrains.kotlin.types.typeUtil.isUnit
 import org.jetbrains.kotlin.types.typeUtil.supertypes
+import pt.forja.core.Signatures
 import java.io.File
 import java.util.zip.ZipFile
 
 private const val DUMMY = "forjaCursor"
+/** Os nomes dos parâmetros vêm primeiro, como na lista rápida: a ordem não muda quando o compilador responde. */
+private const val NAMED = -3
 
 /** Função ou propriedade de biblioteca que pode ser importada. */
 class Callable(val name: String, val pkg: String, val receiver: String, val params: String, val type: String, val fn: Boolean, val insert: String) {
@@ -164,20 +170,57 @@ class Engine(jars: List<File>, javaRoots: List<File>, optIns: List<String>, priv
         }.let { if (it in RESERVED) "${it}Value" else it }
     }
 
+    /** Consultado pelo compilador a cada expressão: se devolver true, o pedido em curso para com [CompilationCanceledException]. */
+    @Volatile var stale: () -> Boolean = { false }
+    init {
+        ProgressIndicatorAndCompilationCanceledStatus.setCompilationCanceledStatus(object : CompilationCanceledStatus { override fun checkCanceled() { if (stale()) throw CompilationCanceledException() } })
+    }
+
     fun set(path: String, text: String?) {
+        // as análises guardadas viram os outros ficheiros como estavam
+        if (files[path]?.text != text) ready.removeAll { it.get()?.path != path }
         files.remove(path)?.let { paths.remove(it) }
         if (text != null) parse(path, text).let { files[path] = it; paths[it] = path }
     }
-    fun clear() { files.clear(); paths.clear() }
+    fun clear() { files.clear(); paths.clear(); ready.clear() }
     private fun parse(path: String, text: String) = psi.createPhysicalFile(path.substringAfterLast('/'), text.replace("\r\n", "\n"))
 
     private class Result(val context: BindingContext, val container: ComponentProvider)
 
-    private fun analyze(all: Collection<KtFile>, targets: Collection<KtFile>): Result {
+    private fun analyze(all: Collection<KtFile>, targets: Collection<PsiElement>): Result {
         val trace = CliBindingTrace(env.project)
         val c = TopDownAnalyzerFacadeForJVM.createContainer(env.project, all, trace, config, env::createPackagePartProvider, ::FileBasedDeclarationProviderFactory)
         c.get<LazyTopDownAnalyzer>().analyzeDeclarations(TopDownAnalysisMode.TopLevelDeclarations, targets)
         return Result(trace.bindingContext, c)
+    }
+
+    /** O ficheiro analisado com um nome inventado no lugar da palavra onde está o cursor: serve para todas as letras dela. */
+    private class Ready(val path: String, val before: String, val after: String, val file: KtFile, val leaf: PsiElement?, val result: Result)
+    /** As últimas análises. São largadas se faltar memória. */
+    private val ready = ArrayList<java.lang.ref.SoftReference<Ready>>()
+
+    /** O início da palavra onde está o cursor. */
+    private fun wordStart(s: String, at: Int): Int { var a = at; while (a > 0 && (s[a - 1].isLetterOrDigit() || s[a - 1] == '_')) a--; return a }
+    /** Igual em dois pedidos quando a mesma análise serve aos dois. */
+    fun key(path: String, text0: String, at: Int): Any { val s = text0.replace("\r\n", "\n"); return Triple(path, s.substring(0, wordStart(s, at)), s.substring(at)) }
+
+    private fun prepare(path: String, text: String, at: Int): Ready {
+        val a = wordStart(text, at)
+        val before = text.substring(0, a); val after = text.substring(at)
+        ready.firstNotNullOfOrNull { x -> x.get()?.takeIf { it.path == path && it.before == before && it.after == after } }?.let { return it }
+        val f = parse(path, before + DUMMY + after)
+        return Ready(path, before, after, f, f.findElementAt(a), around(path, f, a)).also {
+            ready.add(0, java.lang.ref.SoftReference(it))
+            while (ready.size > 2) ready.removeAt(ready.size - 1) // a segunda é a de `Color.` sem import
+        }
+    }
+    /** Depois de um pedido interrompido a meio, não se confia no que ficou por resolver. */
+    fun forget() = ready.clear()
+
+    /** Resolve só a função ou classe onde está o cursor; o resto do ficheiro fica para quando for preciso. */
+    private fun around(path: String, f: KtFile, at: Int): Result {
+        val near = f.declarations.firstOrNull { at in it.startOffset..it.endOffset }
+        return analyze(files.filterKeys { it != path }.values + f, listOf(near ?: f))
     }
 
     // ---- erros e correções ----
@@ -551,14 +594,12 @@ class Engine(jars: List<File>, javaRoots: List<File>, optIns: List<String>, priv
 
     private fun completeIn(path: String, text0: String, at: Int): Map<String, Any?> {
         val text = text0.replace("\r\n", "\n")
-        var a = at
-        while (a > 0 && (text[a - 1].isLetterOrDigit() || text[a - 1] == '_')) a--
+        val a = wordStart(text, at)
         val pre = text.substring(a, at)
-        val f = parse(path, text.substring(0, at) + DUMMY + text.substring(at))
-        val others = files.filterKeys { it != path }.values
-        val leaf = f.findElementAt(a) ?: return mapOf("items" to emptyList<Any>())
-        val r = analyze(others + f, listOf(f))
-        val bc = r.context
+        if (pre.firstOrNull()?.isDigit() == true) return mapOf("items" to emptyList<Any>())
+        val p = prepare(path, text, at)
+        val f = p.file; val r = p.result; val bc = r.context
+        val leaf = p.leaf ?: return mapOf("items" to emptyList<Any>())
         val out = ArrayList<Item>()
         val over = Regex("\\boverride\\s+(?:(?:suspend\\s+)?(?:fun|val|var)\\s+)?$").find(text.substring(text.lastIndexOf('\n', a - 1) + 1, a))
         val ref = leaf.getParentOfType<KtSimpleNameExpression>(false)
@@ -658,7 +699,11 @@ class Engine(jars: List<File>, javaRoots: List<File>, optIns: List<String>, priv
         val call = arg.getStrictParentOfType<KtCallElement>() ?: return
         val done = call.valueArguments.mapNotNull { it.getArgumentName()?.asName?.asString() }.toSet()
         val seen = HashSet<String>()
-        for (d in candidates(bc, call)) if (d.hasStableParameterNames()) for (p in d.valueParameters) if (p.name.asString() !in done && seen.add(p.name.asString())) out.add(Item(p.name.asString() + " =", "arg", "", t(p.type), p.name.asString() + " = |", null, 1))
+        val l = candidates(bc, call)
+        // ainda por importar: os nomes vêm do índice, para não sumirem da lista
+        if (l.isEmpty() && call.parent !is KtQualifiedExpression) (call.calleeExpression as? KtSimpleNameExpression)?.getReferencedName()?.let { n -> index.filter { it.name == n && it.fn && it.receiver.isEmpty() } }?.flatMap { Signatures.split(it.params) }
+            ?.forEach { if (it.name !in done && seen.add(it.name)) out.add(Item(it.name + " =", "arg", "", it.type, it.name + " = |", null, NAMED)) }
+        for (d in l) if (d.hasStableParameterNames()) for (p in d.valueParameters) if (p.name.asString() !in done && seen.add(p.name.asString())) out.add(Item(p.name.asString() + " =", "arg", "", t(p.type), p.name.asString() + " = |", null, NAMED))
     }
     private fun candidates(bc: BindingContext, call: KtCallElement): List<CallableDescriptor> {
         call.getResolvedCall(bc)?.resultingDescriptor?.takeIf { !ErrorUtils.isError(it) }?.let { return listOf(it) }
@@ -694,8 +739,7 @@ class Engine(jars: List<File>, javaRoots: List<File>, optIns: List<String>, priv
     fun info(path: String, text0: String, at: Int): Map<String, Any?> {
         val text = text0.replace("\r\n", "\n")
         val f = parse(path, text)
-        val r = analyze(files.filterKeys { it != path }.values + f, listOf(f))
-        val bc = r.context
+        val bc = around(path, f, at).context
         val out = HashMap<String, Any?>()
         val leaf = f.findElementAt(at.coerceAtMost(maxOf(0, text.length - 1))) ?: return out
         val word = if (at > 0 && !(leaf.text.firstOrNull()?.isJavaIdentifierStart() ?: false)) f.findElementAt(at - 1) ?: leaf else leaf
@@ -712,25 +756,39 @@ class Engine(jars: List<File>, javaRoots: List<File>, optIns: List<String>, priv
             if (p != null && !p.startsWith("@")) { out["file"] = p; out["pos"] = ((src as? KtNamedDeclaration)?.nameIdentifier ?: src).startOffset }
         }
         if (d == null) word.getParentOfType<KtExpression>(false)?.let { x -> bc.getType(x)?.let { out["signature"] = x.text.take(40) + ": " + t(it) } }
+        out += arguments(bc, f, at, null)
+        return out
+    }
+
+    /**
+     * Os parâmetros da chamada à volta do cursor. Onde vai começar um argumento, faz logo a análise de que as sugestões
+     * precisam: quando chega a primeira letra, já está pronta.
+     */
+    fun params(path: String, text0: String, at: Int): Map<String, Any?> {
+        val text = text0.replace("\r\n", "\n")
+        val a = wordStart(text, at)
+        val before = text.substring(0, a).trimEnd().lastOrNull()
+        val after = text.substring(at).trimStart(' ').firstOrNull()
+        if (before != null && before in "(,=" && (after == null || after in "),\n")) { val p = prepare(path, text, at); return arguments(p.result.context, p.file, a, text.substring(a, at)) }
+        val f = parse(path, text)
+        return arguments(around(path, f, at).context, f, at, null)
+    }
+
+    private fun arguments(bc: BindingContext, f: KtFile, at: Int, word: String?): Map<String, Any?> {
         var p: PsiElement? = f.findElementAt(maxOf(0, at - 1))
         while (p != null && p !is KtFile) {
             if (p is KtLambdaExpression) break
             if (p is KtValueArgumentList && at > p.startOffset && (p.rightParenthesis == null || at <= p.rightParenthesis!!.startOffset)) {
                 val list = p
-                val call = p.parent as? KtCallElement
-                val c = call?.let { candidates(bc, it) }?.firstOrNull()
-                if (c != null && c.valueParameters.isNotEmpty()) {
-                    val cur = list.arguments.firstOrNull { at in it.startOffset..it.endOffset }
-                    val named = cur?.getArgumentName()?.asName?.asString()
-                    val i = if (named != null) c.valueParameters.indexOfFirst { it.name.asString() == named } else list.arguments.count { it.endOffset < at }
-                    out["params"] = params(c)
-                    out["active"] = i
-                }
-                break
+                val c = (p.parent as? KtCallElement)?.let { candidates(bc, it) }?.firstOrNull() ?: break
+                if (c.valueParameters.isEmpty()) break
+                val named = list.arguments.firstOrNull { at in it.startOffset..it.endOffset }?.getArgumentName()?.asName?.asString()?.let { if (it == DUMMY) word else it }
+                val i = if (named != null) c.valueParameters.indexOfFirst { it.name.asString() == named } else list.arguments.count { it.endOffset < at }
+                return mapOf("params" to params(c), "active" to i, "named" to c.hasStableParameterNames())
             }
             p = p.parent
         }
-        return out
+        return emptyMap()
     }
 
     fun close() = Disposer.dispose(disposable)

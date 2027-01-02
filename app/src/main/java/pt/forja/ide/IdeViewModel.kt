@@ -30,6 +30,7 @@ import pt.forja.core.AppConfig
 import pt.forja.core.BuildNotice
 import pt.forja.core.BuildResult
 import pt.forja.core.BuildStep
+import pt.forja.core.CallSite
 import pt.forja.core.Completion
 import pt.forja.core.Edit
 import pt.forja.core.Console
@@ -59,12 +60,17 @@ import pt.forja.core.XmlFormat
 import pt.forja.core.XmlText
 import java.io.File
 
+/** Sugestões do compilador para [word], com o texto que a rodeia. */
+class Ranked(val before: String, val after: String, val word: String, val list: List<Completion>)
+
 class OpenFile(val path: String, text: String) {
     val xml = path.endsWith(".xml")
     var value by mutableStateOf(TextFieldValue(text))
     var dirty by mutableStateOf(false)
     var problems by mutableStateOf<List<Problem>>(emptyList())
     var completions by mutableStateOf<List<Completion>>(emptyList())
+    /** A última lista do compilador e a palavra para que foi pedida: enquanto se continua a mesma palavra, só se estreita. */
+    var complete: Ranked? = null
     var chosen by mutableIntStateOf(0)
     var info by mutableStateOf<CursorInfo?>(null)
     val bulb = Bulb()
@@ -606,14 +612,22 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
     // ---- análise com o compilador ----
 
     private fun sources(): Map<String, String> = texts.filterKeys { it.endsWith(".kt") && "/test/" !in it && "/androidTest/" !in it && Variants.includes(it, variant) } + ("@R.kt" to resources)
-    private val one = Mutex()
     private var turn = 0
     private var active = true
 
     fun startAnalyzer() {
         val p = project ?: return
         tabs.forEach { it.forgetCompiler() }
-        analyzer.start(p.root) { analyze(0); val first = analysis; viewModelScope.launch { first?.join(); one.withLock { analyzer.warm(sources()) } } }
+        analyzer.start(p.root) { analyze(0); val first = analysis; viewModelScope.launch { signatures(); first?.join(); analyzer.warm(sources()); signatures() } }
+    }
+    private var known = ""
+    /** Lê os parâmetros das funções das bibliotecas, para os sugerir sem esperar pelo compilador. */
+    private suspend fun signatures() {
+        val f = analyzer.index ?: return
+        withContext(Dispatchers.IO) {
+            val now = "$f ${f.lastModified()}"
+            if (now != known && f.isFile) try { f.useLines { index.signatures.load(it) }; known = now } catch (_: java.io.IOException) { }
+        }
     }
     /** Ao sair da app, a análise para: ocuparia memória sem utilidade. */
     fun pause() { active = false; saveAll(); keepTabs(); analyzer.stop() }
@@ -622,9 +636,9 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
     private suspend fun compile() {
         if (analyzer.state != AnalysisState.READY) return
         val t = texts
-        var found = one.withLock { analyzer.check(sources()) }
+        var found = analyzer.check(sources())
         // num telemóvel ocupado a primeira análise pode passar do tempo: sem outra tentativa, os erros só apareciam à próxima tecla
-        if (found == null) { delay(2000); if (analyzer.state == AnalysisState.READY) found = one.withLock { analyzer.check(sources()) } }
+        if (found == null) { delay(2000); if (analyzer.state == AnalysisState.READY) found = analyzer.check(sources()) }
         if (found == null) return
         val by = found.groupBy { it.file }
         for (f in tabs) if (f.path.endsWith(".kt") && f.value.text == t[f.path]) f.fromCompiler(by[f.path] ?: emptyList())
@@ -632,19 +646,33 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
         otherProblems = found.filter { it.file !in open }
     }
 
+    private var asking: Job? = null
     /** Sugestões: as do texto aparecem logo; as do compilador substituem-nas quando chegam. */
     fun suggest(f: OpenFile) {
         val v = f.value
         val at = v.selection.start
         val n = ++turn
         fun still() = n == turn && f.value.text == v.text && f.value.selection == v.selection
-        viewModelScope.launch {
+        asking?.cancel()
+        asking = viewModelScope.launch {
             val quick = if (f.xml) { val all = texts; val paths = tree; withContext(Dispatchers.IO) { try { xmlAssist().complete(f.path, v.text, at, all, paths) } catch (_: java.io.IOException) { emptyList() } } } else withContext(Dispatchers.Default) { index.complete(f.path, v.text, at) }
             if (!still()) return@launch
-            f.chosen = 0; f.completions = quick
+            val start = at - v.text.substring(0, at).takeLastWhile { it.isLetterOrDigit() || it == '_' }.length
+            val word = v.text.substring(start, at)
+            val before = v.text.substring(0, start); val after = v.text.substring(at)
+            // a mesma palavra com mais letras: estreita a lista do compilador, em vez de voltar por um instante à rápida
+            val last = f.complete?.takeIf { !f.xml && it.before == before && it.after == after && word.startsWith(it.word) }?.let { index.narrow(it.list, word) }.orEmpty()
+            f.chosen = 0; f.completions = last.ifEmpty { quick }
             if (!f.path.endsWith(".kt") || analyzer.state != AnalysisState.READY) return@launch
-            val r = one.withLock { if (!still()) null else analyzer.complete(sources(), f.path, v.text, at) } ?: return@launch
-            if (still() && r.isNotEmpty()) { f.chosen = 0; f.completions = quick.filter { q -> q.detail in LIVE && v.text.substring(0, at).endsWith(q.label) } + r + quick.filter { q -> q.detail in LIVE && !v.text.substring(0, at).endsWith(q.label) }.take(3) }
+            val r = analyzer.complete(sources(), f.path, v.text, at) ?: return@launch
+            if (still() && r.isNotEmpty()) {
+                val (exact, live) = quick.filter { it.detail in LIVE }.partition { v.text.substring(0, at).endsWith(it.label) }
+                val l = exact + r + live.take(3)
+                f.complete = Ranked(before, after, word, l)
+                // a mesma lista não mexe na linha escolhida com as setas
+                if (l.map { it.label to it.import } != f.completions.map { it.label to it.import }) f.chosen = 0
+                f.completions = l
+            }
         }
     }
 
@@ -670,9 +698,13 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
         val v = f.value
         if (!f.path.endsWith(".kt") || analyzer.state != AnalysisState.READY || !Editing.insideCall(v.text, v.selection.start)) { f.info = null; return }
         hint = viewModelScope.launch {
-            delay(350)
-            val r = one.withLock { analyzer.info(sources(), f.path, v.text, v.selection.start) }
-            if (f.value.selection == v.selection) f.info = r?.takeIf { it.params.isNotEmpty() }
+            val at = v.selection.start
+            val a = at - v.text.substring(0, at).takeLastWhile { it.isLetterOrDigit() || it == '_' }.length
+            // onde vai começar um argumento, pede já: a análise fica pronta para a primeira letra
+            delay(if (a == at && v.text.substring(0, at).trimEnd().lastOrNull().let { it == '(' || it == ',' }) 60 else 350)
+            val r = analyzer.params(sources(), f.path, v.text, at) ?: return@launch
+            if (r.named && r.params.isNotEmpty()) withContext(Dispatchers.Default) { CallSite.at(v.text, a, at)?.let { index.signatures.learn(it, r.params) } }
+            if (f.value.selection == v.selection) f.info = r.takeIf { it.params.isNotEmpty() }
         }
     }
     var quickInfo by mutableStateOf<String?>(null)
@@ -684,7 +716,7 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
             if (d == null) message = tr(R.string.put_the_cursor_on_an_attribute_or) else quickInfo = d
             return@io
         }
-        val r = one.withLock { analyzer.info(sources(), f.path, f.value.text, f.value.selection.start) }
+        val r = analyzer.info(sources(), f.path, f.value.text, f.value.selection.start)
         if (r?.signature == null) message = if (analyzer.state == AnalysisState.READY) tr(R.string.no_information_for_this_spot) else analyzer.state.label else quickInfo = r.signature
     }
     fun refreshStructure() { structure = current?.let { index.outline(it.path) } ?: emptyList() }
@@ -757,7 +789,7 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
         val w = word() ?: return
         val f = current ?: return
         io {
-            val r = one.withLock { analyzer.info(sources(), f.path, f.value.text, f.value.selection.start) }
+            val r = analyzer.info(sources(), f.path, f.value.text, f.value.selection.start)
             val d = index.definitions(w).firstOrNull()
             if (r?.file != null) goTo(r.file, r.pos)
             else if (r?.signature != null) quickInfo = r.signature

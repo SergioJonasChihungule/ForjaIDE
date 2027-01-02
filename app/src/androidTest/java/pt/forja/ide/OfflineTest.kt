@@ -574,6 +574,21 @@ class OfflineTest {
         tap(By.textContains("toInt()")); await("a correção não resolveu o erro") { v -> v.current!!.value.text.contains("val n: Int = nome.toInt()") && v.current!!.problems.none { "Tipo incompatível" in it.message } }; shot("9-corrigido")
     }
 
+    /** Os nomes dos parâmetros aparecem logo ao escrever, antes do que só se parece com eles. */
+    @Test fun g_nomesDosParametros() {
+        start(); tap(By.text("Minha app")); await("a análise não arrancou") { it.analyzer.state == AnalysisState.READY }
+        await("o índice não foi lido") { it.index.signatures.of(pt.forja.core.CallSite("Column", false, emptySet())).isNotEmpty() }
+        val code = "package com.exemplo.minhaapp\n\nimport androidx.compose.foundation.layout.Column\nimport androidx.compose.material3.Text\nimport androidx.compose.runtime.Composable\n\n@Composable\nfun Saudar() {\n    Column() {\n        Text(\"Home\")\n    }\n}\n"
+        ide { a -> a.vm.apply(a.vm.current!!) { Edit(code, 0) } }; Thread.sleep(1500)
+        for (i in 1..10) { tap(By.clazz("android.widget.EditText")); Thread.sleep(700); if (ide { it.vm.current!!.focused }) break }
+        ide { a -> val f = a.vm.current!!; f.value = f.value.copy(selection = androidx.compose.ui.text.TextRange(code.indexOf("Column()") + 7)) }; Thread.sleep(500)
+        val t = System.currentTimeMillis()
+        type("verti"); await("não sugeriu o parâmetro") { v -> v.current!!.completions.firstOrNull()?.label == "verticalArrangement =" }
+        println("FORJA nome do parâmetro em ${System.currentTimeMillis() - t} ms"); Thread.sleep(1500); shot("9-parametros")
+        assertEquals("verticalArrangement =", ide { it.vm.current!!.completions.first().label })
+        type("\n"); await("Enter não aceitou o parâmetro") { v -> v.current!!.value.text.contains("Column(verticalArrangement = )") }
+    }
+
     /** A lâmpada na linha do cursor: corrige erros, abre submenus e altera outros ficheiros. */
     @Test fun g_lampada() {
         start(); tap(By.text("Minha app")); await("o ficheiro não abriu", 20_000) { it.current != null }

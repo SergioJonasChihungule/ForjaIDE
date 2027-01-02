@@ -36,6 +36,16 @@ object SelfTest {
         ok("membros de Color sem import", labels("@Composable fun T() { Text(\"a\", color = Color.|) }").containsAll(listOf("Red", "White"))) { labels("@Composable fun T() { Text(\"a\", color = Color.|) }") }
         ok("modificadores", labels("@Composable fun T() { Text(\"a\", Modifier.fil|) }").containsAll(listOf("fillMaxWidth", "fillMaxSize"))) { labels("@Composable fun T() { Text(\"a\", Modifier.fil|) }") }
         ok("argumentos com nome", "fontSize =" in labels("@Composable fun T() { Text(\"a\", fontS|) }")) { labels("@Composable fun T() { Text(\"a\", fontS|) }") }
+        ok("argumentos com nome depois de outros", labels("import androidx.compose.foundation.layout.*\n@Composable fun T() { Column(modifier = Modifier,\n verti|) { } }").firstOrNull() == "verticalArrangement =") { labels("import androidx.compose.foundation.layout.*\n@Composable fun T() { Column(modifier = Modifier,\n verti|) { } }") }
+        ok("argumentos com nome por importar", labels("@Composable fun T() { Column(verti|) { } }").firstOrNull() == "verticalArrangement =") { labels("@Composable fun T() { Column(verti|) { } }") }
+        // abrir os parênteses prepara a primeira letra, e as seguintes não repetem a análise
+        load(); run {
+            val s = head + "import androidx.compose.foundation.layout.*\n@Composable fun T() { Column(|) { } }"; val k = s.indexOf('|'); val u = s.removeRange(k, k + 1)
+            val h = timed("parâmetros ao abrir") { e.params("B.kt", u, k) }
+            ok("parâmetros ao abrir", (h["params"] as? List<String>)?.any { it.startsWith("verticalArrangement") } == true && h["active"] == 0 && h["named"] == true) { h }
+            val t0 = System.nanoTime(); "verti".indices.forEach { n -> e.complete("B.kt", u.substring(0, k) + "verti".take(n + 1) + u.substring(k), k + n + 1) }
+            val ms = (System.nanoTime() - t0) / 1_000_000; println("tempo   cinco letras seguidas $ms ms")
+        }
         ok("componentes por importar", complete("@Composable fun T() { LazyCol| }").firstOrNull()?.get("import") == "androidx.compose.foundation.lazy.LazyColumn") { complete("@Composable fun T() { LazyCol| }").take(3) }
         ok("métodos a substituir", "onCreate" in labels("class A : androidx.activity.ComponentActivity() {\n    override fun onC|\n}")) { labels("class A : androidx.activity.ComponentActivity() {\n    override fun onC|\n}") }
         ok("lambda it", labels("data class U(val nome: String)\nfun f(l: List<U>) { l.map { it.no| } }").firstOrNull() == "nome") { labels("data class U(val nome: String)\nfun f(l: List<U>) { l.map { it.no| } }") }

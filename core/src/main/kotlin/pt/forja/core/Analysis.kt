@@ -20,6 +20,7 @@ class Hit(val file: String, val start: Int, val end: Int, val line: Int, val pre
 class ProjectIndex {
     private class Entry(val text: String, val file: KtFile)
     private val cache = java.util.concurrent.ConcurrentHashMap<String, Entry>()
+    val signatures = Signatures()
 
     fun update(files: Map<String, String>) {
         val kt = files.filterKeys { it.endsWith(".kt") }
@@ -265,6 +266,7 @@ class ProjectIndex {
                 }
             }
         } else {
+            CallSite.at(s, a, at)?.let { call -> parameters(call, syms).forEach { if (it.name !in call.done) out.add(Completion(it.name + " =", "", it.name + " = |", null, "arg", it.type)) } }
             Library.LIVE.forEach { (k, v) -> if (k.startsWith(pre)) out.add(Completion(k, v.first, v.second)) }
             Lexer.lex(s).filter { it.type == T.IDENT && it.text.length > 2 && at !in it.start..it.end }.map { it.text }.distinct().filter { n -> n !in Library.importable && syms.none { it.name == n } }.forEach { out.add(Completion(it, "", "$it|")) }
             val pkg = cache[path]?.file?.pkg
@@ -281,10 +283,16 @@ class ProjectIndex {
             (Lexer.KEYWORDS + setOf("private", "data", "override", "suspend", "import", "by", "enum", "sealed")).forEach { out.add(Completion(it, "palavra-chave", "$it |")) }
         }
         val ind = s.substring(Editing.lineStart(s, a), a).takeWhile { it == ' ' }
-        return out.mapNotNull { c -> score(c.label, pre)?.let { it to c } }.sortedWith(compareBy({ it.first }, { it.second.label.length }, { it.second.label })).map { it.second }
+        return out.mapNotNull { c -> score(c.label, pre)?.let { it to c } }.sortedWith(compareBy({ it.first }, { it.second.kind != "arg" }, { it.second.label.length }, { it.second.label })).map { it.second }
             .distinctBy { it.label to it.import }.filter { it.label != pre || it.insert.trimEnd('|') != pre || it.import != null }.take(30)
-            .map { Completion(it.label, it.detail, it.insert.replace("\n", "\n$ind"), it.import) }
+            .map { Completion(it.label, it.detail, it.insert.replace("\n", "\n$ind"), it.import, it.kind, it.type) }
     }
+
+    /** Os parâmetros da função chamada: primeiro as do projeto, que o texto já tem em dia, e depois as das bibliotecas. */
+    private fun parameters(c: CallSite, syms: List<Symbol>): List<Parameter> = syms.filter { it.name == c.name && it.detail.startsWith("(") }.flatMap { Signatures.split(it.detail) }.distinctBy { it.name }.ifEmpty { signatures.of(c) }
+
+    /** A lista da letra anterior, só com o que ainda serve à palavra [word] e pela ordem que tinha. */
+    fun narrow(list: List<Completion>, word: String): List<Completion> = list.mapNotNull { c -> score(c.label, word)?.let { it to c } }.sortedBy { it.first }.map { it.second }
 
     /** Início do nome em `"…$nome"`, se o cursor estiver a escrevê-lo dentro de uma string. */
     private fun templateAt(s: String, at: Int): Int? {

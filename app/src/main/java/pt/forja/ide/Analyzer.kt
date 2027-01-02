@@ -7,7 +7,10 @@ import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import pt.forja.core.Change
@@ -25,7 +28,8 @@ import java.util.concurrent.atomic.AtomicLong
 
 enum class AnalysisState(private val text: Int) { OFF(R.string.quick_analysis_install_the_tools_to_see), STARTING(R.string.starting_compiler_analysis), READY(R.string.kotlin_compiler_analysis_is_on), NO_ENGINE(R.string.this_copy_of_forja_came_without_the), FAILED(R.string.compiler_analysis_stopped_quick_analysis_is); val label: String get() = tr(text) }
 
-class CursorInfo(val signature: String?, val params: List<String>, val active: Int, val file: String?, val pos: Int)
+/** [named] diz se a função aceita `nome = valor`: as de Java não aceitam. */
+class CursorInfo(val signature: String?, val params: List<String>, val active: Int, val file: String?, val pos: Int, val named: Boolean = false)
 
 /** Fala com o processo que corre o compilador de Kotlin em segundo plano ([pt.forja.builder.Server]). */
 class Analyzer(private val context: Context, private val scope: CoroutineScope, private val tools: Tools) {
@@ -36,7 +40,9 @@ class Analyzer(private val context: Context, private val scope: CoroutineScope, 
     private var sent: Map<String, String> = emptyMap()
     private var crashes = 0
     private var onReady: () -> Unit = {}
-    private val writing = Any()
+    private val sending = Mutex()
+    /** Onde o motor guarda as funções das bibliotecas. Existe depois de [warm]. */
+    var index: File? = null; private set
 
     fun start(project: File, ready: () -> Unit) {
         stop()
@@ -50,7 +56,7 @@ class Analyzer(private val context: Context, private val scope: CoroutineScope, 
                 p.inputStream.bufferedReader().useLines { ls ->
                     for (l in ls) {
                         @Suppress("UNCHECKED_CAST") val m = try { Json.parse(l) as Map<String, Any?> } catch (_: Exception) { continue }
-                        if (m["ready"] == true) withContext(Dispatchers.Main) { if (process === p) { state = AnalysisState.READY; onReady() } }
+                        if (m["ready"] == true) withContext(Dispatchers.Main) { if (process === p) { index = (m["index"] as? String)?.let(::File); state = AnalysisState.READY; onReady() } }
                         else (m["id"] as? Number)?.toLong()?.let { waiting.remove(it)?.complete(if (m["failure"] != null) null else m) }
                     }
                 }
@@ -73,30 +79,39 @@ class Analyzer(private val context: Context, private val scope: CoroutineScope, 
     }
     private fun drain() { waiting.values.forEach { it.complete(null) }; waiting.clear() }
 
-    /** Envia os ficheiros que mudaram e o pedido. Devolve null se a análise não estiver disponível. */
+    /**
+     * Envia os ficheiros que mudaram e o pedido. Só o envio é à vez; a resposta espera-se fora da fila, para uma sugestão
+     * poder interromper a verificação que está a correr. Devolve null se a análise não estiver disponível.
+     */
     private suspend fun request(op: String, files: Map<String, String>, extra: Map<String, Any?> = emptyMap(), limit: Long = 30_000): Map<String, Any?>? {
-        val p = process ?: return null
-        if (state != AnalysisState.READY) return null
         val id = ids.incrementAndGet()
-        val changed = HashMap<String, String?>()
-        files.forEach { (k, v) -> if (sent[k] !== v && sent[k] != v) changed[k] = v }
-        sent.keys.forEach { if (it !in files) changed[it] = null }
-        sent = files
         val d = CompletableDeferred<Map<String, Any?>?>()
-        waiting[id] = d
-        // `sent` já conta com isto: se uma análise nova cancelasse o envio, o compilador ficava com o texto antigo para sempre
-        withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
-            val s = Json.write(mapOf("id" to id, "op" to op, "files" to changed) + extra) + "\n"
-            try { synchronized(writing) { p.outputStream.write(s.toByteArray()); p.outputStream.flush() } } catch (_: IOException) { d.complete(null) }
+        sending.withLock {
+            val p = process ?: return null
+            if (state != AnalysisState.READY) return null
+            val changed = HashMap<String, String?>()
+            files.forEach { (k, v) -> if (sent[k] !== v && sent[k] != v) changed[k] = v }
+            sent.keys.forEach { if (it !in files) changed[it] = null }
+            sent = files
+            waiting[id] = d
+            // `sent` já conta com isto: se uma análise nova cancelasse o envio, o compilador ficava com o texto antigo para sempre
+            withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
+                val s = Json.write(mapOf("id" to id, "op" to op, "files" to changed) + extra) + "\n"
+                try { p.outputStream.write(s.toByteArray()); p.outputStream.flush() } catch (_: IOException) { d.complete(null) }
+            }
         }
-        return withTimeoutOrNull(limit) { d.await() }.also { waiting.remove(id) }
+        try { return withTimeoutOrNull(limit) { d.await() } } finally { waiting.remove(id) }
     }
+    private fun canceled(m: Map<String, Any?>) = m["canceled"] == true
 
     @Suppress("UNCHECKED_CAST")
     suspend fun check(files: Map<String, String>): List<Problem>? {
-        val m = request("check", files, limit = 90_000) ?: return null
+        var m = request("check", files, limit = 90_000) ?: return null
+        // deu a vez a uma sugestão: se o texto tivesse mudado, quem pediu já tinha desistido
+        while (canceled(m)) { delay(300); m = request("check", files, limit = 90_000) ?: return null }
+        val found = m["problems"] as? List<Map<String, Any?>> ?: return null
         return withContext(Dispatchers.Default) {
-            (m["problems"] as List<Map<String, Any?>>).map { p ->
+            found.map { p ->
                 val f = p["file"] as String
                 val a = (p["start"] as Number).toInt()
                 val text = files[f] ?: ""
@@ -115,17 +130,22 @@ class Analyzer(private val context: Context, private val scope: CoroutineScope, 
 
     @Suppress("UNCHECKED_CAST")
     suspend fun complete(files: Map<String, String>, path: String, text: String, at: Int): List<Completion>? {
-        val m = request("complete", files - path, mapOf("path" to path, "text" to text, "at" to at), 15_000).also { sent = sent - path } ?: return null
+        val m = request("complete", files - path, mapOf("path" to path, "text" to text, "at" to at), 15_000)?.takeIf { !canceled(it) } ?: return null
         var a = at
         while (a > 0 && (text[a - 1].isLetterOrDigit() || text[a - 1] == '_')) a--
         val ind = text.substring(Editing.lineStart(text, a), a).takeWhile { it == ' ' }
         return (m["items"] as List<Map<String, Any?>>).map { Completion(it["label"] as String, it["tail"] as String, (it["insert"] as String).replace("\n", "\n$ind"), it["import"] as? String, it["kind"] as String, it["type"] as String) }
     }
 
+    /** A definição e a assinatura do que está no cursor. */
+    suspend fun info(files: Map<String, String>, path: String, text: String, at: Int): CursorInfo? = look("info", files, path, text, at)
+    /** Os parâmetros da chamada à volta do cursor. Prepara também as sugestões desse sítio. */
+    suspend fun params(files: Map<String, String>, path: String, text: String, at: Int): CursorInfo? = look("params", files, path, text, at)
+
     @Suppress("UNCHECKED_CAST")
-    suspend fun info(files: Map<String, String>, path: String, text: String, at: Int): CursorInfo? {
-        val m = request("info", files - path, mapOf("path" to path, "text" to text, "at" to at), 15_000).also { sent = sent - path } ?: return null
-        return CursorInfo(m["signature"] as? String, m["params"] as? List<String> ?: emptyList(), (m["active"] as? Number)?.toInt() ?: -1, m["file"] as? String, (m["pos"] as? Number)?.toInt() ?: 0)
+    private suspend fun look(op: String, files: Map<String, String>, path: String, text: String, at: Int): CursorInfo? {
+        val m = request(op, files - path, mapOf("path" to path, "text" to text, "at" to at), 15_000)?.takeIf { !canceled(it) } ?: return null
+        return CursorInfo(m["signature"] as? String, m["params"] as? List<String> ?: emptyList(), (m["active"] as? Number)?.toInt() ?: -1, m["file"] as? String, (m["pos"] as? Number)?.toInt() ?: 0, m["named"] == true)
     }
 
     suspend fun warm(files: Map<String, String>) { request("warm", files, limit = 120_000) }

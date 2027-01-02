@@ -179,6 +179,34 @@ class ToolsTest {
         assertEquals("{nome}|", c("fun f(nome: String) { print(\"$d|abc\") }")[0].insert)
         assertTrue(c("fun f(nome: String) { print(\"custa no|\") }").isEmpty())
     }
+    /** Os nomes dos parâmetros aparecem logo, a partir do índice, sem o compilador. */
+    @Test fun nomesDosParametros() {
+        val ix = ProjectIndex(); val row = { n: String, recv: String, p: String -> "$n\ta.b\t$recv\t$p\tUnit\tf\t$n(|)" }
+        ix.signatures.load(sequenceOf(
+            row("Column", "", "(modifier: Modifier = …, verticalArrangement: Vertical = …, horizontalAlignment: Horizontal = …, content: ColumnScope.() -> Unit)"),
+            row("padding", "a.Modifier", "(horizontal: Dp = …, vertical: Dp = …)"), row("padding", "a.Modifier", "(all: Dp)"), row("remember", "", "(key1: Any?, calculation: () -> T)"), "estragada"
+        ))
+        fun c(s: String): List<Completion> { val i = s.indexOf('|'); val t = s.removeRange(i, i + 1); ix.update(mapOf("A.kt" to t)); return ix.complete("A.kt", t, i) }
+        fun args(s: String) = c(s).filter { it.kind == "arg" }.map { it.label }
+        // o caso da captura: o nome vem antes de VerticalPager, VerticalDivider…
+        val l = c("fun T() {\n    Column(modifier = Modifier.padding(8.dp),\n        verti|) {\n        Text(\"Home\")\n    }\n}")
+        assertEquals("verticalArrangement =", l[0].label); assertEquals("Vertical", l[0].type); assertEquals("verticalArrangement = |", l[0].insert)
+        assertEquals(listOf("content ="), args("fun T() { Column(con|) }"))
+        assertEquals(emptyList<String>(), args("fun T() { Column(Modifier, mod|, modifier = x) }"))
+        assertEquals(emptyList<String>(), args("fun T() { Column(modifier = mod|) }")); assertEquals(emptyList<String>(), args("fun T() { Column(mod| = x) }"))
+        assertEquals(emptyList<String>(), args("fun T() { Column { mod| } }")); assertEquals(emptyList<String>(), args("fun Column(mod|) {}")); assertEquals(emptyList<String>(), args("fun X.Column(mod|) {}"))
+        assertEquals(setOf("horizontal =", "all ="), (args("val m = Modifier.padding(ho|)") + args("val m = Modifier.padding(a|)")).filter { it.startsWith("ho") || it == "all =" }.toSet())
+        assertEquals(listOf("calculation ="), args("fun T() { remember<List<String>>(1, calc|) }"))
+        assertEquals("idade =", c("fun pessoa(nome: String, idade: Int = 3) {}\nfun T() { pessoa(\"a, b(\", id|) }")[0].label)
+        assertEquals("nome =", c("data class U(val nome: String)\nval u = U(no|)")[0].label)
+        // aceitar deixa o cursor no valor
+        val t = "fun T() { Column(verti) }"; val at = t.indexOf("verti") + 5; ix.update(mapOf("A.kt" to t))
+        val e = ix.apply(t, at, ix.onEnter(t, at, ix.complete("A.kt", t, at), 0)!!); assertEquals("fun T() { Column(verticalArrangement = ) }", e.text); assertEquals(e.text.indexOf("= ") + 2, e.start)
+        // o que o compilador já disse de um construtor serve da próxima vez
+        ix.signatures.learn(CallSite("TextStyle", false, emptySet()), listOf("color: Color = …", "fontSize: TextUnit = …")); assertEquals(listOf("fontSize ="), args("val s = TextStyle(fontS|)"))
+        assertEquals(listOf("a" to "Map<String, Int>", "b" to "(X, Y) -> Z", "c" to "Int"), Signatures.split("(a: Map<String, Int> = …, b: (X, Y) -> Z, c: Int)").map { it.name to it.type })
+        assertEquals(listOf("verticalArrangement =", "VerticalPager"), ix.narrow(listOf(Completion("vertex", "", ""), Completion("VerticalPager", "", ""), Completion("verticalArrangement =", "", "")), "verti").map { it.label })
+    }
     /** Enter aceita a sugestão, mas não estraga uma palavra completa nem um nome novo. */
     @Test fun enterNasSugestoes() {
         val ix = ProjectIndex()
