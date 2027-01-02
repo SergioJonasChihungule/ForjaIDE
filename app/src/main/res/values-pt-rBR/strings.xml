@@ -908,4 +908,14 @@
     <string name="doc_no_answer">O compilador não respondeu. Toque novamente no nome.</string>
     <string name="doc_unknown_name">O compilador não conhece %1$s aqui. Pode faltar um import, ou há um erro por perto.</string>
     <string name="building_the_engine">Compilando o motor da Forja</string>
+    <string name="gradle_ready">O Gradle está pronto. No terminal, escreva: gradle tasks</string>
+    <string name="gradle_version_not_found">Não encontrei o Gradle %1$s, que o projeto pede</string>
+    <string name="gradle_is_installed_type">O Gradle está instalado. Na pasta do projeto, escreva: gradle tasks\n</string>
+    <string name="starting_gradle">Iniciando o Gradle…</string>
+    <string name="install_gradle">Instalar o Gradle</string>
+    <string name="remove_gradle">Remover o Gradle</string>
+    <string name="build_with_gradle">Compilar com o Gradle</string>
+    <string name="gradle_about">O Gradle de verdade, com o plugin oficial do Android, para projetos que o compilador da Forja não aceite. Baixa %1$d MB, e a primeira compilação baixa mais.</string>
+    <string name="gradle_on">Aceita qualquer plugin e tarefa, mas demora mais. Os registros, os pontos de parada e a troca rápida de código precisam do compilador da Forja.</string>
+    <string name="gradle_off">O botão de compilar usa o compilador da Forja: mais rápido e sem Internet.</string>
 </resources>

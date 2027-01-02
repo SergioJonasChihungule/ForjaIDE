@@ -12,7 +12,7 @@ adb shell pm grant pt.forja.ide android.permission.POST_NOTIFICATIONS
 # os testes procuram os textos em português, e o emulador está em inglês
 adb shell cmd locale set-app-locales pt.forja.ide --locales pt-PT
 adb logcat -c
-adb shell am instrument -w pt.forja.ide.test/androidx.test.runner.AndroidJUnitRunner | tee test.txt
+adb shell am instrument -w -e class pt.forja.ide.OfflineTest pt.forja.ide.test/androidx.test.runner.AndroidJUnitRunner | tee test.txt
 adb logcat -d | grep -E "FORJA|AndroidRuntime" | tail -80
 adb pull /sdcard/Android/data/pt.forja.ide/files shots
 for par in "vazio=Olá, Android!" "lista=Tarefas" "navegacao=Bem-vindo" "entrar=Inicia sessão" "painel=Resumo" "definicoes=Tema escuro" "conversa=No telemóvel? A sério?" "loja=Croissant" "perfil=Inês Martins" \

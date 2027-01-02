@@ -177,6 +177,15 @@ internal fun SettingsContent(vm: IdeViewModel, modifier: Modifier, leave: () -> 
             TextButton(onClick = { ask() }) { Text(tr(R.string.allow_access_to_all_files)) }
         }
         Row(verticalAlignment = Alignment.CenterVertically) { var on by remember { mutableStateOf(vm.store.openAfter) }; Text(tr(R.string.open_the_app_after_installing), Modifier.weight(1f)); Switch(on, { on = it; vm.store.openAfter = it }) }
+        Text("Gradle", style = MaterialTheme.typography.titleSmall)
+        if (!vm.gradleReady) {
+            Text(tr(R.string.gradle_about, vm.gradle.downloadSize / 1_000_000))
+            TextButton(onClick = { leave(); vm.installGradle() }, enabled = !vm.installing) { Text(tr(R.string.install_gradle)) }
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically) { Text(tr(R.string.build_with_gradle), Modifier.weight(1f)); Switch(vm.useGradle, { vm.chooseGradle(it) }) }
+            Text(tr(if (vm.useGradle) R.string.gradle_on else R.string.gradle_off), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            TextButton(onClick = { vm.removeGradle() }, enabled = !vm.installing && vm.phase != BuildPhase.RUNNING) { Text(tr(R.string.remove_gradle)) }
+        }
         Text("GitHub", style = MaterialTheme.typography.titleSmall)
         // o nome está guardado fora do estado do Compose: lê-se outra vez quando a ligação muda
         val login = remember(vm.askToken, vm.message) { vm.store.login }

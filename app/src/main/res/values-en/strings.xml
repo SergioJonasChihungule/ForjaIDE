@@ -908,4 +908,14 @@
     <string name="doc_no_answer">The compiler did not answer. Tap the name again.</string>
     <string name="doc_unknown_name">The compiler does not know %1$s here. An import may be missing, or there is an error nearby.</string>
     <string name="building_the_engine">Building Forja\'s own engine</string>
+    <string name="gradle_ready">Gradle is ready. In the terminal, type: gradle tasks</string>
+    <string name="gradle_version_not_found">Gradle %1$s, which the project asks for, was not found</string>
+    <string name="gradle_is_installed_type">Gradle is installed. In the project folder, type: gradle tasks\n</string>
+    <string name="starting_gradle">Starting Gradle…</string>
+    <string name="install_gradle">Install Gradle</string>
+    <string name="remove_gradle">Remove Gradle</string>
+    <string name="build_with_gradle">Build with Gradle</string>
+    <string name="gradle_about">The real Gradle, with the official Android plugin, for projects that Forja\'s own compiler does not accept. Downloads %1$d MB, and the first build downloads more.</string>
+    <string name="gradle_on">Accepts any plugin and task, but takes longer. Logs, breakpoints and instant code changes need Forja\'s compiler.</string>
+    <string name="gradle_off">The build button uses Forja\'s compiler: faster and offline.</string>
 </resources>

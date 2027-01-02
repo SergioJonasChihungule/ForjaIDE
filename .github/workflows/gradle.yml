@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: [toolchain/make.py, toolchain/JAVA, toolchain/gradle-prova.sh, toolchain/build-tools.sh, .github/workflows/gradle.yml]
+    paths: [toolchain/make.py, toolchain/JAVA, toolchain/gradle-prova.sh, toolchain/build-tools.sh, app/src/main/java/pt/forja/ide/GradleTool.kt, app/src/androidTest/java/pt/forja/ide/GradleTest.kt, .github/workflows/gradle.yml]
 concurrency:
   group: gradle
   cancel-in-progress: true
@@ -69,3 +69,29 @@ jobs:
           T="java-$(cat toolchain/JAVA)"; sha256sum jdk-*.zip; stat -c '%s %n' jdk-*.zip
           if gh release view "$T" > /dev/null 2>&1; then echo "$T já existe"; exit 0; fi
           gh release create "$T" jdk-*.zip --target "$GITHUB_SHA" --latest=false --title "Java completo $(cat toolchain/JAVA)" --notes "OpenJDK 17 do Termux, para correr o Gradle na Forja. Licença GPL v2 com a exceção Classpath."
+  app:
+    # dentro da app, com as regras do Android a sério: descarregar, compilar, apontar um erro e o comando do terminal
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: "8.9" }
+      - run: gradle :app:assembleDebug :app:assembleDebugAndroidTest --console=plain
+      - run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          ram-size: 6144M
+          disk-size: 10G
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: |
+            adb install -t app/build/outputs/apk/debug/app-debug.apk && adb install -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+            adb shell am instrument -w -e class pt.forja.ide.GradleTest pt.forja.ide.test/androidx.test.runner.AndroidJUnitRunner | tee test.txt; adb logcat -d | grep -E "FORJA|AndroidRuntime" | tail -150
+            grep -q "^OK (4 tests)" test.txt

@@ -67,6 +67,9 @@ class Tools(private val context: Context) {
         return dir
     }
 
+    /** Descarrega [d], confirma a assinatura e extrai para onde [where] disser, sempre dentro de [base]. */
+    internal fun fetchZip(name: String, d: Download, zip: File, base: File, print: (String) -> Unit, where: (String) -> File?) { step(print, name); download(d, zip, print); unzip(zip, print, base, where) }
+
     private fun info(print: (String) -> Unit, s: String) = print("\u001B[90m[${SimpleDateFormat("HH:mm:ss", Locale.ROOT).format(Date())}]$RESET $GREEN[INFO]$RESET $s\n")
     private fun step(print: (String) -> Unit, s: String) = print("$CYAN==>$RESET $BOLD$s$RESET\n")
 
@@ -199,7 +202,7 @@ class Tools(private val context: Context) {
     }
     private class HttpFailure(m: String) : Exception(m)
 
-    private fun unzip(zip: File, print: (String) -> Unit, where: (String) -> File?) {
+    private fun unzip(zip: File, print: (String) -> Unit, base: File = root, where: (String) -> File?) {
         val total = zip.length()
         val raw = zip.inputStream()
         var shown = -1L
@@ -209,7 +212,7 @@ class Tools(private val context: Context) {
                 if (cancelled) throw InterruptedException(tr(R.string.installation_stopped))
                 val e = z.nextEntry ?: break
                 val f = (if (e.isDirectory) null else where(e.name)) ?: continue
-                if (!f.canonicalPath.startsWith(root.canonicalPath + File.separator)) throw IOException(tr(R.string.invalid_package))
+                if (!f.canonicalPath.startsWith(base.canonicalPath + File.separator)) throw IOException(tr(R.string.invalid_package))
                 f.parentFile!!.mkdirs()
                 f.outputStream().use { o -> while (true) { val n = z.read(buf); if (n < 0) break; o.write(buf, 0, n) } }
                 val p = raw.channel.position() * 100 / total
@@ -257,6 +260,6 @@ class Tools(private val context: Context) {
             "arm64-v8a" to Download(BASE + "ferramentas-aarch64.zip", "ff6d0565f8e1d8356f5755515b532abc2abc8e6a21b514189c777879880da4e6", 195_002_493),
             "x86_64" to Download(BASE + "ferramentas-x86_64.zip", "5a5b5792c86a4d62a40ed6a22c621bfa96588f06f98a83914235cbc56bb14a95", 194_869_880)
         )
-        private val PLATFORM = Download("https://dl.google.com/android/repository/platform-35_r02.zip", "0988cacad01b38a18a47bac14a0695f246bc76c1b06c0eeb8eb0dc825ab0c8e0", 64_273_788)
+        internal val PLATFORM = Download("https://dl.google.com/android/repository/platform-35_r02.zip", "0988cacad01b38a18a47bac14a0695f246bc76c1b06c0eeb8eb0dc825ab0c8e0", 64_273_788)
     }
 }

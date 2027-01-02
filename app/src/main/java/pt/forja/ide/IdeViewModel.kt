@@ -243,6 +243,58 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
             installing = false; terminal.busy = false
         }
     }
+    // ---- Gradle ----
+
+    val gradle = GradleTool(app, tools)
+    var gradleReady by mutableStateOf(gradle.installed); private set
+    var useGradle by mutableStateOf(store.useGradle && gradle.installed); private set
+    fun chooseGradle(on: Boolean) { useGradle = on; store.useGradle = on }
+    /** Descarrega o Gradle e passa a compilar com ele. O progresso aparece no terminal. */
+    fun installGradle() {
+        if (installing) return
+        if (!toolsReady) { openSetup(); return }
+        installing = true; terminal.busy = true; ask(Panel.TERMINAL)
+        viewModelScope.launch {
+            try { withContext(Dispatchers.IO) { gradle.install(project?.root, terminal::print) }; gradleReady = true; chooseGradle(true) }
+            catch (e: CancellationException) { throw e } catch (e: Exception) { terminal.print("\u001B[31m${e.message ?: e}\u001B[0m\n") }
+            installing = false; terminal.busy = false
+        }
+    }
+    fun removeGradle() { chooseGradle(false); gradleReady = false; io { withContext(Dispatchers.IO) { gradle.remove() } } }
+    /** O mesmo botão, com o Gradle do projeto. Não há registos, pontos de paragem nem troca rápida de código: isso é do compilador da Forja. */
+    private fun buildWithGradle(p: Project, echo: Boolean) {
+        if (echo) terminal.busy = true
+        analyzer.stop(); select(Panel.BUILD)
+        phase = BuildPhase.RUNNING; finish(null); steps = emptyList(); buildStatus = tr(R.string.starting_gradle)
+        output.clear(); executed = 0; reused = 0
+        val chosen = variant; val task = ":app:assemble" + (chosen?.name ?: "debug").replaceFirstChar { it.uppercase() }
+        say(tr(R.string.executing_tasks_x, task)); say("")
+        offline = null; usingGradle = true
+        val t0 = System.currentTimeMillis()
+        buildJob = viewModelScope.launch {
+            try {
+                saveNow()
+                val path = chosen?.trial ?: Variants.APK
+                val out = withContext(Dispatchers.IO) { p.output(path).also { it.delete() } }
+                val r = withContext(Dispatchers.IO) { gradle.build(p.root, task, out) { l -> viewModelScope.launch { if (phase == BuildPhase.RUNNING) gradleLine(l) }; if (echo) terminal.print("$l\n") } }
+                val secs = (System.currentTimeMillis() - t0) / 1000
+                finish(r); phase = if (r.success) BuildPhase.OK else BuildPhase.FAILED
+                steps = steps.map { BuildStep(it.name, "completed", if (r.success || it !== steps.last()) "success" else "failure") }
+                buildStatus = if (r.success) tr(R.string.apk_ready_in_s, secs) else tr(R.string.build_failed)
+                if (!r.success && !echo) panel = Panel.BUILD
+                if (r.success && r.apk != null) { say("APK: ${p.name}/$path"); install() } else if (!r.success) tellFailed()
+            } catch (e: CancellationException) { throw e } catch (e: Exception) { if (usingGradle) { failed(e); say("ERRO: ${e.message}") } } finally { usingGradle = false; if (echo) terminal.busy = false; if (active) startAnalyzer() }
+        }
+    }
+    private var usingGradle = false
+    private fun gradleLine(l: String) {
+        say(l)
+        val m = GRADLE_TASK.find(l) ?: return
+        if (m.groupValues[2].isEmpty()) executed++ else { reused++; return }
+        buildStatus = m.groupValues[1]
+        steps = steps.map { BuildStep(it.name, "completed", "success") } + BuildStep(m.groupValues[1], "in_progress", null)
+    }
+
     /** `git` no terminal. O que está por guardar no editor vai primeiro para o disco, e o que o Git mudar volta ao editor. */
     private suspend fun gitCommand(args: List<String>, dir: File): Int {
         saveAll()
@@ -260,6 +312,7 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
         }
         when (c.substringBefore(' ')) {
             "instalar" -> installTools()
+            "gradle" -> if (gradleReady) terminal.print(tr(R.string.gradle_is_installed_type)) else { terminal.busy = false; installGradle() }
             "compilar", "correr" -> if (project == null) terminal.print(tr(R.string.open_a_project_first)) else if (!toolsReady) terminal.print(tr(R.string.the_tools_are_missing_type_forja_instalar)) else { build(true); select(Panel.TERMINAL) }
             else -> terminal.print(tr(R.string.forja_instalar_downloads_the_compiler_forja))
         }
@@ -968,6 +1021,7 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
         val p = project ?: return
         if (!toolsReady) { openSetup(); return }
         if (console) { runConsole(p); return }
+        if (useGradle) { buildWithGradle(p, echo); return }
         if (echo) terminal.busy = true
         analyzer.stop() // liberta memória para o compilador
         select(Panel.BUILD)
@@ -1146,6 +1200,11 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
     fun renewEngine(page: () -> Unit) { if (appId == app.packageName) { ask(Panel.BUILD); installFromGitHub() } else page() }
     private fun failed(e: Exception) { noEngine = e is NoEngine; phase = BuildPhase.FAILED; buildStatus = e.message ?: tr(R.string.unknown_error); tellFailed() }
     fun cancelBuild() {
+        if (usingGradle) {
+            usingGradle = false; buildJob?.cancel(); viewModelScope.launch(Dispatchers.IO) { gradle.cancel() }
+            phase = BuildPhase.IDLE; steps = emptyList(); buildStatus = tr(R.string.build_stopped)
+            return
+        }
         offline?.let { b ->
             offline = null; b.cancel(); buildJob?.cancel()
             phase = BuildPhase.IDLE; steps = emptyList(); buildStatus = tr(R.string.build_stopped)
@@ -1156,6 +1215,8 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
         phase = BuildPhase.IDLE; buildStatus = tr(R.string.you_stopped_following_the_build_it_may)
     }
     private companion object {
+        /** `> Task :app:compileDebugKotlin UP-TO-DATE` */
+        val GRADLE_TASK = Regex("^> Task (:[\\w:\\-]+)(?: (UP-TO-DATE|NO-SOURCE|SKIPPED|FROM-CACHE))?")
         val LIVE = pt.forja.core.Library.LIVE.values.map { it.first }.toSet()
         val TASKS = mapOf("descarregarBibliotecas" to R.string.downloading_libraries, "ksp" to R.string.generating_code_ksp, "bibliotecas" to R.string.preparing_libraries, "otimizar" to R.string.optimizing_with_r8, "compilarTestes" to R.string.compiling_the_tests, "correrTestes" to R.string.running_the_tests, "recursos" to R.string.merging_resources, "compilarKotlin" to R.string.compiling_kotlin, "compilarJava" to R.string.compiling_java, "dex" to R.string.converting_to_dex, "motor" to R.string.building_the_engine, "empacotar" to R.string.packaging_the_apk, "assinar" to R.string.signing_the_apk)
     }

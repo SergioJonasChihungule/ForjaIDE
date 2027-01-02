@@ -34,6 +34,10 @@ class Store(context: Context) {
     var lastProject: String?
         get() = p.getString("lastProject", null)
         set(v) { p.edit().putString("lastProject", v).apply() }
+    /** O botão de compilar usa o Gradle em vez do compilador da Forja. */
+    var useGradle: Boolean
+        get() = p.getBoolean("gradle", false)
+        set(v) { p.edit().putBoolean("gradle", v).apply() }
     var openAfter: Boolean
         get() = p.getBoolean("openAfter", true)
         set(v) { p.edit().putBoolean("openAfter", v).apply() }
