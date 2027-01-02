@@ -86,7 +86,7 @@ object NamesGenerator {
             else -> {}
         }
     }
-    private fun bounds(old: Map<String, String>, l: List<com.sun.source.tree.TypeParameterTree>): Map<String, String> {
+    internal fun bounds(old: Map<String, String>, l: List<com.sun.source.tree.TypeParameterTree>): Map<String, String> {
         if (l.isEmpty()) return old
         val m = HashMap(old)
         l.forEach { m[it.name.toString()] = "Object" }
@@ -94,7 +94,7 @@ object NamesGenerator {
         repeat(2) { l.forEach { p -> p.bounds.firstOrNull()?.let { b -> m[p.name.toString()] = erase(b, m) } } }
         return m
     }
-    private fun erase(t: Tree, vars: Map<String, String>): String = when (t) {
+    internal fun erase(t: Tree, vars: Map<String, String>): String = when (t) {
         is AnnotatedTypeTree -> erase(t.underlyingType, vars)
         is ParameterizedTypeTree -> erase(t.type, vars)
         is ArrayTypeTree -> erase(t.type, vars) + "[]"

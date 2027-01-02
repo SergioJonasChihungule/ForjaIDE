@@ -60,6 +60,25 @@ val parameterNames = tasks.register<JavaExec>("parameterNames") {
 }
 tasks.jar { from(parameterNames) }
 
+/**
+ * A documentação do Android e das bibliotecas que vêm com a Forja (`toolchain/fontes.txt`), lida do código-fonte delas. Assim aparece
+ * sem Internet. O que se descarrega fica na cache do Gradle.
+ */
+val documentation = tasks.register<JavaExec>("documentation") {
+    val sdk = System.getenv("ANDROID_HOME") ?: System.getenv("ANDROID_SDK_ROOT")
+        ?: rootProject.file("local.properties").takeIf { it.exists() }?.let { f -> Properties().apply { f.inputStream().use { load(it) } }.getProperty("sdk.dir") }
+    val stubs = providers.gradleProperty("androidStubs").orNull?.let { rootProject.file(it) } ?: File(sdk ?: "sem-sdk", "platforms/android-35/android-stubs-src.jar")
+    val list = rootProject.file("toolchain/fontes.txt")
+    val out = layout.buildDirectory.dir("documentacao")
+    inputs.files(stubs, list)
+    outputs.dir(out)
+    classpath = sourceSets.main.get().runtimeClasspath + tools
+    mainClass.set("pt.forja.builder.DocsGenerator")
+    maxHeapSize = "2g"
+    args(stubs.path, list.path, out.get().asFile.path, gradle.gradleUserHomeDir.resolve("caches/forja-fontes").path)
+}
+tasks.jar { from(documentation) }
+
 /** Posto com -Xbootclasspath/a no Java do telemóvel. Ver [pt.forja.builder.SqlGenerator]. */
 val sqlClasses = tasks.register<JavaExec>("sqlClasses") {
     val out = layout.buildDirectory.dir("sql")

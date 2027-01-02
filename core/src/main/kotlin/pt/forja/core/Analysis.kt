@@ -266,7 +266,7 @@ class ProjectIndex {
                 }
             }
         } else {
-            CallSite.at(s, a, at)?.let { call -> parameters(call, syms).forEach { if (it.name !in call.done) out.add(Completion(it.name + " =", "", it.name + " = |", null, "arg", it.type)) } }
+            CallSite.at(s, a, at)?.let { call -> call.missing(versions(call, syms)).forEach { out.add(Completion(it.name + " =", "", it.name + " = |", null, "arg", it.type)) } }
             Library.LIVE.forEach { (k, v) -> if (k.startsWith(pre)) out.add(Completion(k, v.first, v.second)) }
             Lexer.lex(s).filter { it.type == T.IDENT && it.text.length > 2 && at !in it.start..it.end }.map { it.text }.distinct().filter { n -> n !in Library.importable && syms.none { it.name == n } }.forEach { out.add(Completion(it, "", "$it|")) }
             val pkg = cache[path]?.file?.pkg
@@ -288,8 +288,25 @@ class ProjectIndex {
             .map { Completion(it.label, it.detail, it.insert.replace("\n", "\n$ind"), it.import, it.kind, it.type) }
     }
 
-    /** Os parâmetros da função chamada: primeiro as do projeto, que o texto já tem em dia, e depois as das bibliotecas. */
-    private fun parameters(c: CallSite, syms: List<Symbol>): List<Parameter> = syms.filter { it.name == c.name && it.detail.startsWith("(") }.flatMap { Signatures.split(it.detail) }.distinctBy { it.name }.ifEmpty { signatures.of(c) }
+    /** As versões da função chamada: primeiro as do projeto, que o texto já tem em dia, e depois as das bibliotecas. */
+    private fun versions(c: CallSite, syms: List<Symbol>): List<List<Parameter>> = syms.filter { it.name == c.name && it.detail.startsWith("(") }.map { Signatures.split(it.detail) }.ifEmpty { signatures.versions(c) }
+
+    /**
+     * Os nomes dos parâmetros que faltam, logo a seguir a uma vírgula: primeiro os obrigatórios. [known] são as versões da função
+     * segundo o compilador; sem elas, o que o texto e o índice dizem. Vazia se o cursor não estiver a seguir a uma vírgula de uma chamada.
+     */
+    fun missing(s: String, at: Int, known: List<List<Parameter>>? = null): List<Completion> {
+        if (!Editing.afterComma(s, at)) return emptyList()
+        val c = CallSite.at(s, at, at) ?: return emptyList()
+        // um argumento com nome antes de outro sem nome não compila: os nomes ficam só na barra dos parâmetros
+        if (c.follows == CallSite.Next.PLAIN) return emptyList()
+        val lead = if (s[at - 1] == ',') " " else ""
+        val tail = if (c.follows == null) "" else if (s.getOrNull(at)?.isWhitespace() == true) "," else ", "
+        return c.missing(known ?: versions(c, symbols())).sortedBy { it.optional }.map { p ->
+            val value = if (lambda(p.type)) "{ | }" else "|"
+            Completion(p.name + " =", if (p.optional) "" else "*", lead + p.name + " = " + value + tail, null, "arg", p.type)
+        }
+    }
 
     /** A lista da letra anterior, só com o que ainda serve à palavra [word] e pela ordem que tinha. */
     fun narrow(list: List<Completion>, word: String): List<Completion> = list.mapNotNull { c -> score(c.label, word)?.let { it to c } }.sortedBy { it.first }.map { it.second }
@@ -348,7 +365,8 @@ class ProjectIndex {
         var a = at
         while (a > 0 && (s[a - 1].isLetterOrDigit() || s[a - 1] == '_')) a--
         val word = s.substring(a, at)
-        if (word.isEmpty()) return 0
+        // a lista dos parâmetros em falta aparece sozinha: Enter continua a servir para pôr o argumento na linha seguinte
+        if (word.isEmpty()) return if (first.kind == "arg") -1 else 0
         val before = s.substring(Editing.lineStart(s, a), a).trimEnd()
         if (NAMING.containsMatchIn(before)) return -1
         val exact = list.filter { it.label == word }
@@ -452,6 +470,13 @@ class ProjectIndex {
         )
         private val OPENS = setOf("(", "[", "{")
         private val CLOSES = setOf(")", "]", "}")
+        /** `() -> Unit`, `ColumnScope.() -> Unit`, `((Int) -> Unit)?`, mas não `List<() -> Unit>`. */
+        private fun lambda(type: String): Boolean {
+            val t = if (type.startsWith("(") && type.endsWith(")?")) type.drop(1).dropLast(2) else type
+            var d = 0
+            for (i in t.indices) when (t[i]) { '(', '<' -> d++; ')' -> d--; '>' -> if (t.getOrNull(i - 1) != '-') d-- else if (d == 0) return true }
+            return false
+        }
         private val NAMING = Regex("\\b(?:val|var|fun|class|object|interface|typealias|package)$")
         private val COMMON = listOf(
             "let { | }", "also { | }", "apply { | }", "run { | }", "map { | }", "filter { | }", "forEach { | }", "size|", "isEmpty()|", "isNotEmpty()|", "first()|", "last()|",

@@ -16,6 +16,14 @@ object Editing {
         }
         return false
     }
+    /** Entre uma vírgula e o cursor só há espaços, e não é dentro de um texto nem de um comentário. */
+    fun afterComma(s: String, at: Int): Boolean {
+        var i = at - 1
+        while (i >= 0 && s[i].isWhitespace()) i--
+        if (i < 0 || s[i] != ',') return false
+        val t = Lexer.lex(s.substring(0, at), true).lastOrNull { it.type != T.EOF } ?: return false
+        return t.type == T.OP && t.text == ","
+    }
     private val HEAD = Regex("\\b(?:fun\\s+(?:<[^>]*>\\s*)?[\\w.<>]+|if|while|for|when|catch|class\\s+\\w+)$")
 
     private fun blank(s: String, a: Int, b: Int) = s.substring(a, b).isBlank()

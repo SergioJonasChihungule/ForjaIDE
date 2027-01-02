@@ -20,7 +20,9 @@ import pt.forja.core.Fix
 import pt.forja.core.Json
 import pt.forja.core.Kind
 import pt.forja.core.Problem
+import pt.forja.core.Parameter
 import pt.forja.core.Severity
+import pt.forja.core.Signatures
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
@@ -28,8 +30,13 @@ import java.util.concurrent.atomic.AtomicLong
 
 enum class AnalysisState(private val text: Int) { OFF(R.string.quick_analysis_install_the_tools_to_see), STARTING(R.string.starting_compiler_analysis), READY(R.string.kotlin_compiler_analysis_is_on), NO_ENGINE(R.string.this_copy_of_forja_came_without_the), FAILED(R.string.compiler_analysis_stopped_quick_analysis_is); val label: String get() = tr(text) }
 
-/** [named] diz se a função aceita `nome = valor`: as de Java não aceitam. */
-class CursorInfo(val signature: String?, val params: List<String>, val active: Int, val file: String?, val pos: Int, val named: Boolean = false)
+/** [named] diz se a função aceita `nome = valor`: as de Java não aceitam. [versions] são os parâmetros de cada versão que a chamada ainda pode ser. */
+class CursorInfo(val signature: String?, val params: List<String>, val active: Int, val file: String?, val pos: Int, val named: Boolean = false, val versions: List<List<Parameter>> = emptyList())
+
+/** Uma declaração e a sua documentação. [fetch] é a biblioteca a que falta o código-fonte, de onde a documentação vem. */
+class DocInfo(val name: String, val head: String, val owner: String, val function: Boolean, val file: String?, val pos: Int, val text: String?, val fetch: String?) {
+    val doc = text?.let { pt.forja.core.Docs.parse(it) }?.takeIf { !it.empty }
+}
 
 /** Fala com o processo que corre o compilador de Kotlin em segundo plano ([pt.forja.builder.Server]). */
 class Analyzer(private val context: Context, private val scope: CoroutineScope, private val tools: Tools) {
@@ -145,7 +152,13 @@ class Analyzer(private val context: Context, private val scope: CoroutineScope, 
     @Suppress("UNCHECKED_CAST")
     private suspend fun look(op: String, files: Map<String, String>, path: String, text: String, at: Int): CursorInfo? {
         val m = request(op, files - path, mapOf("path" to path, "text" to text, "at" to at), 15_000)?.takeIf { !canceled(it) } ?: return null
-        return CursorInfo(m["signature"] as? String, m["params"] as? List<String> ?: emptyList(), (m["active"] as? Number)?.toInt() ?: -1, m["file"] as? String, (m["pos"] as? Number)?.toInt() ?: 0, m["named"] == true)
+        return CursorInfo(m["signature"] as? String, m["params"] as? List<String> ?: emptyList(), (m["active"] as? Number)?.toInt() ?: -1, m["file"] as? String, (m["pos"] as? Number)?.toInt() ?: 0, m["named"] == true, (m["versions"] as? List<List<String>>).orEmpty().map { l -> l.mapNotNull { Signatures.param(it) } })
+    }
+
+    /** A documentação do que está em [at]. Null se não for nada conhecido ou se entretanto se pediu outra coisa. */
+    suspend fun doc(files: Map<String, String>, path: String, text: String, at: Int): DocInfo? {
+        val m = request("doc", files - path, mapOf("path" to path, "text" to text, "at" to at), 20_000)?.takeIf { !canceled(it) } ?: return null
+        return DocInfo(m["name"] as? String ?: return null, m["head"] as? String ?: return null, m["owner"] as? String ?: "", m["function"] == true, m["file"] as? String, (m["pos"] as? Number)?.toInt() ?: 0, m["doc"] as? String, m["fetch"] as? String)
     }
 
     suspend fun warm(files: Map<String, String>) { request("warm", files, limit = 120_000) }

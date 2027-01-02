@@ -95,6 +95,12 @@ internal class TouchSelection(private val vm: IdeViewModel, private val f: OpenF
         return y > l.getLineBottom(l.lineCount - 1) || p.x - gutter - pad + f.horizontal.value > l.getLineRight(l.getLineForVerticalPosition(y)) + bare
     }
 
+    /** O toque foi em cima de uma vírgula que vem a seguir a [o]: o cursor passa para depois dela, que é onde se continua a escrever. */
+    private fun onComma(p: Offset, o: Int): Boolean {
+        val l = f.layout ?: return false
+        return f.value.text.getOrNull(o) == ',' && o < l.layoutInput.text.length && l.getBoundingBox(o).contains(Offset(p.x - gutter - pad + f.horizontal.value, p.y - pad + f.vertical.value))
+    }
+
     fun knobs(): List<Pair<Knob, Offset>> {
         val s = f.value.selection
         if (mouse || !f.focused && !f.held) return emptyList()
@@ -143,10 +149,12 @@ internal class TouchSelection(private val vm: IdeViewModel, private val f: OpenF
             tapped = 0L
             if (twice) down.consume() else when (withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) { tap(down.id, from) }) {
                 true -> {
-                    val o = offset(from) ?: return@awaitEachGesture
+                    val o = (offset(from) ?: return@awaitEachGesture).let { if (onComma(from, it)) it + 1 else it }
+                    val on = !empty(from)
                     select(o, o, null); caret = now(); menu = null
                     tapped = down.uptimeMillis; tappedAt = from
                     focus(); keyboard()
+                    if (on) vm.tapped(f)
                     return@awaitEachGesture
                 }
                 false -> return@awaitEachGesture

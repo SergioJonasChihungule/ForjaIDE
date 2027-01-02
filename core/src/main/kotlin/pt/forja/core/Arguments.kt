@@ -1,7 +1,7 @@
 package pt.forja.core
 
 /** Parâmetro de uma função, para sugerir `nome = `. */
-class Parameter(val name: String, val type: String)
+class Parameter(val name: String, val type: String, val optional: Boolean = false)
 
 /**
  * Os parâmetros das funções conhecidas, para sugerir `nome = ` no mesmo instante, sem esperar pelo compilador.
@@ -24,9 +24,10 @@ class Signatures {
     /** Uma chamada que o compilador já resolveu: serve para construtores e membros, que não estão no índice. */
     fun learn(call: CallSite, params: List<String>) { learned[key(call)] = params.mapNotNull(::param) }
 
-    /** Os parâmetros de todas as versões de uma função, sem repetir nomes. */
-    fun of(call: CallSite): List<Parameter> =
-        (learned[key(call)].orEmpty() + rows[call.name].orEmpty().filter { !call.dotted || it.ext }.flatMap { split(it.params) }).distinctBy { it.name }
+    /** Os parâmetros de cada versão de uma função. */
+    fun versions(call: CallSite): List<List<Parameter>> = listOfNotNull(learned[key(call)]) + rows[call.name].orEmpty().filter { !call.dotted || it.ext }.map { split(it.params) }
+    /** Os de todas as versões, sem repetir nomes. */
+    fun of(call: CallSite): List<Parameter> = versions(call).flatten().distinctBy { it.name }
 
     private fun key(c: CallSite) = if (c.dotted) "." + c.name else c.name
 
@@ -45,15 +46,26 @@ class Signatures {
             }
             return out
         }
-        private fun param(s: String): Parameter? {
+        fun param(s: String): Parameter? {
             val i = s.indexOf(": "); if (i < 0) return null
-            return Parameter(s.substring(0, i).trim(), s.substring(i + 2).removeSuffix(" = …").trim()).takeIf { it.name.isNotEmpty() }
+            return Parameter(s.substring(0, i).trim(), s.substring(i + 2).removeSuffix(" = …").trim(), s.endsWith(" = …")).takeIf { it.name.isNotEmpty() }
         }
     }
 }
 
-/** A chamada onde se está a começar um argumento. [done] são os nomes já usados, antes e depois do cursor. */
-class CallSite(val name: String, val dotted: Boolean, val done: Set<String>) {
+/**
+ * A chamada onde se está a começar um argumento. [done] são os nomes já usados, antes e depois do cursor, e [used] as posições
+ * dos argumentos sem nome. [trailing]: já há um `{ }` a seguir aos parênteses. [follows]: o argumento a seguir ao cursor, ou null se não houver.
+ */
+class CallSite(val name: String, val dotted: Boolean, val done: Set<String>, val used: Set<Int> = emptySet(), val trailing: Boolean = false, val follows: Next? = null) {
+    enum class Next { NAMED, PLAIN }
+
+    /** O que ainda falta preencher. Só contam as versões da função que têm os nomes já usados. */
+    fun missing(versions: List<List<Parameter>>): List<Parameter> =
+        versions.filter { v -> done.all { n -> v.any { it.name == n } } }.ifEmpty { versions }.flatMap { v ->
+            v.filterIndexed { i, p -> i !in used && p.name !in done && !(trailing && i == v.size - 1 && "->" in p.type) }
+        }.distinctBy { it.name }
+
     companion object {
         /** [a] é onde começa a palavra e [at] onde está o cursor. Devolve null se ali não puder começar um argumento. */
         fun at(s: String, a: Int, at: Int): CallSite? {
@@ -87,15 +99,26 @@ class CallSite(val name: String, val dotted: Boolean, val done: Set<String>) {
             if (prev == "fun" || prev == "class" || prev == "constructor") return null
             // `fun String.nome(`: é uma declaração, apesar do ponto
             if (prev == "." && Regex("\\bfun\\s+(?:<[^>]*>\\s*)?[\\w.<>?]+$").containsMatchIn(s.substring(Editing.lineStart(s, t.start), t.end))) return null
+            // as posições já ocupadas antes do cursor
+            val used = HashSet<Int>()
+            var slot = 0; var from = i + 1; d = 0
+            for (k in i + 1 until toks.size) {
+                val x = toks[k]; if (x.type != T.OP) continue
+                when (x.text) { "(", "[", "{" -> d++; ")", "]", "}" -> d--; "," -> if (d == 0) { if (k > from && !named(toks, from)) used.add(slot); slot++; from = k + 1 } }
+            }
             val after = Lexer.lex(s.substring(at, minOf(s.length, at + 4000))).filter { it.type != T.EOF }
             if (after.firstOrNull()?.let { it.text == "=" || it.text == "." } == true) return null
             d = 0
+            var trailing = false; from = 0
+            val follows = if (a != at || after.isEmpty() || after[0].text == ")" || after[0].text == ",") null else if (named(after, 0)) Next.NAMED else Next.PLAIN
+            fun close(k: Int) { if (k > from && (from > 0 || follows != null)) { if (named(after, from)) done.add(after[from].text) else used.add(slot) }; slot++; from = k + 1 }
             for ((k, x) in after.withIndex()) if (x.type == T.OP) when (x.text) {
                 "(", "[", "{" -> d++
-                ")", "]", "}" -> { if (d == 0) break; d-- }
-                "=" -> if (d == 0 && k > 1 && after[k - 1].type == T.IDENT && after[k - 2].text == ",") done.add(after[k - 1].text)
+                ")", "]", "}" -> { if (d == 0) { close(k); trailing = x.text == ")" && after.getOrNull(k + 1)?.text == "{"; break }; d-- }
+                "," -> if (d == 0) close(k)
             }
-            return CallSite(t.text.removePrefix("@"), prev == "." || prev == "?.", done)
+            return CallSite(t.text.removePrefix("@"), prev == "." || prev == "?.", done, used, trailing, follows)
         }
+        private fun named(l: List<Token>, i: Int) = l.getOrNull(i)?.type == T.IDENT && l.getOrNull(i + 1)?.text == "="
     }
 }

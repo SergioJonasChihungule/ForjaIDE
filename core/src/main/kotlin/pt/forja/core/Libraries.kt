@@ -98,6 +98,23 @@ object Libraries {
         val p = l.split('\t'); if (p.size < 4) null else Prepared(p[0], p[1], p[2].split('|').filter { it.isNotEmpty() }.map { File(it) }, p[3].takeIf { it.isNotEmpty() }?.let { File(it) })
     }
 
+    /** Onde fica o código-fonte de uma biblioteca, para mostrar a documentação. Vazio se ela não o publicar. */
+    fun sources(l: Prepared): File {
+        val (_, n, v) = l.at.split(':')
+        return File((l.dir ?: l.jars.first()).parentFile, "$n-$v-sources.jar")
+    }
+    /** Descarrega o código-fonte de [at], que [read] tem de conhecer. Devolve false se a biblioteca não o publicar. */
+    fun fetchSources(project: File, at: String, http: Fetch = Http): Boolean {
+        val l = read(project).firstOrNull { it.at == at } ?: return false
+        val f = sources(l); if (f.exists()) return f.length() > 0
+        val (g, n, v) = at.split(':')
+        val b = (Gradle.repositories(settings(project)) + Maven.GOOGLE + Maven.CENTRAL).distinct().sortedBy { (it == Maven.GOOGLE) != (g.startsWith("androidx.") || g.startsWith("com.google.")) }.firstNotNullOfOrNull { http.get("$it/${g.replace('.', '/')}/$n/$v/$n-$v-sources.jar") }
+        val tmp = File.createTempFile("fontes", null, f.parentFile)
+        tmp.writeBytes(b ?: ByteArray(0))
+        if (!tmp.renameTo(f)) { tmp.delete(); throw java.io.IOException("Não foi possível guardar $f") }
+        return b != null
+    }
+
     /** As bibliotecas do AndroidX trazem a própria versão dentro do .jar. */
     fun bundledVersion(kit: File, group: String, name: String): String? = listOf("", "-android", "-jvm").firstNotNullOfOrNull { s ->
         File(kit, "libs/$group.$name$s.jar").takeIf { it.isFile }?.let { f -> ZipFile(f).use { z -> z.getEntry("META-INF/${group}_$name.version")?.let { e -> z.getInputStream(e).use { it.readBytes() }.toString(Charsets.UTF_8).trim() } } }

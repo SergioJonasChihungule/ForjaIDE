@@ -187,6 +187,7 @@ private fun CodeArea(vm: IdeViewModel, f: OpenFile, modifier: Modifier) {
         }
     }
         Popups(vm, f, gutter, line, linePx)
+        DocLayer(vm, f, gutter, line)
         BulbLayer(vm, f, gutter, line)
     }
     }
@@ -295,7 +296,7 @@ private fun Path.wave(l: TextLayoutResult, a: Int, b: Int) {
 @Composable
 private fun BoxScope.Popups(vm: IdeViewModel, f: OpenFile, gutter: Int, line: Int, linePx: Float) {
     val info = f.info
-    if (f.completions.isEmpty() && info == null || f.window.height == 0) return
+    if (f.completions.isEmpty() && info == null || f.window.height == 0 || f.doc?.fits(f) == true) return
     val d = LocalDensity.current
     val pad = with(d) { 8.dp.toPx() }
     val at = f.value.selection.start

@@ -29,6 +29,18 @@ class MavenTest {
         assertEquals(0, Maven.compare("1.0", "1.0.0")); assertEquals("1.2", Maven.lower("[1.2,2.0)"))
     }
 
+    /** O código-fonte só se pede uma vez, mesmo quando a biblioteca não o publica. */
+    @Test fun codigoFonteParaADocumentacao() {
+        val p = tmp(); val m2 = File(p, "m2").apply { mkdirs() }; val s = Server()
+        Libraries.listFile(p).apply { parentFile!!.mkdirs() }.writeText("carimbo\nlib\tx.y:a:1.0\t$m2/a-1.0.jar\t\nlib\tandroidx.b:b:2\t$m2/b-2-aar/classes.jar\t$m2/b-2-aar")
+        s.files["${Maven.CENTRAL}/x/y/a/1.0/a-1.0-sources.jar"] = ByteArray(5)
+        assertTrue(Libraries.fetchSources(p, "x.y:a:1.0", s)); assertEquals(5L, File(m2, "a-1.0-sources.jar").length())
+        assertFalse(Libraries.fetchSources(p, "androidx.b:b:2", s)); assertEquals("${Maven.GOOGLE}/androidx/b/b/2/b-2-sources.jar", s.asked.first { "androidx" in it })
+        val n = s.asked.size; assertFalse(Libraries.fetchSources(p, "androidx.b:b:2", s)); assertTrue(Libraries.fetchSources(p, "x.y:a:1.0", s)); assertEquals(n, s.asked.size)
+        assertFalse(Libraries.fetchSources(p, "nao:existe:1", s)); assertTrue(Libraries.read(p).all { Libraries.sources(it).parentFile == m2 })
+        p.deleteRecursively()
+    }
+
     @Test fun ficaAVersaoMaisAltaEIgnoraOQueNaoCorre() {
         val s = Server()
         s.put("x:a:1", deps(dep("x:b:1"), dep("x:c:1"), dep("x:t:1", "<scope>test</scope>"), dep("x:o:1", "<optional>true</optional>"), dep("x:d:1", "<exclusions><exclusion><groupId>x</groupId><artifactId>e</artifactId></exclusion></exclusions>")))

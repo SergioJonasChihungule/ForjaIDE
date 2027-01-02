@@ -67,6 +67,9 @@ import org.jetbrains.kotlin.types.TypeUtils
 import org.jetbrains.kotlin.types.error.ErrorUtils
 import org.jetbrains.kotlin.types.typeUtil.isUnit
 import org.jetbrains.kotlin.types.typeUtil.supertypes
+import pt.forja.core.CallSite
+import pt.forja.core.Docs
+import pt.forja.core.Prepared
 import pt.forja.core.Signatures
 import java.io.File
 import java.util.zip.ZipFile
@@ -88,7 +91,7 @@ class Fix(val title: String, val edits: List<TextEdit>)
  * Análise de código com o compilador de Kotlin: erros com tipos, sugestões, assinaturas e definições.
  * O ambiente (bibliotecas abertas) é criado uma vez; cada pedido volta a resolver só o que é preciso.
  */
-class Engine(jars: List<File>, javaRoots: List<File>, optIns: List<String>, private val indexFile: File?) {
+class Engine(jars: List<File>, javaRoots: List<File>, optIns: List<String>, private val indexFile: File?, private val added: List<Prepared> = emptyList()) {
     private val disposable = Disposer.newDisposable()
     private val classpath = jars.filter { it.exists() }
     private val config = CompilerConfiguration().apply {
@@ -736,24 +739,40 @@ class Engine(jars: List<File>, javaRoots: List<File>, optIns: List<String>, priv
 
     // ---- informação no cursor ----
 
+    private fun wordAt(f: KtFile, at: Int): PsiElement? {
+        val leaf = f.findElementAt(at.coerceAtMost(maxOf(0, f.textLength - 1))) ?: return null
+        return if (at > 0 && !(leaf.text.firstOrNull()?.isJavaIdentifierStart() ?: false)) f.findElementAt(at - 1) ?: leaf else leaf
+    }
+    /** O que a palavra quer dizer: a função chamada, a classe ou a própria declaração. */
+    private fun target(bc: BindingContext, word: PsiElement): DeclarationDescriptor? {
+        word.getParentOfType<KtSimpleNameExpression>(false)?.let { r ->
+            bc[BindingContext.REFERENCE_TARGET, r]?.let { return it }
+            // uma chamada incompleta ou com erros: serve a primeira versão da função
+            bc[BindingContext.AMBIGUOUS_REFERENCE_TARGET, r]?.firstOrNull()?.let { return it }
+        }
+        return word.getParentOfType<KtNamedDeclaration>(false)?.takeIf { it.nameIdentifier == word }?.let { bc[BindingContext.DECLARATION_TO_DESCRIPTOR, it] }
+    }
+    private fun source(x: DeclarationDescriptor): PsiElement? = DescriptorToSourceUtils.getEffectiveReferencedDescriptors(x).firstNotNullOfOrNull { DescriptorToSourceUtils.descriptorToDeclaration(it) }
+    /** Onde está declarado e a que pertence. */
+    private fun place(x: DeclarationDescriptor, f: KtFile, path: String, out: MutableMap<String, Any?>) {
+        out["owner"] = x.containingDeclaration?.fqNameSafe?.asString()
+        val src = source(x)
+        val p = src?.containingFile?.let { if (it == f) path else paths[it] }
+        if (p != null && !p.startsWith("@")) { out["file"] = p; out["pos"] = ((src as? KtNamedDeclaration)?.nameIdentifier ?: src).startOffset }
+    }
+
     fun info(path: String, text0: String, at: Int): Map<String, Any?> {
         val text = text0.replace("\r\n", "\n")
         val f = parse(path, text)
         val bc = around(path, f, at).context
         val out = HashMap<String, Any?>()
-        val leaf = f.findElementAt(at.coerceAtMost(maxOf(0, text.length - 1))) ?: return out
-        val word = if (at > 0 && !(leaf.text.firstOrNull()?.isJavaIdentifierStart() ?: false)) f.findElementAt(at - 1) ?: leaf else leaf
-        val ref = word.getParentOfType<KtSimpleNameExpression>(false)
-        var d: DeclarationDescriptor? = ref?.let { bc[BindingContext.REFERENCE_TARGET, it] }
+        val word = wordAt(f, at) ?: return out
+        var d = target(bc, word)
         if (d is ConstructorDescriptor && !d.isPrimary) d = d.constructedClass
-        if (d == null) word.getParentOfType<KtNamedDeclaration>(false)?.takeIf { it.nameIdentifier == word }?.let { d = bc[BindingContext.DECLARATION_TO_DESCRIPTOR, it] }
         d?.let { x ->
             val ns = (x as? CallableDescriptor)?.let { names(it) }
             out["signature"] = signature.render(x).let { s -> if (ns == null) s else Regex("\\bp(\\d+)(?=: )").replace(s) { m -> ns.getOrNull(m.groupValues[1].toInt()) ?: m.value } }
-            out["owner"] = x.containingDeclaration?.fqNameSafe?.asString()
-            val src = DescriptorToSourceUtils.getEffectiveReferencedDescriptors(x).firstNotNullOfOrNull { DescriptorToSourceUtils.descriptorToDeclaration(it) }
-            val p = src?.containingFile?.let { if (it == f) path else paths[it] }
-            if (p != null && !p.startsWith("@")) { out["file"] = p; out["pos"] = ((src as? KtNamedDeclaration)?.nameIdentifier ?: src).startOffset }
+            place(x, f, path, out)
         }
         if (d == null) word.getParentOfType<KtExpression>(false)?.let { x -> bc.getType(x)?.let { out["signature"] = x.text.take(40) + ": " + t(it) } }
         out += arguments(bc, f, at, null)
@@ -780,16 +799,94 @@ class Engine(jars: List<File>, javaRoots: List<File>, optIns: List<String>, priv
             if (p is KtLambdaExpression) break
             if (p is KtValueArgumentList && at > p.startOffset && (p.rightParenthesis == null || at <= p.rightParenthesis!!.startOffset)) {
                 val list = p
-                val c = (p.parent as? KtCallElement)?.let { candidates(bc, it) }?.firstOrNull() ?: break
+                val all = (p.parent as? KtCallElement)?.let { candidates(bc, it) } ?: break
+                // entre várias, a primeira que ainda tem lugar para este argumento
+                val n = list.arguments.count { it.endOffset < at }
+                val c = all.firstOrNull { it.valueParameters.size > n } ?: all.firstOrNull() ?: break
                 if (c.valueParameters.isEmpty()) break
                 val named = list.arguments.firstOrNull { at in it.startOffset..it.endOffset }?.getArgumentName()?.asName?.asString()?.let { if (it == DUMMY) word else it }
-                val i = if (named != null) c.valueParameters.indexOfFirst { it.name.asString() == named } else list.arguments.count { it.endOffset < at }
-                return mapOf("params" to params(c), "active" to i, "named" to c.hasStableParameterNames())
+                val i = if (named != null) c.valueParameters.indexOfFirst { it.name.asString() == named } else n
+                // todas as versões que a chamada ainda pode ser, para mostrar os parâmetros em falta
+                return mapOf("params" to params(c), "active" to i, "named" to c.hasStableParameterNames(), "versions" to all.filter { it.hasStableParameterNames() }.map { params(it) })
             }
             p = p.parent
         }
         return emptyMap()
     }
+
+    // ---- documentação ----
+
+    /** A documentação do que está em [at]: assinatura legível, comentário em Markdown e onde está declarado. */
+    fun doc(path: String, text0: String, at: Int): Map<String, Any?> {
+        val f = parse(path, text0.replace("\r\n", "\n"))
+        val word = wordAt(f, at) ?: return emptyMap()
+        val x = target(around(path, f, at).context, word)?.takeIf { !ErrorUtils.isError(it) } ?: return emptyMap()
+        val out = HashMap<String, Any?>()
+        out["name"] = word.text; out["head"] = head(x); out["function"] = x is FunctionDescriptor
+        place(if (x is ConstructorDescriptor) x.constructedClass else x, f, path, out)
+        val d = written(x)
+        out["doc"] = d
+        // a biblioteca veio sem código-fonte: a app pode ir buscá-lo
+        if (d == null && "file" !in out) library(x)?.takeIf { !sources(it).exists() }?.let { out["fetch"] = it.at }
+        return out
+    }
+
+    /** A declaração como se escreveria, um parâmetro por linha quando são muitos. */
+    private fun head(x: DeclarationDescriptor): String {
+        if (x !is FunctionDescriptor) return signature.render(x)
+        val composable = x.annotations.hasAnnotation(FqName("androidx.compose.runtime.Composable"))
+        val recv = x.extensionReceiverParameter?.let { t(it.type).let { r -> if ("->" in r) "($r)." else "$r." } } ?: ""
+        val types = x.typeParameters.filter { x !is ConstructorDescriptor }.takeIf { it.isNotEmpty() }?.joinToString(", ", "<", "> ") { p -> p.name.asString() + (p.upperBounds.singleOrNull()?.let { b -> t(b) }?.takeIf { it != "Any?" }?.let { " : $it" } ?: "") } ?: ""
+        val start = if (x is ConstructorDescriptor) "class " + x.constructedClass.name else (if (x.isSuspend) "suspend " else "") + (if (x.isInfix) "infix " else "") + "fun " + types + recv + x.name
+        val end = if (x is ConstructorDescriptor || x.returnType?.isUnit() != false) "" else ": " + t(x.returnType)
+        val ps = params(x)
+        val one = start + ps.joinToString(", ", "(", ")") + end
+        return (if (composable) "@Composable\n" else "") + if (ps.size < 2 || one.length <= 44) one else start + ps.joinToString(",\n    ", "(\n    ", "\n)") + end
+    }
+
+    /** O comentário da declaração ou, se não tiver, o da que ela substitui. */
+    private fun written(x: DeclarationDescriptor): String? {
+        if (x is ConstructorDescriptor) return comment(x) ?: written(x.constructedClass)
+        if (x is org.jetbrains.kotlin.synthetic.SyntheticJavaPropertyDescriptor) return written(x.getMethod)
+        if (x is CallableDescriptor) return origins(x).firstNotNullOfOrNull { comment(it) }
+        return comment(x)
+    }
+    private fun comment(x: DeclarationDescriptor): String? {
+        val src = source(x)
+        if (src != null) {
+            val own = ((src as? KtDeclaration)?.docComment ?: (src as? org.jetbrains.kotlin.com.intellij.psi.PsiJavaDocumentedElement)?.docComment)?.text?.let { Docs.clean(it) }?.let { if (src is KtDeclaration) it else Docs.fromJava(it) }?.takeIf { it.isNotEmpty() }
+            // `class A(val nome: String)`: está no comentário da classe
+            return own ?: if (x is VariableDescriptor) (x.containingDeclaration as? ClassDescriptor)?.let { comment(it) }?.let { Docs.property(it, x.name.asString()) } else null
+        }
+        val pkg = packageOf(x) ?: return null
+        val lib = library(x)
+        val rows = DocIndex.of(pkg).ifEmpty { lib?.let { l -> sources(l).takeIf { it.length() > 0 } }?.let { DocIndex.of(pkg, it, psi) } ?: return null }
+        if (x is ClassifierDescriptor) return rows[within(x, pkg) + " "]?.maxByOrNull { it.doc.length }?.doc
+        val owner = (x.containingDeclaration as? ClassDescriptor)?.let { within(it, pkg) } ?: ""
+        val l = rows[owner + " " + if (x is ConstructorDescriptor) "<init>" else x.name.asString()].orEmpty()
+        if (x !is FunctionDescriptor) return l.filter { it.kind == 'p' }.let { p -> p.firstOrNull { it.receiver == (x as? CallableDescriptor)?.let(::receiverBase) } ?: p.firstOrNull() }?.doc ?: rows["$owner "]?.firstNotNullOfOrNull { Docs.property(it.doc, x.name.asString()) }
+        val want = names(x); val types = x.valueParameters.map { p -> DocRow.base(t(p.type)) }; val recv = receiverBase(x)
+        return l.filter { it.kind == 'f' }.maxByOrNull { r ->
+            val ns = r.params.map { it.substringBefore(':') }
+            (if (ns == want) 100 else 0) + (if (ns.size == want.size) 30 else 0) + (if (r.receiver == recv) 50 else 0) + (if (ns.size == types.size) r.params.indices.count { same(r.params[it].substringAfter(':'), types[it]) } else 0)
+        }?.doc
+    }
+    /** Os tipos simples de Java têm outro nome em Kotlin. */
+    private fun same(java: String, kotlin: String) = java == kotlin || java.equals(kotlin, true) || java == "Object" && kotlin == "Any" || java == "Integer" && kotlin == "Int" || java.endsWith("[]") && kotlin.endsWith("Array")
+    private fun receiverBase(x: CallableDescriptor) = x.extensionReceiverParameter?.let { DocRow.base(t(it.type)) } ?: ""
+    private fun packageOf(x: DeclarationDescriptor) = x.parentsWithSelf().filterIsInstance<PackageFragmentDescriptor>().firstOrNull()?.fqName?.asString()
+    private fun within(x: DeclarationDescriptor, pkg: String) = x.fqNameSafe.asString().let { if (pkg.isEmpty()) it else it.removePrefix("$pkg.") }
+
+    /** As bibliotecas que o projeto acrescentou e as pastas que cada uma tem. */
+    private val folders: List<Pair<Prepared, Set<String>>> by lazy { added.map { l -> l to l.jars.filter { it.isFile }.flatMapTo(HashSet()) { j -> ZipFile(j).use { z -> z.entries().asSequence().filter { it.name.endsWith(".class") }.map { it.name.substringBeforeLast('/', "") }.toList() } } } }
+    private fun library(x: DeclarationDescriptor): Prepared? {
+        val pkg = packageOf(x) ?: return null
+        val here = folders.filter { pkg.replace('.', '/') in it.second }.map { it.first }
+        if (here.size < 2) return here.firstOrNull()
+        val top = x.parentsWithSelf().filterIsInstance<ClassDescriptor>().lastOrNull()?.name?.asString() ?: return here.first()
+        return here.firstOrNull { l -> l.jars.any { j -> j.isFile && ZipFile(j).use { it.getEntry(pkg.replace('.', '/') + "/$top.class") != null } } } ?: here.first()
+    }
+    private fun sources(l: Prepared) = pt.forja.core.Libraries.sources(l)
 
     fun close() = Disposer.dispose(disposable)
 

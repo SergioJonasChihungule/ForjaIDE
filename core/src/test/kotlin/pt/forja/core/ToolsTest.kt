@@ -207,6 +207,44 @@ class ToolsTest {
         assertEquals(listOf("a" to "Map<String, Int>", "b" to "(X, Y) -> Z", "c" to "Int"), Signatures.split("(a: Map<String, Int> = …, b: (X, Y) -> Z, c: Int)").map { it.name to it.type })
         assertEquals(listOf("verticalArrangement =", "VerticalPager"), ix.narrow(listOf(Completion("vertex", "", ""), Completion("VerticalPager", "", ""), Completion("verticalArrangement =", "", "")), "verti").map { it.label })
     }
+    /** Uma vírgula dentro dos parênteses mostra só o que ainda falta. */
+    @Test fun parametrosEmFalta() {
+        val ix = ProjectIndex(); val row = { n: String, recv: String, p: String -> "$n\ta.b\t$recv\t$p\tUnit\tf\t$n(|)" }
+        ix.signatures.load(sequenceOf(
+            row("Column", "", "(modifier: Modifier = …, verticalArrangement: Vertical = …, horizontalAlignment: Horizontal = …, content: ColumnScope.() -> Unit)"),
+            row("padding", "a.Modifier", "(horizontal: Dp = …, vertical: Dp = …)"), row("padding", "a.Modifier", "(all: Dp)"), row("padding", "a.Modifier", "(start: Dp = …, top: Dp = …, end: Dp = …, bottom: Dp = …)"),
+            row("listOf", "", "(element: T)"), row("listOf", "", "(elements: Array<out T>)"),
+            row("Botao", "", "(aoTocar: () -> Unit, fontes: List<() -> Unit>, icone: ((Int) -> Unit)? = …, texto: String)")
+        ))
+        var t = ""; var at = 0
+        fun c(s: String): List<Completion> { at = s.indexOf('|'); t = s.removeRange(at, at + 1); ix.update(mapOf("A.kt" to t)); return ix.missing(t, at) }
+        fun names(s: String) = c(s).map { it.label.removeSuffix(" =") }
+        fun accept(s: String, n: String): String { val x = c(s).first { it.label == "$n =" }; val e = ix.apply(t, at, x); return e.text.substring(0, e.start) + "|" + e.text.substring(e.start) }
+        // os obrigatórios primeiro; o que já foi dado, por nome ou por posição, não aparece
+        assertEquals(listOf("content", "horizontalAlignment"), names("fun T() { Column(a, b,|) }"))
+        assertEquals(listOf("content", "verticalArrangement", "horizontalAlignment"), names("fun T() { Column(Modifier,|) }"))
+        assertEquals(listOf("verticalArrangement", "horizontalAlignment"), names("fun T() { Column(modifier = Modifier.a(1, 2), |) { } }"))
+        assertEquals(listOf("verticalArrangement"), names("fun T() {\n    Column(\n        modifier = Modifier,\n        |\n        horizontalAlignment = a\n    ) { }\n}"))
+        assertEquals(listOf("verticalArrangement"), names("fun T() { Column(modifier = Modifier,| horizontalAlignment = a) { } }"))
+        // só as versões que servem ao que já se escreveu
+        assertEquals(listOf("top", "end", "bottom"), names("val m = Modifier.padding(start = 1.dp,|)"))
+        assertEquals(listOf("vertical"), names("val m = Modifier.padding(horizontal = 1.dp,|)"))
+        assertEquals(emptyList<String>(), names("val l = listOf(1,|)"))
+        assertEquals(listOf("idade"), names("fun pessoa(nome: String, idade: Int = 3) {}\nfun T() { pessoa(\"a, b(\",|) }"))
+        // onde não é uma lista de argumentos, ou um nome não compilaria
+        for (x in listOf("val (a,|b) = c", "val l = a[1,|]", "fun f(a: Int,|) {}", "val s = \"Column(a,|)\"", "// Column(a,|)", "fun T() { Column(a, { b,| }) }", "fun T() { Column(|) }", "fun T() { Column(a,|b) }", "fun T() { Column(a, mod|) }")) assertEquals(x, emptyList<String>(), names(x))
+        // aceitar deixa o cursor no valor e o resto da chamada certo
+        assertEquals("fun T() { Column(a, verticalArrangement = |) }", accept("fun T() { Column(a,|) }", "verticalArrangement"))
+        assertEquals("fun T() { Column(a, content = { | }) }", accept("fun T() { Column(a, |) }", "content"))
+        assertEquals("fun T() { Column(modifier = a, verticalArrangement = |, horizontalAlignment = b) }", accept("fun T() { Column(modifier = a,| horizontalAlignment = b) }", "verticalArrangement"))
+        assertEquals("fun T() { Column(modifier = a, verticalArrangement = |, horizontalAlignment = b) }", accept("fun T() { Column(modifier = a, |horizontalAlignment = b) }", "verticalArrangement"))
+        assertEquals(listOf("= {  }", "= ", "= {  }"), c("fun T() { Botao(texto = \"\",|) }").map { it.insert.replace("|", "").substringAfter(' ').substringAfter(' ') })
+        // Enter só muda de linha; com uma letra, volta a haver uma linha realçada
+        assertEquals(-1, ix.pick(t, at, ix.missing(t, at)))
+        // o compilador sabe melhor
+        c("fun T() { Column(a,|) }"); assertEquals(listOf("x =", "y ="), ix.missing(t, at, listOf(Signatures.split("(z: Int, y: Int = …, x: Int)"))).map { it.label })
+    }
+
     /** Enter aceita a sugestão, mas não estraga uma palavra completa nem um nome novo. */
     @Test fun enterNasSugestoes() {
         val ix = ProjectIndex()

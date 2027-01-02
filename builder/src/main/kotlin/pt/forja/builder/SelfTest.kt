@@ -8,6 +8,7 @@ import kotlin.system.exitProcess
 object SelfTest {
     private var bad = 0
     private fun ok(what: String, c: Boolean, detail: () -> Any?) { println((if (c) "certo   " else "ERRADO  ") + what + if (c) "" else ": ${detail()}"); if (!c) bad++ }
+    private fun names(text: String, at: Int, v: List<List<String>>) = pt.forja.core.ProjectIndex().missing(text, at, v.map { l -> l.mapNotNull { pt.forja.core.Signatures.param(it) } }).map { it.label }
     private fun <T> timed(n: String, f: () -> T): T { val t = System.nanoTime(); return f().also { println("tempo   $n ${(System.nanoTime() - t) / 1_000_000} ms") } }
 
     @Suppress("UNCHECKED_CAST")
@@ -66,6 +67,40 @@ object SelfTest {
         complete("class V(c: android.content.Context) : android.view.View(c) {\n    override fun onDr|\n}").firstOrNull { it["label"] == "onDraw" }.let { x -> ok("nomes ao substituir", "onDraw(canvas: Canvas)" in "${x?.get("insert")}" && "super.onDraw(canvas)" in "${x?.get("insert")}") { x } }
         labels("fun f() { android.util.Log.d(ta|) }").let { l -> ok("Java sem argumentos com nome", "tag =" !in l && "p0 =" !in l) { l } }
         problems("fun f(v: android.view.View) { v.setPadding(1, 2, 3) }").let { l -> ok("falta o argumento bottom", l.any { "'bottom'" in "${it["message"]}" } && "Juntar o argumento bottom" in titles(l)) { l } }
+
+        // ---- documentação e parâmetros em falta ----
+        fun doc(s: String, at: Engine = e): Map<String, Any?> { val x = head + s; val k = x.indexOf('|'); load(); if (at !== e) files.forEach { (p, v) -> at.set(p, v) }; return at.doc("B.kt", x.removeRange(k, k + 1), k) }
+        fun says(what: String, r: Map<String, Any?>, h: String, d: String) = ok("documentação: $what", r["function"] == true && h in "${r["head"]}" && d.lowercase() in "${r["doc"]}".lowercase()) { r }
+        says("KDoc do projeto", doc("/** Soma dois números.\n * @param a o primeiro */\nfun soma(a: Int, b: Int = 2) = a + b\nfun f() { so|ma(1) }"), "fun soma(a: Int, b: Int = …): Int", "Soma dois números.\n@param a o primeiro")
+        says("na própria declaração", doc("/** Saúda. */\nfun sau|dar() { }"), "fun saudar()", "Saúda.")
+        says("classe do projeto", doc("/** Uma pessoa. */\nclass Pessoa(val nome: String)\nval p = Pes|soa(\"a\")"), "class Pessoa(nome: String)", "Uma pessoa.")
+        says("função substituída", doc("interface A { /** Faz. */ fun faz() }\nclass B : A { override fun faz() {} }\nfun f(b: B) { b.fa|z() }"), "fun faz()", "Faz.")
+        says("Compose", timed("documentação") { doc("import androidx.compose.foundation.layout.*\n@Composable fun T() { Col|umn(Modifier) { } }") }, "@Composable\nfun Column(\n    modifier: Modifier = …,", "@param verticalArrangement")
+        says("a versão certa", doc("import androidx.compose.foundation.layout.*\nimport androidx.compose.ui.unit.dp\nval m = Modifier.pad|ding(horizontal = 1.dp)"), "fun Modifier.padding(horizontal: Dp = …, vertical: Dp = …): Modifier".replace("(h", "(\n    h").replace(", v", ",\n    v").replace("…)", "…\n)"), "horizontal")
+        says("Kotlin", doc("val l = listOf(1).ma|p { it + 1 }"), "Iterable<T>.map(", "applying the given")
+        says("corrotinas", doc("import kotlinx.coroutines.*\nfun f(c: CoroutineScope) { c.lau|nch { } }"), "fun CoroutineScope.launch(", "without blocking the current thread")
+        says("construtor", doc("val s = androidx.compose.ui.text.Text|Style()"), "class TextStyle(", "@param color")
+        says("Android", doc("fun f() { android.util.Log.|d(\"a\", \"b\") }"), "fun d(", "@param tag")
+        says("herdada no Android", doc("fun f(v: android.widget.Button) { v.setOn|ClickListener { } }"), "fun setOnClickListener(", "@param l")
+        says("chamada incompleta", doc("import androidx.compose.foundation.layout.*\n@Composable fun T() { Colu|mn(modifier = , ) }"), "fun Column(", "@param")
+        ok("uma variável não é função", doc("val no|me = 1")["function"] == false) { doc("val no|me = 1") }
+        // uma biblioteca do projeto: pede o código-fonte e, com ele, mostra a documentação
+        val dir = File.createTempFile("fontes", "").apply { delete(); mkdirs() }
+        try {
+            val jar = File(kit, "libs").listFiles()!!.first { "kotlinx-serialization-core" in it.name }.copyTo(File(dir, "serial-1.0.jar"))
+            val e2 = Engine(jars, emptyList(), emptyList(), null, listOf(pt.forja.core.Prepared("lib", "x.y:serial:1.0", listOf(jar), null)))
+            val s = "import kotlinx.serialization.*\nval x = Serialization|Exception(\"a\")"
+            doc(s, e2).let { r -> ok("documentação: falta o código-fonte", r["doc"] == null && r["fetch"] == "x.y:serial:1.0" && "class SerializationException(" in "${r["head"]}") { r } }
+            java.util.zip.ZipOutputStream(File(dir, "serial-1.0-sources.jar").outputStream()).use { z -> z.putNextEntry(java.util.zip.ZipEntry("commonMain/kotlinx/serialization/A.kt")); z.write("package kotlinx.serialization\n/** Falhou a leitura. */\npublic open class SerializationException : Exception {\n  /** Com a mensagem [message]. */\n  public constructor(message: String?) : super(message)\n}".toByteArray()); z.closeEntry() }
+            says("biblioteca do projeto", doc(s, e2), "class SerializationException(", "Com a mensagem")
+            e2.close()
+        } finally { dir.deleteRecursively() }
+        fun missing(s: String): List<String> { val x = head + s; val k = x.indexOf('|'); val u = x.removeRange(k, k + 1); load(); val r = e.params("B.kt", u, k)
+            @Suppress("UNCHECKED_CAST") return names(u, k, (r["versions"] as? List<List<String>>).orEmpty()) }
+        missing("import androidx.compose.foundation.layout.*\n@Composable fun T() { Column(Modifier,|) { } }").let { l -> ok("em falta depois da vírgula", l == listOf("verticalArrangement =", "horizontalAlignment =")) { l } }
+        missing("import androidx.compose.foundation.layout.*\nimport androidx.compose.ui.unit.dp\nval m = Modifier.padding(start = 1.dp,|)").let { l -> ok("em falta na versão certa", l == listOf("top =", "end =", "bottom =")) { l } }
+        missing("class P(val nome: String, val idade: Int = 1, val email: String)\nval p = P(\"a\",|)").let { l -> ok("em falta: os obrigatórios primeiro", l == listOf("email =", "idade =")) { l } }
+        println("índice  documentação de Column:\n" + doc("import androidx.compose.foundation.layout.*\n@Composable fun T() { Col|umn(Modifier) { } }")["doc"].toString().take(600))
         println(if (bad == 0) "MOTOR OK" else "$bad FALHAS"); exitProcess(if (bad == 0) 0 else 1)
     }
 }

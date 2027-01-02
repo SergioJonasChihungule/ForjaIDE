@@ -26,6 +26,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import pt.forja.core.AppConfig
 import pt.forja.core.BuildNotice
 import pt.forja.core.BuildResult
@@ -80,6 +81,10 @@ class OpenFile(val path: String, text: String) {
     internal var stale = false
     fun move(by: Int) { chosen = (maxOf(chosen, if (by < 0) 0 else -1) + by + completions.size) % completions.size; moved = true; stale = false }
     var info by mutableStateOf<CursorInfo?>(null)
+    /** A documentação à vista. */
+    internal var doc by mutableStateOf<DocShown?>(null)
+    /** Onde se pediram os parâmetros em falta, para a resposta do compilador saber se ainda interessam. */
+    internal var wanted = -1
     val bulb = Bulb()
     /** Resultado do compilador, com as posições ajustadas enquanto se escreve, e da análise rápida. */
     private var remote: List<Problem> = emptyList()
@@ -468,7 +473,7 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
         accept(f, f.completions.getOrNull(i) ?: return false); return true
     }
     /** Fecha a lista, sem que uma resposta atrasada do compilador a volte a abrir. */
-    fun dismiss(f: OpenFile) { turn++; asking?.cancel(); f.completions = emptyList() }
+    fun dismiss(f: OpenFile) { turn++; asking?.cancel(); f.completions = emptyList(); f.wanted = -1 }
     // ---- lâmpada ----
 
     /** Junta o que se pode fazer na linha do cursor: primeiro as correções de erros, depois as de avisos e por fim as outras ações. */
@@ -583,7 +588,9 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
         texts = texts + (f.path to f.value.text)
         if (!complete) f.completions = emptyList() else {
             val c = f.value.text.getOrNull(f.value.selection.start - 1)
-            if (c != null && (if (f.xml) XmlAssist.triggers(c) else c.isLetterOrDigit() || c == '_' || c == '.' || c == '$')) suggest(f) else f.completions = emptyList()
+            if (c != null && (if (f.xml) XmlAssist.triggers(c) else c.isLetterOrDigit() || c == '_' || c == '.' || c == '$')) suggest(f)
+            else if (!f.xml && c != null && (c == ',' || c.isWhitespace()) && Editing.afterComma(f.value.text, f.value.selection.start)) missing(f)
+            else { f.completions = emptyList(); f.wanted = -1 }
         }
         cursorMoved(f)
         analyze(350)
@@ -676,7 +683,7 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
             f.completions = if (f.xml) { if (v.text.getOrNull(at - 1).let { it != null && (it.isLetterOrDigit() || it in "._-") }) f.completions else emptyList() } else if (start == f.listed) index.narrow(f.completions, word) else emptyList()
             f.chosen = 0; f.stale = true
         }
-        f.moved = false
+        f.moved = false; f.wanted = -1
         /** Mostra [l] com a linha [i] realçada, ou com a que já se tinha escolhido com as setas. */
         fun show(l: List<Completion>, i: Int) {
             val kept = if (f.moved) f.completions.getOrNull(f.chosen)?.let { c -> l.indexOfFirst { it.label == c.label && it.import == c.import } } ?: -1 else -1
@@ -704,6 +711,22 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /**
+     * A seguir a uma vírgula: os parâmetros que ainda faltam. Nenhum fica realçado, para Enter continuar a mudar de linha; com as setas
+     * escolhe-se um. [known] é a resposta do compilador, que corrige a lista rápida.
+     */
+    private fun missing(f: OpenFile, known: List<List<pt.forja.core.Parameter>>? = null) {
+        val v = f.value; val at = v.selection.start; val n = ++turn
+        asking?.cancel(); f.wanted = at
+        if (f.completions.any { it.kind != "arg" } || f.chosen >= 0 && !f.moved) f.completions = emptyList()
+        asking = viewModelScope.launch {
+            val l = withContext(Dispatchers.Default) { index.missing(v.text, at, known) }
+            if (n != turn || f.value.text != v.text || f.value.selection != v.selection) return@launch
+            val kept = if (f.moved) f.completions.getOrNull(f.chosen)?.let { c -> l.indexOfFirst { it.label == c.label } } ?: -1 else -1
+            f.moved = kept >= 0; f.completions = l; f.chosen = kept; f.listed = at; f.stale = false
+        }
+    }
+
     private val xmlLock = Mutex()
     private var xml: XmlAssist? = null
     private var xmlFrom = ""
@@ -722,7 +745,7 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
 
     private var hint: Job? = null
     private fun cursorMoved(f: OpenFile) {
-        hint?.cancel()
+        hint?.cancel(); reading?.cancel(); f.doc = null
         val v = f.value
         if (!f.path.endsWith(".kt") || analyzer.state != AnalysisState.READY || !Editing.insideCall(v.text, v.selection.start)) { f.info = null; return }
         hint = viewModelScope.launch {
@@ -733,6 +756,40 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
             val r = analyzer.params(sources(), f.path, v.text, at) ?: return@launch
             if (r.named && r.params.isNotEmpty()) withContext(Dispatchers.Default) { CallSite.at(v.text, a, at)?.let { index.signatures.learn(it, r.params) } }
             if (f.value.selection == v.selection) f.info = r.takeIf { it.params.isNotEmpty() }
+            if (f.wanted == at && r.versions.isNotEmpty() && f.value.text == v.text && f.value.selection == v.selection) missing(f, r.versions)
+        }
+    }
+    private var reading: Job? = null
+    /** Um toque no código: no nome de uma função mostra a documentação, e numa vírgula os parâmetros que faltam. */
+    internal fun tapped(f: OpenFile) {
+        if (!f.path.endsWith(".kt") || !f.value.selection.collapsed) return
+        val s = f.value.text; val at = f.value.selection.start
+        if (s.getOrNull(at - 1) == ',') missing(f) else if (analyzer.state == AnalysisState.READY || analyzer.state == AnalysisState.STARTING) pt.forja.core.Docs.functionAt(s, at)?.let { read(f, false) }
+    }
+    /** Mostra a documentação do que está no cursor. Sem [asked] foi só um toque: o que não for uma função não incomoda. */
+    private fun read(f: OpenFile, asked: Boolean) {
+        reading?.cancel()
+        val v = f.value; val at = v.selection.start
+        reading = viewModelScope.launch {
+            fun show(d: DocInfo?, waiting: Boolean) { if (f.value.text == v.text && f.value.selection == v.selection) f.doc = DocShown(v.text, v.selection, word() ?: "", d, waiting) }
+            // num instante não vale a pena mostrar que se está à espera
+            val slow = launch { delay(350); show(null, true) }
+            // ao abrir o projeto, o compilador ainda demora uns segundos
+            withTimeoutOrNull(40_000) { while (analyzer.state == AnalysisState.STARTING) delay(200) }
+            val d = analyzer.doc(sources(), f.path, v.text, at)
+            slow.cancel()
+            if (d == null || !asked && !d.function) {
+                f.doc = null
+                if (!asked) return@launch
+                val r = analyzer.info(sources(), f.path, v.text, at)
+                if (r?.signature == null) message = if (analyzer.state == AnalysisState.READY) tr(R.string.no_information_for_this_spot) else analyzer.state.label else quickInfo = r.signature
+                return@launch
+            }
+            show(d, d.fetch != null)
+            val lib = d.fetch ?: return@launch; val root = project?.root ?: return@launch
+            // como no Android Studio: a documentação de uma biblioteca vem do código-fonte dela, que se descarrega uma vez
+            val got = withContext(Dispatchers.IO) { try { Libraries.fetchSources(root, lib) } catch (_: java.io.IOException) { false } }
+            show(if (got) analyzer.doc(sources(), f.path, v.text, at) ?: d else d, false)
         }
     }
     var quickInfo by mutableStateOf<String?>(null)
@@ -744,8 +801,7 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
             if (d == null) message = tr(R.string.put_the_cursor_on_an_attribute_or) else quickInfo = d
             return@io
         }
-        val r = analyzer.info(sources(), f.path, f.value.text, f.value.selection.start)
-        if (r?.signature == null) message = if (analyzer.state == AnalysisState.READY) tr(R.string.no_information_for_this_spot) else analyzer.state.label else quickInfo = r.signature
+        read(f, true)
     }
     fun refreshStructure() { structure = current?.let { index.outline(it.path) } ?: emptyList() }
 
@@ -820,7 +876,7 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
             val r = analyzer.info(sources(), f.path, f.value.text, f.value.selection.start)
             val d = index.definitions(w).firstOrNull()
             if (r?.file != null) goTo(r.file, r.pos)
-            else if (r?.signature != null) quickInfo = r.signature
+            else if (r?.signature != null) read(f, true)
             else if (d == null) message = tr(R.string.no_definition_of_in_the_project, w) else goTo(d.file, d.pos)
         }
     }

@@ -572,7 +572,7 @@
     <string name="go_to_definition">Go to definition</string>
     <string name="find_usages">Find usages</string>
     <string name="explain_this_attribute">Explain this attribute</string>
-    <string name="see_type_and_signature">See type and signature</string>
+    <string name="see_documentation">See documentation</string>
     <string name="surround_with_2">Surround with…</string>
     <string name="extract_to_variable">Extract to variable</string>
     <string name="expand_selection">Expand selection</string>
@@ -894,4 +894,14 @@
     <string name="full_width">Full width</string>
     <string name="full_height">Full height</string>
     <string name="color">Color</string>
+    <string name="no_documentation">No documentation.</string>
+    <string name="no_documentation_here">No documentation yet. Write a /** comment */ above the function and it will show up here.</string>
+    <string name="looking_for_documentation">Looking for the documentation…</string>
+    <string name="doc_parameters">Parameters</string>
+    <string name="doc_returns">Returns</string>
+    <string name="doc_throws">Throws</string>
+    <string name="doc_deprecated">Deprecated</string>
+    <string name="doc_see">See also</string>
+    <string name="open_documentation">Open full screen</string>
+    <string name="close_documentation">Close documentation</string>
 </resources>

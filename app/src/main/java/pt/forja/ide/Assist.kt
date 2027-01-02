@@ -50,7 +50,8 @@ private fun badge(c: Completion): Pair<String, Color> {
         "enum" -> "E" to k[Style.ANNOTATION]
         "var", "param" -> "v" to k[Style.PROPERTY]
         "prop" -> "p" to k[Style.PROPERTY]
-        "arg" -> "=" to k[Style.KEYWORD]
+        // um parâmetro obrigatório
+        "arg" -> if (c.detail == "*") "*" to MaterialTheme.colorScheme.error else "=" to k[Style.KEYWORD]
         "tag" -> "<" to k[Style.TAG]
         "attr" -> "a" to k[Style.ATTR]
         "value" -> "=" to k[Style.STRING]
@@ -80,7 +81,7 @@ fun CompletionList(vm: IdeViewModel, f: OpenFile, modifier: Modifier) {
                     Text(
                         buildAnnotatedString {
                             append(c.label)
-                            val tail = if (c.kind.isEmpty()) "" else c.detail
+                            val tail = if (c.kind.isEmpty() || c.kind == "arg") "" else c.detail
                             if (tail.isNotEmpty()) { val a = length; append(tail); addStyle(SpanStyle(color = MaterialTheme.colorScheme.onSurfaceVariant), a, length) }
                         },
                         Modifier.weight(1f), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis

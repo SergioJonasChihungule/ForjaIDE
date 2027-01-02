@@ -31,6 +31,8 @@ class Turns {
         "check" -> new.op != "warm"
         "complete" -> new.op == "complete"
         "params" -> new.op == "params" || new.op == "complete"
+        // tocou-se noutro nome ou voltou-se a escrever
+        "doc" -> new.op == "doc" || new.op == "complete"
         else -> false // ir à definição e preparar o índice são pedidos de quem espera por eles
     }
 }

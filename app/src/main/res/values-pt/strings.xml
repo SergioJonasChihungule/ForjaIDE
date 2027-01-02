@@ -572,7 +572,7 @@
     <string name="go_to_definition">Ir para a definição</string>
     <string name="find_usages">Procurar utilizações</string>
     <string name="explain_this_attribute">Explicar este atributo</string>
-    <string name="see_type_and_signature">Ver tipo e assinatura</string>
+    <string name="see_documentation">Ver documentação</string>
     <string name="surround_with_2">Envolver com…</string>
     <string name="extract_to_variable">Extrair para variável</string>
     <string name="expand_selection">Alargar a seleção</string>
@@ -894,4 +894,14 @@
     <string name="full_width">Largura toda</string>
     <string name="full_height">Altura toda</string>
     <string name="color">Cor</string>
+    <string name="no_documentation">Sem documentação.</string>
+    <string name="no_documentation_here">Ainda sem documentação. Escreve um /** comentário */ por cima da função e ele aparece aqui.</string>
+    <string name="looking_for_documentation">A procurar a documentação…</string>
+    <string name="doc_parameters">Parâmetros</string>
+    <string name="doc_returns">Devolve</string>
+    <string name="doc_throws">Pode lançar</string>
+    <string name="doc_deprecated">Obsoleto</string>
+    <string name="doc_see">Ver também</string>
+    <string name="open_documentation">Abrir em ecrã inteiro</string>
+    <string name="close_documentation">Fechar a documentação</string>
 </resources>

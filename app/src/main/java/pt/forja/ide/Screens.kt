@@ -330,7 +330,7 @@ private fun Bar(vm: IdeViewModel, wide: Boolean, openTree: () -> Unit, onRename:
                     It(tr(R.string.go_to_line)) { onLine() }
                     It(tr(R.string.go_to_definition)) { vm.goToDefinition() }
                     It(tr(R.string.find_usages)) { vm.findUsages() }
-                    It(if (f.xml) tr(R.string.explain_this_attribute) else tr(R.string.see_type_and_signature)) { vm.describe() }
+                    It(if (f.xml) tr(R.string.explain_this_attribute) else tr(R.string.see_documentation)) { vm.describe() }
                     HorizontalDivider()
                     It(tr(R.string.surround_with_2)) { onSurround() }
                     It(tr(R.string.extract_to_variable), f.value.selection.start != f.value.selection.end) { vm.apply(f, Editing::extractVariable) }

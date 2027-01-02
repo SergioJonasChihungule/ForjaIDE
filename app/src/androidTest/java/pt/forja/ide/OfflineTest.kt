@@ -589,6 +589,39 @@ class OfflineTest {
         type("\n"); await("Enter não aceitou o parâmetro") { v -> v.current!!.value.text.contains("Column(verticalArrangement = )") }
     }
 
+    /** Tocar no nome de uma função mostra a documentação, sem rede; uma vírgula mostra os parâmetros que faltam. */
+    @Test fun g_documentacaoEParametrosEmFalta() {
+        start(); tap(By.text("Minha app")); await("a análise não arrancou") { it.analyzer.state == AnalysisState.READY }
+        await("o índice não foi lido") { it.index.signatures.of(pt.forja.core.CallSite("Column", false, emptySet())).isNotEmpty() }
+        val code = "package com.exemplo.minhaapp\n\nimport androidx.compose.foundation.layout.Column\nimport androidx.compose.material3.Text\nimport androidx.compose.runtime.Composable\nimport androidx.compose.ui.Modifier\n\n/** Diz olá a quem chega. */\n@Composable\nfun Saudar() {\n    val nome = 1\n    Column(Modifier) {\n        Text(\"Home\", maxLines = 1)\n    }\n}\n"
+        ide { a -> a.vm.apply(a.vm.current!!) { Edit(code, 0) } }; Thread.sleep(1500)
+        fun text() = ide { it.vm.current!!.value.text }
+        fun touch(o: Int) { val p = ide { a -> val t = a.vm.current!!.touch!!; t.spot(o)!!.center + t.origin }; d.click(p.x.toInt(), p.y.toInt()); Thread.sleep(600) }
+        // o primeiro toque abre o teclado e mexe o ecrã
+        touch(code.indexOf("val nome") + 6); Thread.sleep(1500)
+        assertEquals("Uma variável não tem documentação a mostrar", null, ide { it.vm.current!!.doc })
+
+        val t = System.currentTimeMillis(); touch(code.indexOf("Column(Mod") + 3)
+        await("a documentação não apareceu", 40_000) { "@param verticalArrangement" in (it.current!!.doc?.info?.text ?: "") }
+        println("FORJA documentação em ${System.currentTimeMillis() - t} ms"); Thread.sleep(800); shot("9-documentacao")
+        assertTrue("A documentação não pode fechar o teclado", ide { it.window.decorView.rootWindowInsets.isVisible(android.view.WindowInsets.Type.ime()) })
+        tap(By.desc("Abrir em ecrã inteiro")); see(By.textContains("vertical sequence")); Thread.sleep(500); shot("9-documentacao-inteira"); d.pressBack()
+        Thread.sleep(800); tap(By.desc("Fechar a documentação")); Thread.sleep(500); assertEquals(null, ide { it.vm.current!!.doc })
+        touch(code.indexOf("Saudar") + 3); await("faltou a documentação do projeto", 40_000) { it.current!!.doc?.info?.text == "Diz olá a quem chega." }; see(By.text("Diz olá a quem chega."))
+
+        // a vírgula, escrita: só o que falta, e o `{ }` já conta como content
+        fun labels() = ide { a -> a.vm.current!!.completions.map { it.label } }
+        ide { a -> val f = a.vm.current!!; f.value = f.value.copy(selection = androidx.compose.ui.text.TextRange(code.indexOf("(Modifier)") + 9)) }; Thread.sleep(500)
+        type(","); await("não mostrou o que falta") { v -> v.current!!.completions.isNotEmpty() }; Thread.sleep(3000); shot("9-em-falta")
+        assertEquals(listOf("verticalArrangement =", "horizontalAlignment ="), labels())
+        // Enter muda de linha e a lista continua
+        type("\n"); await("Enter fechou a lista") { v -> v.current!!.completions.size == 2 && "Column(Modifier,\n" in v.current!!.value.text }
+        tap(By.text("horizontalAlignment =")); Thread.sleep(500); assertTrue(text(), Regex("Column\\(Modifier,\\s+horizontalAlignment = \\s*\\)").containsMatchIn(text()))
+        // e tocada, numa chamada já escrita
+        touch(text().indexOf(", maxLines") + 1); await("o toque na vírgula não mostrou o que falta") { v -> v.current!!.completions.any { it.label == "modifier =" } }; Thread.sleep(2500)
+        labels().let { l -> assertTrue("$l", "text =" !in l && "maxLines =" !in l && "color =" in l) }; shot("9-virgula-tocada")
+    }
+
     /** A lâmpada na linha do cursor: corrige erros, abre submenus e altera outros ficheiros. */
     @Test fun g_lampada() {
         start(); tap(By.text("Minha app")); await("o ficheiro não abriu", 20_000) { it.current != null }
