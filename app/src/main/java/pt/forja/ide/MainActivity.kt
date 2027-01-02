@@ -3,6 +3,7 @@ package pt.forja.ide
 import android.app.Application
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.os.Bundle
 import android.util.Log
 import androidx.activity.ComponentActivity
@@ -20,6 +21,9 @@ import java.io.File
 class ForjaApp : Application() {
     // antes de onCreate: os ContentProvider arrancam primeiro
     override fun attachBaseContext(base: Context) { super.attachBaseContext(base); self = this }
+    /** Onde [tr] lê os textos. Com a Forja fora do ecrã, o Android repõe na aplicação a língua do telemóvel, e as notificações saíam nela em vez da escolhida para a Forja. */
+    var words: Context = this; private set
+    fun speak(c: Configuration) { words = createConfigurationContext(Configuration().apply { setLocales(c.locales) }) }
     override fun onCreate() {
         super.onCreate()
         val before = Thread.getDefaultUncaughtExceptionHandler()
@@ -42,6 +46,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        ForjaApp.self.speak(resources.configuration)
         keep = Keep.of(savedInstanceState != null); vm = keep.enter(application)
         // ao recriar o ecrã, a intenção ainda é a antiga
         followed = savedInstanceState == null && intent?.action == BuildService.FOLLOW

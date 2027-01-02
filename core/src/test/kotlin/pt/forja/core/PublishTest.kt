@@ -59,8 +59,8 @@ class PublishTest {
         for (l in Translations.languages(f)) {
             assertEquals(l, emptyList<String>(), Translations.rows(f, l).filter { it.problem != null }.map { "${it.name}: ${it.problem}" }); assertEquals(l, emptyList<String>(), Translations.orphans(f, l))
         }
-        // num telemóvel em português de Angola ou Moçambique, sem isto o Android escolhia o do Brasil
-        assertEquals("values-pt tem de ser igual a values", f[Resources.STRINGS], f[Translations.path("pt")])
+        // sem values-en, um telemóvel em inglês com o português como segunda língua ficava em português
+        assertEquals("values-en tem de ser igual a values", f[Resources.STRINGS], f[Translations.path("en")])
         val used = File(root, "app/src/main/java").walk().filter { it.extension == "kt" }.flatMap { k -> Regex("R\\.string\\.(\\w+)").findAll(k.readText()).map { it.groupValues[1] } }.toSet()
         val names = Translations.rows(f, "pt").map { it.name }.toSet()
         assertEquals("Sem texto", emptySet<String>(), used - names - "x"); assertEquals("Texto sem uso", emptySet<String>(), names - used)
