@@ -30,6 +30,10 @@ class Store(context: Context) {
     var setupSeen: Boolean
         get() = p.getBoolean("setup", false)
         set(v) { p.edit().putBoolean("setup", v).apply() }
+    /** A pasta do projeto que estava aberto, para voltar a ele ao abrir a Forja; nulo depois de o fechar. */
+    var lastProject: String?
+        get() = p.getString("lastProject", null)
+        set(v) { p.edit().putString("lastProject", v).apply() }
     var openAfter: Boolean
         get() = p.getBoolean("openAfter", true)
         set(v) { p.edit().putBoolean("openAfter", v).apply() }

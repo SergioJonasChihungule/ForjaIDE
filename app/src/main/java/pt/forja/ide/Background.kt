@@ -34,7 +34,7 @@ class Keep private constructor() {
 
     companion object {
         private var now: Keep? = null
-        /** Numa abertura de novo começa-se na lista de projetos, a não ser que haja trabalho para mostrar. */
+        /** Numa abertura de novo começa-se com um estado novo, que volta a abrir o último projeto, a não ser que haja trabalho para mostrar. */
         fun of(again: Boolean): Keep = now?.takeIf { again || it.vm?.working == true } ?: Keep().also { now = it }
         fun release() { now?.free() }
         fun stopBuild() { now?.vm?.let { if (it.phase == BuildPhase.RUNNING) it.cancelBuild() } }

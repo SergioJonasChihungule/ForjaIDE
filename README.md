@@ -22,6 +22,7 @@ Um assistente pede o acesso a todos os ficheiros (opcional) e descarrega as ferr
 | 💡 Ações | Lâmpada na linha do cursor (ou `Alt+Enter`): corrigir erros, envolver com Box/Column/Row, retirar o widget de fora, extrair textos para `strings.xml`, criar `@Preview`, juntar `modifier`, `remember`, converter `if` em `when`, nomes nos argumentos e mais |
 | Árvore | Vista **Android**, como no Android Studio: `manifests`, `kotlin+java` com os pacotes numa linha, `res` com as versões de cada recurso juntas e `Gradle Scripts` com a função de cada ficheiro. A vista **Projeto** mostra as pastas do disco |
 | Painéis | Uma barra com o estado da compilação abre a saída, os registos, os problemas e o terminal: arrasta-se para cima e para baixo e fica onde a largares. Com o teclado aberto dá lugar aos símbolos |
+| Continuar | Ao abrir, a Forja volta ao projeto, aos ficheiros abertos e ao sítio do cursor onde ficaste. O botão Voltar sai sem fechar o projeto; *Fechar*, no menu, volta à lista |
 | Terminal | Pseudo-terminal: o `vi`, o `top` e outros programas de ecrã inteiro funcionam, com CTRL, ESC e setas. O comando `git` está incluído (`git help`) |
 | Refactoring | Mudar nomes no projeto, extrair variável, envolver com, organizar imports, alargar a seleção |
 | Navegação | Ir para a definição, procurar utilizações, tipo e assinatura, estrutura, pesquisa com regex |

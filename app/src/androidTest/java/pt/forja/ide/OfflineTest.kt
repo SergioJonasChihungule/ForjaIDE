@@ -95,7 +95,8 @@ class OfflineTest {
         val o = java.io.ByteArrayOutputStream(); d.dumpWindowHierarchy(o)
         throw AssertionError("Não apareceu $what. No ecrã: " + Regex("text=\"([^\"]+)\"").findAll(o.toString()).joinToString(" | ") { it.groupValues[1] }.takeLast(900) + " CLASSES " + Regex("class=\"([^\"]+)\"[^>]*content-desc=\"([^\"]*)\"[^>]*bounds=\"([^\"]*)\"").findAll(o.toString()).joinToString(" ") { it.groupValues.drop(1).joinToString(":") }.takeLast(2500))
     }
-    private fun start() = ctx.startActivity(ctx.packageManager.getLaunchIntentForPackage(ctx.packageName)!!.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+    /** Começa na lista de projetos: sem isto, abria o do teste anterior. */
+    private fun start() { Store(ctx).lastProject = null; ctx.startActivity(ctx.packageManager.getLaunchIntentForPackage(ctx.packageName)!!.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) }
 
     /** Primeira abertura, com rede. No fim desliga-a: tudo o resto tem de funcionar offline. */
     @Test fun a_instalaAsFerramentas() {
@@ -781,6 +782,37 @@ class OfflineTest {
         tap(By.text("strings.xml")); tap(By.text("Fechar")); until("fechar o último") { it.tabs.isEmpty() && it.current == null }
         // as três vistas ficam à distância de um toque
         ide { it.vm.openFile(main) }; tap(By.desc("Design")); until("abrir o design") { it.mode == Mode.DESIGN }; tap(By.desc("Código")); until("voltar ao código") { it.mode == Mode.CODE }; shot("14-barra")
+    }
+
+    /** Fechar a Forja e voltar a abri-la leva ao mesmo projeto, com os mesmos ficheiros; fechar o projeto leva à lista. */
+    @Test fun n_voltaAoProjetoAoReabrir() {
+        // tira a Forja dos recentes, o que deita fora o estado dela, e abre-a como no ícone
+        fun again() {
+            ide { it.finishAndRemoveTask() }; Thread.sleep(2000)
+            ctx.startActivity(ctx.packageManager.getLaunchIntentForPackage(ctx.packageName)!!.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+        start(); create(); see(By.textContains("MainActivity.kt"))
+        val root = ide { it.vm.project!!.root.path }; val main = ide { it.vm.current!!.path }
+        val strings = "app/src/main/res/values/strings.xml"; val gradle = "app/build.gradle.kts"
+        ide { a -> a.vm.openFile(gradle); a.vm.openFile(strings, 2) }; Thread.sleep(1500)
+        assertEquals("Guardados sem sair do ecrã", listOf(main, gradle, strings), pt.forja.core.Session.read(File(root)).map { it.path })
+
+        // o botão Voltar sai da Forja e não fecha o projeto
+        val old = ide { it.vm }
+        d.pressBack(); assertTrue("Voltar devia sair da Forja", d.wait(Until.gone(By.desc("Painel inferior")), 10_000))
+        assertEquals(root, ide { it.vm.project?.root?.path })
+
+        again(); see(By.desc("Painel inferior")); await("os ficheiros não voltaram", 20_000) { it.tabs.size == 3 }; shot("14-reaberta")
+        assertTrue("Devia ser um estado novo", ide { it.vm } !== old)
+        assertEquals(root, ide { it.vm.project?.root?.path }); assertEquals(listOf(main, gradle, strings), ide { a -> a.vm.tabs.map { it.path } })
+        assertEquals(strings, ide { it.vm.current!!.path }); assertEquals(2, ide { a -> val f = a.vm.current!!; Editing.lineOf(f.value.text, f.value.selection.start) })
+
+        // depois de uma falha fica na lista, mas não se esquece do projeto
+        ForjaApp.crashFile(ctx.applicationContext as android.app.Application).writeText("falha de teste")
+        again(); tap(By.text("Continuar")); see(By.text("Novo projeto")); assertEquals(null, ide { it.vm.project })
+        again(); see(By.desc("Painel inferior")); assertEquals(root, ide { it.vm.project?.root?.path })
+
+        ide { it.vm.close() }; see(By.text("Novo projeto")); again(); see(By.text("Novo projeto")); assertEquals(null, ide { it.vm.project })
     }
 
     /** Uma pergunta sem resposta fica na conversa, com o motivo e um botão para repetir: antes desaparecia sem explicação. */

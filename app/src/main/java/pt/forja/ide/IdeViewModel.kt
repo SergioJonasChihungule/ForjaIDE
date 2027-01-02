@@ -299,9 +299,10 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
         withContext(Dispatchers.IO) { app.contentResolver.openOutputStream(uri, "wt")?.use { p.exportZip(it) } ?: error("Não foi possível escrever o ficheiro") }
         message = "Projeto exportado"
     }
-    fun deleteProject(p: Project) = io { withContext(Dispatchers.IO) { p.root.deleteRecursively() }; refreshProjects() }
+    fun deleteProject(p: Project) = io { withContext(Dispatchers.IO) { p.root.deleteRecursively() }; if (store.lastProject == p.root.path) store.lastProject = null; refreshProjects() }
 
     fun open(p: Project) {
+        store.lastProject = p.root.path
         output.clear(); AppLog.lines.clear(); AppLog.open = true; AppLog.expected = p.applicationId()
         forget(); restored = false; project = p; wanted = Variants.chosen(p.root); tabs.clear(); current = null; mode = Mode.CODE; panel = null; hits = emptyList()
         phase = BuildPhase.IDLE; finish(null); steps = emptyList(); buildStatus = ""
@@ -323,7 +324,9 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
             link()?.pending?.let { sha -> select(Panel.BUILD); watch(sha) }
         }
     }
+    /** Fecha o projeto de vez: da próxima vez, a Forja abre na lista. */
     fun close() {
+        store.lastProject = null
         analyzer.stop(); saveAll(); keepTabs(); offline?.cancel(); offline = null; buildJob?.cancel(); github?.cancelled = true
         AppLog.open = false; DebugLink.release(); forget()
         project = null; tabs.clear(); current = null; preview.clear(); refreshProjects()
@@ -1205,6 +1208,10 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
                 delay(300)
             }
         }
+        // volta ao projeto que estava aberto. Depois de uma falha fica-se na lista: se foi ele a causá-la, a Forja nunca mais abria
+        if (!setup && crash == null) store.lastProject?.let { last -> projects.firstOrNull { it.root.path == last } }?.let { open(it) }
+        // não se espera por sair do ecrã para guardar os separadores: se o Android matar a Forja, não chega a haver aviso
+        viewModelScope.launch { snapshotFlow { project to (tabs.map { it.path } to current?.path) }.collect { delay(500); keepTabs() } }
     }
 
     fun ideLog(): String = File(app.cacheDir, "analise.log").takeIf { it.exists() }?.readText()?.takeLast(20_000) ?: ""

@@ -220,9 +220,11 @@ private fun TokenDialog(vm: IdeViewModel) {
 private fun IdeScreen(vm: IdeViewModel) {
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
+    val screen = LocalContext.current as? android.app.Activity
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= 840.dp
-        BackHandler { if (drawer.isOpen) scope.launch { drawer.close() } else if (vm.panel != null) vm.panel = null else if (vm.mode == Mode.DESIGN) vm.mode = Mode.CODE else vm.close() }
+        // sem nada para recolher, sai da Forja e deixa o projeto aberto: para o fechar há um botão no menu
+        BackHandler { if (drawer.isOpen) scope.launch { drawer.close() } else if (vm.panel != null) vm.panel = null else if (vm.mode == Mode.DESIGN) vm.mode = Mode.CODE else screen?.moveTaskToBack(true) }
         if (wide) Row(Modifier.fillMaxSize()) {
             SidePanel(vm, true, Modifier.width(if (vm.side == Side.FILES) 300.dp else 360.dp).fillMaxHeight()) {}
             VerticalDivider()
