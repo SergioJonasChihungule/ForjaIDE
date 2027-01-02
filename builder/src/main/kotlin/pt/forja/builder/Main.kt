@@ -107,6 +107,7 @@ class Build(private val project: File, private val kit: File, private val work: 
     private val addedJars = added.flatMap { it.jars }.filter { hasClasses(it) }
     private val processors = extra.filter { it.role == Libraries.KSP }.flatMap { it.jars }
     private val ksp = File(work, "ksp")
+    private val engine = File(work, "motor")
 
     private fun hasClasses(f: File) = ZipFile(f).use { z -> z.entries().asSequence().any { it.name.endsWith(".class") } }
 
@@ -186,6 +187,14 @@ class Build(private val project: File, private val kit: File, private val work: 
         task("compilarKotlin", k2, own) { done.remove("compilarJava"); incremental(cfg, hash(version, localJars), sources + listOf(File(ksp, "kotlin"), File(ksp, "java")).filter { it.isDirectory } + gen, own) }
         task("compilarJava", k2, classes) { join(own, classes); generated(version, gen).copyRecursively(classes, true); javac(files("java", sources + File(ksp, "java")), classes, listOf(classes) + compilePath); File(ksp, "classes").takeIf { it.isDirectory }?.copyRecursively(classes, true); Hilt.link(classes) }
         if (mode == Mode.TESTES) { tests(cfg, classes); return }
+        // o motor da própria Forja: o que mudou em `core` e `builder` chega também à análise e ao compilador dela
+        val ke = more?.takeIf { EngineBuild.isForja(project) }?.let { m -> hash(version, listOf("core", "builder").map { File(project, "$it/src/main") }, File(m, "assets/motor")) }
+        if (ke != null) task("motor", ke, engine) {
+            val r = EngineBuild(project, kit, work, File(more, "assets/motor"), addedJars + localJars).run(File(engine, "assets/motor"), hash(version, localJars))
+            val log = rel(r.log)
+            if (!r.ok) throw Failure(log)
+            print(log); note = r.note
+        }
         val native = roots.map { File(it, "jniLibs") }
         val optimize = release && cfg.minify
         if (optimize) task("otimizar", hash(k2, min, cfg.rules.map { File(modules.last().dir, it) }), dex) { dex.deleteRecursively(); dex.mkdirs(); optimize(cfg, classes, dex, min) }
@@ -202,11 +211,11 @@ class Build(private val project: File, private val kit: File, private val work: 
         if (!optimize) { addedJars.forEach { all += dexes(ready(it, min)) }; all += dexes(File(kit, "dex")) }
         if (!release) {
             // tudo o que entra no APK menos o código do projeto: se for igual ao que está instalado, basta enviar o código
-            val rest = hash(k1, min, native, addedJars.map { it.path }, localJars, more)
+            val rest = hash(k1, min, native, addedJars.map { it.path }, localJars, more, ke)
             println("@K $rest"); System.out.flush()
             if (only == rest) return
         }
-        val k3 = hash(k1, k2, min, mode == Mode.DEPURAR, optimize, native, more, File(modules.last().dir, "debug.keystore"))
+        val k3 = hash(k1, k2, min, mode == Mode.DEPURAR, optimize, native, more, ke, File(modules.last().dir, "debug.keystore"))
         if (mode == Mode.AAB) { task("empacotar", k3, out) { Bundle(out).use { b -> content(base, all) { n, d, _ -> b.put(n, d) } } }; return }
         task("empacotar", k3, out) { pack(base, all, raw) }
         task("assinar", k3, out) { if (!raw.exists()) pack(base, all, raw); sign(raw, min) }
@@ -489,7 +498,7 @@ class Build(private val project: File, private val kit: File, private val work: 
         roots.asReversed().map { File(it, "resources") }.filter { it.isDirectory }.forEach { d -> d.walkTopDown().filter { it.isFile }.forEach { f -> put(f.relativeTo(d).invariantSeparatorsPath, f.readBytes(), false) } }
         services.forEach { (n, t) -> put(n, t.lines().filter { it.isNotBlank() }.distinct().joinToString("\n").toByteArray(), false) }
         (roots.map { File(it, "jniLibs") }.asReversed() + added.mapNotNull { it.dir }.map { File(it, "jni") }).filter { it.isDirectory }.forEach { d -> d.walkTopDown().filter { it.extension == "so" }.forEach { put("lib/" + it.relativeTo(d).invariantSeparatorsPath, it.readBytes(), true) } }
-        more?.let { d -> d.walkTopDown().filter { it.isFile }.sortedBy { it.path }.forEach { put(it.relativeTo(d).invariantSeparatorsPath, it.readBytes(), it.extension == "so") } }
+        listOfNotNull(engine.takeIf { more != null && EngineBuild.isForja(project) }, more).forEach { d -> d.walkTopDown().filter { it.isFile }.sortedBy { it.path }.forEach { put(it.relativeTo(d).invariantSeparatorsPath, it.readBytes(), it.extension == "so") } }
     }
 
     private fun pack(base: File, dex: List<File>, to: File) {

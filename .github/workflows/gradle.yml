@@ -1,0 +1,53 @@
+name: Gradle no telemóvel
+# O Java completo e o Gradle verdadeiro, provados num ambiente Android ARM. Só corre quando muda o que lhes diz respeito.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [toolchain/make.py, toolchain/gradle-prova.sh, .github/workflows/gradle.yml]
+concurrency:
+  group: gradle
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  java:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy: { matrix: { arch: [aarch64, x86_64] } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - run: mkdir -p toolchain/out && python3 toolchain/make.py jdk ${{ matrix.arch }}
+      - uses: actions/upload-artifact@v4
+        with: { name: "jdk-${{ matrix.arch }}", path: "toolchain/out/jdk-${{ matrix.arch }}.zip", compression-level: 0 }
+  arm:
+    needs: java
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: "8.9" }
+      - uses: actions/download-artifact@v4
+        with: { name: jdk-aarch64, path: . }
+      - name: Preparar
+        run: |
+          gradle :builder:sample --console=plain -q
+          mkdir d && unzip -q jdk-aarch64.zip -d d
+          curl -fsSLo g.zip https://services.gradle.org/distributions/gradle-8.9-bin.zip; curl -fsSL https://services.gradle.org/distributions/gradle-8.9-bin.zip.sha256; echo; sha256sum g.zip; unzip -q g.zip -d d && mv d/gradle-8.9 d/gradle
+          curl -fsSLo k.zip "https://github.com/$GITHUB_REPOSITORY/releases/download/ferramentas-$(cat toolchain/VERSAO)/ferramentas-aarch64.zip"; unzip -q k.zip 'bin/*' 'native/*' -d k; mv k/bin d/bin; cp -n k/native/* d/native/
+          curl -fsSLo p.zip https://dl.google.com/android/repository/platform-35_r02.zip; curl -fsSLo b.zip https://dl.google.com/android/repository/build-tools_r34-linux.zip; sha256sum p.zip b.zip; stat -c '%s %n' *.zip
+          mkdir -p d/sdk/platforms d/sdk/build-tools; unzip -q p.zip -d d/sdk/platforms; unzip -q b.zip -d bt; mv bt/* d/sdk/build-tools/34.0.0
+          cp -r toolchain/out/samples/lista toolchain/out/samples/consola d/; mkdir d/forja; git archive HEAD | tar -x -C d/forja; cp toolchain/gradle-prova.sh d/
+          ls d d/sdk/platforms d/sdk/build-tools/34.0.0; chmod -R a+rwX,a+x d; free -m
+      - name: Uma app Compose
+        run: docker run --rm -v "$PWD/d:/data/prova" termux/termux-docker:aarch64 /system/bin/sh /data/prova/gradle-prova.sh /data/prova /data/prova/lista :app:assembleDebug --stacktrace
+      - run: find d/saida -name "*.apk" | xargs ls -l
+      - name: A segunda vez, sem rede
+        run: docker run --rm -v "$PWD/d:/data/prova" termux/termux-docker:aarch64 /system/bin/sh /data/prova/gradle-prova.sh /data/prova /data/prova/lista :app:assembleDebug --offline
+      - name: A própria Forja
+        run: docker run --rm -v "$PWD/d:/data/prova" termux/termux-docker:aarch64 /system/bin/sh /data/prova/gradle-prova.sh /data/prova /data/prova/forja :app:assembleDebug

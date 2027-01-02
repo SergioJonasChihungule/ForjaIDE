@@ -3,6 +3,7 @@
 
 make.py common                 bibliotecas, DEX e recursos, iguais em todas as arquiteturas
 make.py zip aarch64|x86_64     junta o Java e o aapt2 do Termux e cria toolchain/out/ferramentas-ARQ.zip
+make.py jdk aarch64|x86_64     o Java completo de que o Gradle precisa: toolchain/out/jdk-ARQ.zip
 
 O android.jar fica de fora: a app descarrega-o da Google.
 """
@@ -213,7 +214,63 @@ def pack(arch):
     print("FERRAMENTAS", arch, hashlib.sha256(open(dest, "rb").read()).hexdigest(), os.path.getsize(dest), total, flush=True)
 
 
+# o que falta ao Java das ferramentas: as cifras dos servidores, SQL, e o jlink e o jmod que o plugin do Android chama
+FULL = "java.se,jdk.charsets,jdk.compiler,jdk.crypto.cryptoki,jdk.crypto.ec,jdk.httpserver,jdk.jartool,jdk.jdeps,jdk.jlink,jdk.management,jdk.naming.dns,jdk.net,jdk.security.auth,jdk.unsupported,jdk.xml.dom,jdk.zipfs"
+
+
+def jdk(arch):
+    """Java para correr o Gradle. Fica à parte das ferramentas: só o descarrega quem quer o Gradle."""
+    usr = termux(arch, ["openjdk-17", "aapt2"])
+    home = next(d for d in glob.glob(f"{usr}/lib/jvm/*") + glob.glob(f"{usr}/opt/openjdk*") if os.path.exists(f"{d}/jmods/java.base.jmod"))
+    top = f"{OUT}/jdk-{arch}"
+    shutil.rmtree(top, ignore_errors=True)
+    os.makedirs(f"{top}/native")
+    jre = f"{top}/jdk"
+    sh("jlink", "--module-path", f"{home}/jmods", "--add-modules", FULL, "--output", jre, "--strip-java-debug-attributes", "--no-header-files", "--no-man-pages", "--compress", "1")
+    for f in glob.glob(f"{jre}/**/*.debuginfo", recursive=True):
+        os.remove(f)
+    # os certificados do Termux são um atalho para outra pasta
+    ca = f"{jre}/lib/security/cacerts"
+    if os.path.lexists(ca):
+        os.remove(ca)
+    shutil.copy(os.path.join(os.environ["JAVA_HOME"], "lib/security/cacerts"), ca)
+    # sem ecrã: as bibliotecas gráficas pediam o X11
+    for f in glob.glob(f"{jre}/lib/*.so"):
+        if re.match(r"lib(awt_xawt|jawt|jsound|splash)", os.path.basename(f)):
+            os.remove(f)
+    own = {os.path.basename(x) for x in glob.glob(f"{jre}/lib/**/*.so", recursive=True)}
+    have = {}
+    for f in glob.glob(f"{usr}/lib/**/*.so*", recursive=True):
+        if "/jvm/" not in f and os.path.exists(f):
+            have.setdefault(os.path.basename(f), f)
+    todo = glob.glob(f"{jre}/bin/*") + glob.glob(f"{jre}/lib/**/*.so", recursive=True)
+    seen = set()
+    while todo:
+        for n in needed(todo.pop()):
+            if n in seen or n in own or n in SYSTEM:
+                continue
+            seen.add(n)
+            if n in have:
+                shutil.copy(os.path.realpath(have[n]), f"{top}/native/{n}")
+                todo.append(f"{top}/native/{n}")
+            else:
+                print("AVISO: biblioteca em falta:", n)
+    print("nativas:", sorted(os.listdir(f"{top}/native")))
+    print("programas:", sorted(os.listdir(f"{jre}/bin")))
+    dest = f"{OUT}/jdk-{arch}.zip"
+    total = 0
+    with zipfile.ZipFile(dest, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
+        for d, _, fs in sorted(os.walk(top)):
+            for f in sorted(fs):
+                p = os.path.join(d, f)
+                total += os.path.getsize(p)
+                z.write(os.path.realpath(p), os.path.relpath(p, top))
+    print("JDK", arch, hashlib.sha256(open(dest, "rb").read()).hexdigest(), os.path.getsize(dest), total, flush=True)
+
+
 if sys.argv[1] == "common":
     common()
+elif sys.argv[1] == "jdk":
+    jdk(sys.argv[2])
 else:
     pack(sys.argv[2])

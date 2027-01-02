@@ -1157,7 +1157,7 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
     }
     private companion object {
         val LIVE = pt.forja.core.Library.LIVE.values.map { it.first }.toSet()
-        val TASKS = mapOf("descarregarBibliotecas" to R.string.downloading_libraries, "ksp" to R.string.generating_code_ksp, "bibliotecas" to R.string.preparing_libraries, "otimizar" to R.string.optimizing_with_r8, "compilarTestes" to R.string.compiling_the_tests, "correrTestes" to R.string.running_the_tests, "recursos" to R.string.merging_resources, "compilarKotlin" to R.string.compiling_kotlin, "compilarJava" to R.string.compiling_java, "dex" to R.string.converting_to_dex, "empacotar" to R.string.packaging_the_apk, "assinar" to R.string.signing_the_apk)
+        val TASKS = mapOf("descarregarBibliotecas" to R.string.downloading_libraries, "ksp" to R.string.generating_code_ksp, "bibliotecas" to R.string.preparing_libraries, "otimizar" to R.string.optimizing_with_r8, "compilarTestes" to R.string.compiling_the_tests, "correrTestes" to R.string.running_the_tests, "recursos" to R.string.merging_resources, "compilarKotlin" to R.string.compiling_kotlin, "compilarJava" to R.string.compiling_java, "dex" to R.string.converting_to_dex, "motor" to R.string.building_the_engine, "empacotar" to R.string.packaging_the_apk, "assinar" to R.string.signing_the_apk)
     }
 
     // ---- app no telemóvel ----

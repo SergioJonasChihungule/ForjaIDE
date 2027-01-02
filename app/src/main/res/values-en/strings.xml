@@ -907,4 +907,5 @@
     <string name="doc_old_engine">The engine in this copy of Forja is older than the documentation. Building Forja on the phone keeps the old engine: receive the latest changes and install the GitHub version.</string>
     <string name="doc_no_answer">The compiler did not answer. Tap the name again.</string>
     <string name="doc_unknown_name">The compiler does not know %1$s here. An import may be missing, or there is an error nearby.</string>
+    <string name="building_the_engine">Building Forja\'s own engine</string>
 </resources>

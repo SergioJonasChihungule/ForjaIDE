@@ -36,13 +36,23 @@ fun assinador(f: java.io.File) = com.android.apksig.ApkVerifier.Builder(f).build
 forja pt.forja.builder.SampleKt "$OUT/samples" "$OUT/kit" "$OUT/cache" vazio
 t forja pt.forja.builder.MainKt "$Q" "$OUT/kit" "$W-v" "$A/apksig.apk" testar
 # a própria Forja, com o core, o JGit e o apksig. O que o Gradle geraria entra por uma pasta à parte, como no telemóvel (Tools.self)
-mkdir -p "$OUT/propria/assets/motor" "$OUT/propria/lib/arm64-v8a"; echo motor > "$OUT/propria/assets/motor/forja-core.jar"; echo nativo > "$OUT/propria/lib/arm64-v8a/libforjapty.so"
+mkdir -p "$OUT/propria/assets/motor" "$OUT/propria/lib/arm64-v8a"; echo nativo > "$OUT/propria/lib/arm64-v8a/libforjapty.so"
+for m in core builder; do cp $m/build/libs/$m.jar "$OUT/propria/assets/motor/forja-$m.jar"; done
 F=$OUT/samples/forja; rm -rf "$F"; mkdir -p "$F"; git archive HEAD | tar -x -C "$F"
 forja pt.forja.builder.SampleKt "$OUT/samples" "$OUT/kit" "$OUT/cache" forja
-t forja pt.forja.builder.MainKt "$F" "$OUT/kit" "$W-f" "$OUT/forja-na-forja.apk" testar "" "" "$OUT/propria" || echo "::warning::A Forja não se compila a si própria"
+t forja pt.forja.builder.MainKt "$F" "$OUT/kit" "$W-f" "$OUT/forja-na-forja.apk" testar "" "" "$OUT/propria"
 sed -i 's/super.onResume()/&; android.util.Log.d("App", "Resumed")/' "$F/app/src/main/java/pt/forja/ide/MainActivity.kt"
 t forja pt.forja.builder.MainKt "$F" "$OUT/kit" "$W-f" "$OUT/forja-na-forja.apk" testar "" "" "$OUT/propria" | tee "$A/log"; grep -q " 1 de [0-9]* ficheiros" "$A/log"
-if [ -f "$OUT/forja-na-forja.apk" ]; then unzip -l "$OUT/forja-na-forja.apk" > "$A/log"; grep -q "assets/motor/forja-core.jar" "$A/log"; grep -q "lib/arm64-v8a/libforjapty.so" "$A/log"; fi
+unzip -l "$OUT/forja-na-forja.apk" > "$A/log"; grep -q "assets/motor/forja-core.jar" "$A/log"; grep -q "lib/arm64-v8a/libforjapty.so" "$A/log"
+# o motor também é feito do código do projeto: uma mudança no builder aparece nele, e os índices do instalado continuam lá
+sed -i 's/Sem as regras do Compose:/Sem as regras do Compose (prova):/' "$F/builder/src/main/kotlin/pt/forja/builder/Engine.kt"
+t forja pt.forja.builder.MainKt "$F" "$OUT/kit" "$W-f" "$OUT/forja-na-forja.apk" testar "" "" "$OUT/propria" | tee "$A/log"; grep -q "builder: 1 de" "$A/log"
+rm -rf "$OUT/motor-novo"; unzip -q "$OUT/forja-na-forja.apk" 'assets/motor/*' -d "$OUT/motor-novo"; N=$OUT/motor-novo/assets/motor
+unzip -p "$N/forja-builder.jar" pt/forja/builder/Engine.class | grep -qa "Compose (prova)"; unzip -l "$N/forja-builder.jar" > "$A/log"; grep -q "docs/androidx.compose.material3$" "$A/log"; grep -q "nomes/android.util$" "$A/log"
+# e funciona: compila uma app e analisa código
+K=$(ls "$OUT"/kit/tools/*.jar | grep -v "/core.jar\|/builder.jar" | tr '\n' ':')
+java -Xmx1500m -Xss4m -cp "$N/forja-core.jar:$N/forja-builder.jar:$K" pt.forja.builder.MainKt "$OUT/samples/lista" "$OUT/kit" "$W-n" "$A/motor-novo.apk" testar
+java -Xmx1500m -Xss4m -cp "$N/forja-core.jar:$N/forja-builder.jar:$K" pt.forja.builder.SelfTest "$OUT/kit" "$OUT/samples/lista" | tail -25 | tee "$A/log"; grep -q "MOTOR OK" "$A/log"
 ls -l "$A"
 # um .aab que o bundletool aceita é um .aab que a Play Store aceita
 curl -fsSLo "$OUT/bundletool.jar" https://github.com/google/bundletool/releases/download/1.17.2/bundletool-all-1.17.2.jar

@@ -907,4 +907,5 @@
     <string name="doc_old_engine">O motor desta Forja é anterior à documentação. Compilar a Forja no celular mantém o motor antigo: receba as últimas alterações e instale a versão do GitHub.</string>
     <string name="doc_no_answer">O compilador não respondeu. Toque novamente no nome.</string>
     <string name="doc_unknown_name">O compilador não conhece %1$s aqui. Pode faltar um import, ou há um erro por perto.</string>
+    <string name="building_the_engine">Compilando o motor da Forja</string>
 </resources>
