@@ -420,7 +420,7 @@
     <string name="apk_handed_to_the_system_installer">APK entregue ao instalador do sistema</string>
     <string name="this_phone_has_no_apk_installer">Este celular não tem instalador de APK</string>
     <string name="this_apk_is_forja_itself_confirm_in">Este APK é da própria Forja: confirme no instalador do sistema. Ela fecha ao ser substituída; os projetos e as ferramentas ficam.</string>
-    <string name="it_carries_this_forjas_build_engine_changes">Leva o motor de compilação desta Forja. Mudanças em core e builder só chegam ao motor no APK gerado pelo GitHub.</string>
+    <string name="it_carries_this_forjas_build_engine_changes">Leva o motor feito do código deste projeto.</string>
     <string name="tap_to_open_the_installer">Toque para abrir o instalador</string>
     <string name="the_app_is_not_installed_yet_tap">O app ainda não está instalado. Toque em compilar.</string>
     <string name="the_app_is_not_installed_yet">O app ainda não está instalado</string>

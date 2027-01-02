@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: [toolchain/make.py, toolchain/gradle-prova.sh, .github/workflows/gradle.yml]
+    paths: [toolchain/make.py, toolchain/JAVA, toolchain/gradle-prova.sh, toolchain/build-tools.sh, .github/workflows/gradle.yml]
 concurrency:
   group: gradle
   cancel-in-progress: true
@@ -40,9 +40,10 @@ jobs:
           mkdir d && unzip -q jdk-aarch64.zip -d d
           curl -fsSLo g.zip https://services.gradle.org/distributions/gradle-8.9-bin.zip; curl -fsSL https://services.gradle.org/distributions/gradle-8.9-bin.zip.sha256; echo; sha256sum g.zip; unzip -q g.zip -d d && mv d/gradle-8.9 d/gradle
           curl -fsSLo k.zip "https://github.com/$GITHUB_REPOSITORY/releases/download/ferramentas-$(cat toolchain/VERSAO)/ferramentas-aarch64.zip"; unzip -q k.zip 'bin/*' 'native/*' -d k; mv k/bin d/bin; cp -n k/native/* d/native/
-          curl -fsSLo p.zip https://dl.google.com/android/repository/platform-35_r02.zip; curl -fsSLo b.zip https://dl.google.com/android/repository/build-tools_r34-linux.zip; sha256sum p.zip b.zip; stat -c '%s %n' *.zip
-          mkdir -p d/sdk/platforms d/sdk/build-tools; unzip -q p.zip -d d/sdk/platforms; unzip -q b.zip -d bt; mv bt/* d/sdk/build-tools/34.0.0
+          curl -fsSLo p.zip https://dl.google.com/android/repository/platform-35_r02.zip; sha256sum p.zip; stat -c '%s %n' *.zip
+          mkdir -p d/sdk/platforms d/sdk/build-tools; unzip -q p.zip -d d/sdk/platforms; sh toolchain/build-tools.sh d/sdk/build-tools/34.0.0 d/core-lambda-stubs.jar
           cp -r toolchain/out/samples/lista toolchain/out/samples/consola d/; mkdir d/forja; git archive HEAD | tar -x -C d/forja; cp toolchain/gradle-prova.sh d/
+          mkdir -p x/nomes x/docs d/propria/assets/motor d/propria/lib/arm64-v8a; echo "Log d(String) a" > x/nomes/android.util; echo x > x/docs/android.util; (cd x && zip -qr ../d/propria/assets/motor/forja-builder.jar .); echo nativo > d/propria/lib/arm64-v8a/libforjapty.so
           ls d d/sdk/platforms d/sdk/build-tools/34.0.0; chmod -R a+rwX,a+x d; free -m
       - name: Uma app Compose
         run: docker run --rm -v "$PWD/d:/data/prova" termux/termux-docker:aarch64 /system/bin/sh /data/prova/gradle-prova.sh /data/prova /data/prova/lista :app:assembleDebug --stacktrace
@@ -50,4 +51,21 @@ jobs:
       - name: A segunda vez, sem rede
         run: docker run --rm -v "$PWD/d:/data/prova" termux/termux-docker:aarch64 /system/bin/sh /data/prova/gradle-prova.sh /data/prova /data/prova/lista :app:assembleDebug --offline
       - name: A própria Forja
-        run: docker run --rm -v "$PWD/d:/data/prova" termux/termux-docker:aarch64 /system/bin/sh /data/prova/gradle-prova.sh /data/prova /data/prova/forja :app:assembleDebug
+        run: |
+          docker run --rm -e FORJA_PROPRIA=/data/prova/propria -v "$PWD/d:/data/prova" termux/termux-docker:aarch64 /system/bin/sh /data/prova/gradle-prova.sh /data/prova /data/prova/forja :app:assembleDebug
+          A=$(find d/saida/forja -name "*.apk"); ls -l $A; unzip -l $A > l.txt; for f in assets/motor/forja-builder.jar assets/motor/forja-java-sql.jar assets/xml/android.txt lib/arm64-v8a/libforjapty.so; do grep -q "$f" l.txt || { echo "Falta $f"; exit 1; }; done
+          unzip -p $A assets/motor/forja-builder.jar > m.jar; unzip -l m.jar | grep -q docs/android.util
+  publicar:
+    # a app descarrega estes ficheiros quando se instala o Gradle. Mudou o pacote: incrementar toolchain/JAVA
+    needs: [java, arm]
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { pattern: jdk-*, merge-multiple: true }
+      - env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          T="java-$(cat toolchain/JAVA)"; sha256sum jdk-*.zip; stat -c '%s %n' jdk-*.zip
+          if gh release view "$T" > /dev/null 2>&1; then echo "$T já existe"; exit 0; fi
+          gh release create "$T" jdk-*.zip --target "$GITHUB_SHA" --latest=false --title "Java completo $(cat toolchain/JAVA)" --notes "OpenJDK 17 do Termux, para correr o Gradle na Forja. Licença GPL v2 com a exceção Classpath."

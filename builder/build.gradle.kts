@@ -58,7 +58,6 @@ val parameterNames = tasks.register<JavaExec>("parameterNames") {
     mainClass.set("pt.forja.builder.NamesGenerator")
     args(stubs.path, out.get().asFile.path)
 }
-tasks.jar { from(parameterNames) }
 
 /**
  * A documentação do Android e das bibliotecas que vêm com a Forja (`toolchain/fontes.txt`), lida do código-fonte delas. Assim aparece
@@ -77,7 +76,9 @@ val documentation = tasks.register<JavaExec>("documentation") {
     maxHeapSize = "2g"
     args(stubs.path, list.path, out.get().asFile.path, gradle.gradleUserHomeDir.resolve("caches/forja-fontes").path)
 }
-tasks.jar { from(documentation) }
+// no telemóvel, os dois índices vêm da Forja instalada: gerá-los pedia centenas de MB de código-fonte e muita memória
+val phone: String? = System.getenv("FORJA_PROPRIA")
+tasks.jar { if (phone != null) from(zipTree("$phone/assets/motor/forja-builder.jar")) { include("nomes/**", "docs/**") } else { from(parameterNames); from(documentation) } }
 
 /** Posto com -Xbootclasspath/a no Java do telemóvel. Ver [pt.forja.builder.SqlGenerator]. */
 val sqlClasses = tasks.register<JavaExec>("sqlClasses") {

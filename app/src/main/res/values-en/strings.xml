@@ -420,7 +420,7 @@
     <string name="apk_handed_to_the_system_installer">APK handed to the system installer</string>
     <string name="this_phone_has_no_apk_installer">This phone has no APK installer</string>
     <string name="this_apk_is_forja_itself_confirm_in">This APK is Forja itself: confirm in the system installer. Forja closes while it is replaced; your projects and tools stay.</string>
-    <string name="it_carries_this_forjas_build_engine_changes">It carries this Forja\'s build engine. Changes in core and builder only reach the engine in the APK built by GitHub.</string>
+    <string name="it_carries_this_forjas_build_engine_changes">It carries the engine built from this project\'s code.</string>
     <string name="tap_to_open_the_installer">Tap to open the installer</string>
     <string name="the_app_is_not_installed_yet_tap">The app is not installed yet. Tap build.</string>
     <string name="the_app_is_not_installed_yet">The app is not installed yet</string>

@@ -255,6 +255,11 @@ def jdk(arch):
                 todo.append(f"{top}/native/{n}")
             else:
                 print("AVISO: biblioteca em falta:", n)
+    # o das build-tools do SDK: as classes de que o javac precisa para lambdas com Java 8 e que o android.jar não tem
+    m = open(f"{home}/jmods/java.base.jmod", "rb").read()
+    with zipfile.ZipFile(io.BytesIO(m[m.index(b"PK"):])) as j, zipfile.ZipFile(f"{top}/core-lambda-stubs.jar", "w", zipfile.ZIP_DEFLATED) as z:
+        for n in ("LambdaMetafactory", "SerializedLambda"):
+            z.writestr(f"java/lang/invoke/{n}.class", j.read(f"classes/java/lang/invoke/{n}.class"))
     print("nativas:", sorted(os.listdir(f"{top}/native")))
     print("programas:", sorted(os.listdir(f"{jre}/bin")))
     dest = f"{OUT}/jdk-{arch}.zip"

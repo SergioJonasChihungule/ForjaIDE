@@ -45,7 +45,10 @@ android {
         compose = true
     }
     // o pseudo-terminal: ver Pty.kt. Sem SDK (a prova em ARM só usa o core e o builder) isto impedia o Gradle de arrancar
-    if (System.getenv("ANDROID_HOME") != null || System.getenv("ANDROID_SDK_ROOT") != null || rootProject.file("local.properties").exists()) externalNativeBuild {
+    // no telemóvel não há NDK: usa-se a biblioteca da Forja instalada (ver GradleTool.kt)
+    val phone = System.getenv("FORJA_PROPRIA")
+    if (phone != null) sourceSets["main"].jniLibs.srcDir("$phone/lib")
+    else if (System.getenv("ANDROID_HOME") != null || System.getenv("ANDROID_SDK_ROOT") != null || rootProject.file("local.properties").exists()) externalNativeBuild {
         ndkBuild { path = file("src/main/jni/Android.mk") }
     }
     lint {
