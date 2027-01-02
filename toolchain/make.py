@@ -220,7 +220,7 @@ FULL = "java.se,jdk.charsets,jdk.compiler,jdk.crypto.cryptoki,jdk.crypto.ec,jdk.
 
 def jdk(arch):
     """Java para correr o Gradle. Fica à parte das ferramentas: só o descarrega quem quer o Gradle."""
-    usr = termux(arch, ["openjdk-17", "aapt2"])
+    usr = termux(arch, ["openjdk-17", "openjdk-17-x"])
     home = next(d for d in glob.glob(f"{usr}/lib/jvm/*") + glob.glob(f"{usr}/opt/openjdk*") if os.path.exists(f"{d}/jmods/java.base.jmod"))
     top = f"{OUT}/jdk-{arch}"
     shutil.rmtree(top, ignore_errors=True)
@@ -236,7 +236,7 @@ def jdk(arch):
     shutil.copy(os.path.join(os.environ["JAVA_HOME"], "lib/security/cacerts"), ca)
     # sem ecrã: as bibliotecas gráficas pediam o X11
     for f in glob.glob(f"{jre}/lib/*.so"):
-        if re.match(r"lib(awt_xawt|jawt|jsound|splash)", os.path.basename(f)):
+        if re.match(r"lib(awt_xawt|jawt|jsound|splash|awt\.|awt_headless|font|freetype|lcms|mlib|javajpeg)", os.path.basename(f)):
             os.remove(f)
     own = {os.path.basename(x) for x in glob.glob(f"{jre}/lib/**/*.so", recursive=True)}
     have = {}
