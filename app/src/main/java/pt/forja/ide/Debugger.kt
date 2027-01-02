@@ -132,11 +132,11 @@ class Breakpoints(private val vm: IdeViewModel) {
         if ((!f.path.endsWith(".kt") && !f.path.endsWith(".java")) || "/main/" !in f.path) return
         val text = f.value.text.split('\n').getOrNull(line - 1)?.trim() ?: return
         val old = list.firstOrNull { it.file == f.path && it.locate(f.value.text) == line }
-        if (old == null && (text.isEmpty() || text.startsWith("//") || text.startsWith("import ") || text.startsWith("package ") || text == "}")) { vm.message = "Nesta linha não há nada para parar"; return }
+        if (old == null && (text.isEmpty() || text.startsWith("//") || text.startsWith("import ") || text.startsWith("package ") || text == "}")) { vm.message = tr(R.string.there_is_nothing_to_stop_at_on); return }
         list = if (old != null) list - old else list + Bookmark(f.path, line, text)
-        try { file()?.let { it.parentFile?.mkdirs(); it.writeText(Bookmark.write(list)) } } catch (e: java.io.IOException) { vm.message = "Não foi possível guardar: ${e.message}" }
+        try { file()?.let { it.parentFile?.mkdirs(); it.writeText(Bookmark.write(list)) } } catch (e: java.io.IOException) { vm.message = tr(R.string.could_not_save, e.message) }
         sync(); vm.appId?.let { DebugLink.send(it) }
-        if (old == null && list.size == 1) vm.message = "Ponto de paragem na linha $line. Compila para o usar."
+        if (old == null && list.size == 1) vm.message = tr(R.string.breakpoint_on_line_build_to_use_it, line)
     }
     fun remove(b: Bookmark) { list = list - b; try { file()?.writeText(Bookmark.write(list)) } catch (_: java.io.IOException) { }; sync(); vm.appId?.let { DebugLink.send(it) } }
     /** As linhas valem para o código compilado, que é o de agora: chamar antes de compilar. */
@@ -148,22 +148,22 @@ fun DebugPanel(vm: IdeViewModel) {
     val s = DebugLink.stop; val cs = MaterialTheme.colorScheme
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (s != null) { Button(onClick = { vm.debug("continuar") }) { Text("Continuar") }; TextButton(onClick = { vm.debug("seguinte") }) { Text("Linha seguinte") }; TextButton(onClick = { vm.debug("entrar") }) { Text("Entrar") }; TextButton(onClick = { vm.debug("sair") }) { Text("Sair da função") } }
-            else { FilterChip(selected = vm.counting, onClick = { vm.counting = !vm.counting }, label = { Text("Contar recomposições") }); TextButton(onClick = { vm.build() }, enabled = vm.phase != BuildPhase.RUNNING) { Text("Compilar e depurar") } }
+            if (s != null) { Button(onClick = { vm.debug("continuar") }) { Text(tr(R.string.continue_label)) }; TextButton(onClick = { vm.debug("seguinte") }) { Text(tr(R.string.step_over)) }; TextButton(onClick = { vm.debug("entrar") }) { Text(tr(R.string.step_into)) }; TextButton(onClick = { vm.debug("sair") }) { Text(tr(R.string.step_out)) } }
+            else { FilterChip(selected = vm.counting, onClick = { vm.counting = !vm.counting }, label = { Text(tr(R.string.count_recompositions)) }); TextButton(onClick = { vm.build() }, enabled = vm.phase != BuildPhase.RUNNING) { Text(tr(R.string.build_and_debug)) } }
         }
         LazyColumn(Modifier.fillMaxSize()) {
             if (s != null) {
-                item { Text("${s.name}, linha ${s.line} (${s.thread})", Modifier.fillMaxWidth().clickable { s.file?.let { vm.openFile(it, s.line) } }.background(cs.tertiaryContainer).padding(horizontal = 12.dp, vertical = 8.dp), color = cs.onTertiaryContainer, style = MaterialTheme.typography.titleSmall) }
+                item { Text(tr(R.string.line_x, s.name, s.line, s.thread), Modifier.fillMaxWidth().clickable { s.file?.let { vm.openFile(it, s.line) } }.background(cs.tertiaryContainer).padding(horizontal = 12.dp, vertical = 8.dp), color = cs.onTertiaryContainer, style = MaterialTheme.typography.titleSmall) }
                 items(s.variables) { v -> SelectionContainer { Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) { Text(v.name + if (v.type.isEmpty()) "" else ": ${v.type}", style = MaterialTheme.typography.labelMedium, color = cs.primary); Text(v.value, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) } } }
-                item { Text("Como chegou aqui", Modifier.padding(start = 12.dp, top = 12.dp, bottom = 4.dp), style = MaterialTheme.typography.titleSmall) }
+                item { Text(tr(R.string.how_it_got_here), Modifier.padding(start = 12.dp, top = 12.dp, bottom = 4.dp), style = MaterialTheme.typography.titleSmall) }
                 items(s.stack) { l -> val mine = remember(l) { vm.logTarget(l) != null }; Text(l, Modifier.fillMaxWidth().clickable(enabled = mine) { vm.openFromLog(l) }.padding(horizontal = 12.dp, vertical = if (mine) 6.dp else 1.dp), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, color = if (mine) cs.primary else cs.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis) }
             } else {
                 if (DebugLink.counts.isNotEmpty()) {
-                    item { Text("Recomposições", Modifier.padding(start = 12.dp, top = 8.dp), style = MaterialTheme.typography.titleSmall) }
-                    items(DebugLink.counts) { c -> Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) { Text(c.name, Modifier.weight(1f), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall); Text("${c.ran}×", color = if (c.ran > 50) cs.error else cs.onSurface, style = MaterialTheme.typography.bodySmall); Text("  saltou ${c.skipped}", color = cs.onSurfaceVariant, style = MaterialTheme.typography.bodySmall) } }
+                    item { Text(tr(R.string.recompositions), Modifier.padding(start = 12.dp, top = 8.dp), style = MaterialTheme.typography.titleSmall) }
+                    items(DebugLink.counts) { c -> Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) { Text(c.name, Modifier.weight(1f), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall); Text("${c.ran}×", color = if (c.ran > 50) cs.error else cs.onSurface, style = MaterialTheme.typography.bodySmall); Text(tr(R.string.skipped_x, c.skipped), color = cs.onSurfaceVariant, style = MaterialTheme.typography.bodySmall) } }
                 }
-                item { Text(if (vm.breakpoints.list.isEmpty()) "Toca no número de uma linha para a app parar lá. Ao parar, vês aqui as variáveis e avanças linha a linha." else "Pontos de paragem", Modifier.padding(start = 12.dp, top = 12.dp, end = 12.dp), style = MaterialTheme.typography.titleSmall) }
-                items(vm.breakpoints.list) { b -> Line(b.text, "${b.file.substringAfterLast('/')}, linha ${vm.allTexts[b.file]?.let { b.locate(it) } ?: b.line}", end = { TextButton(onClick = { vm.breakpoints.remove(b) }) { Text("Tirar") } }) { vm.openFile(b.file, vm.allTexts[b.file]?.let { b.locate(it) } ?: b.line) } }
+                item { Text(if (vm.breakpoints.list.isEmpty()) tr(R.string.tap_a_line_number_to_make_the) else tr(R.string.breakpoints), Modifier.padding(start = 12.dp, top = 12.dp, end = 12.dp), style = MaterialTheme.typography.titleSmall) }
+                items(vm.breakpoints.list) { b -> Line(b.text, tr(R.string.line_x_2, b.file.substringAfterLast('/'), vm.allTexts[b.file]?.let { b.locate(it) } ?: b.line), end = { TextButton(onClick = { vm.breakpoints.remove(b) }) { Text(tr(R.string.remove)) } }) { vm.openFile(b.file, vm.allTexts[b.file]?.let { b.locate(it) } ?: b.line) } }
             }
         }
     }

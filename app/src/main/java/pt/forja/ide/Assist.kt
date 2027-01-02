@@ -132,18 +132,18 @@ fun FindBar(vm: IdeViewModel, f: OpenFile) {
     val n = remember(f.value.text, vm.findText, vm.findCase) { vm.matches(f.value.text).size }
     Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).padding(start = 8.dp, top = 4.dp, bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Input(vm.findText, "Procurar", { vm.findText = it }, Modifier.weight(1f)) { vm.findNext(f, true) }
+            Input(vm.findText, tr(R.string.search), { vm.findText = it }, Modifier.weight(1f)) { vm.findNext(f, true) }
             Text("$n", Modifier.padding(horizontal = 8.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            IconButton(onClick = { vm.findNext(f, false) }, enabled = n > 0) { Icon(Icons.Default.KeyboardArrowUp, "Anterior") }
-            IconButton(onClick = { vm.findNext(f, true) }, enabled = n > 0) { Icon(Icons.Default.KeyboardArrowDown, "Seguinte") }
-            IconButton(onClick = { vm.finding = false }) { Icon(Icons.Default.Close, "Fechar a procura") }
+            IconButton(onClick = { vm.findNext(f, false) }, enabled = n > 0) { Icon(Icons.Default.KeyboardArrowUp, tr(R.string.previous)) }
+            IconButton(onClick = { vm.findNext(f, true) }, enabled = n > 0) { Icon(Icons.Default.KeyboardArrowDown, tr(R.string.next)) }
+            IconButton(onClick = { vm.finding = false }) { Icon(Icons.Default.Close, tr(R.string.close_search)) }
         }
         Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(selected = vm.findCase, onClick = { vm.findCase = !vm.findCase }, label = { Text("Aa") })
-            if (!replacing) TextButton(onClick = { replacing = true }) { Text("Substituir") } else {
-                Input(with, "Substituir por", { with = it }, Modifier.width(150.dp)) { vm.replaceOne(f, with) }
-                TextButton(onClick = { vm.replaceOne(f, with) }, enabled = n > 0) { Text("Uma") }
-                TextButton(onClick = { vm.replaceAll(f, with) }, enabled = n > 0) { Text("Todas") }
+            if (!replacing) TextButton(onClick = { replacing = true }) { Text(tr(R.string.replace)) } else {
+                Input(with, tr(R.string.replace_with), { with = it }, Modifier.width(150.dp)) { vm.replaceOne(f, with) }
+                TextButton(onClick = { vm.replaceOne(f, with) }, enabled = n > 0) { Text(tr(R.string.one)) }
+                TextButton(onClick = { vm.replaceAll(f, with) }, enabled = n > 0) { Text(tr(R.string.all)) }
             }
         }
     }
@@ -152,7 +152,7 @@ fun FindBar(vm: IdeViewModel, f: OpenFile) {
 @Composable
 fun SurroundDialog(vm: IdeViewModel, f: OpenFile, onClose: () -> Unit) {
     AlertDialog(
-        onDismissRequest = onClose, title = { Text("Envolver com") }, confirmButton = { TextButton(onClick = onClose) { Text("Cancelar") } },
+        onDismissRequest = onClose, title = { Text(tr(R.string.surround_with)) }, confirmButton = { TextButton(onClick = onClose) { Text(tr(R.string.cancel)) } },
         text = { Column(Modifier.verticalScroll(rememberScrollState())) { Editing.SURROUND.forEach { (n, t) -> Text(n, Modifier.fillMaxWidth().clickable { vm.apply(f) { Editing.surround(it, t) }; onClose() }.padding(vertical = 12.dp), fontFamily = FontFamily.Monospace) } } }
     )
 }

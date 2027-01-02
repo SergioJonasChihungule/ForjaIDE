@@ -53,7 +53,7 @@ class BuildService : Service() {
 
     override fun onStartCommand(i: Intent?, flags: Int, id: Int): Int {
         // primeiro que tudo: o Android fecha a app se um serviço destes não mostrar logo a notificação
-        startForeground(RUNNING, ongoing(this, wanted ?: BuildNotice.building("", "A terminar", 1f), since))
+        startForeground(RUNNING, ongoing(this, wanted ?: BuildNotice.building("", tr(R.string.finishing), 1f), since))
         live = this
         if (i?.action == STOP) Keep.stopBuild()
         if (wanted == null) { end(); return START_NOT_STICKY }
@@ -89,8 +89,8 @@ class BuildService : Service() {
             clear(c)
             // no Android 13 ou superior é aqui que o sistema pergunta se a Forja pode enviar notificações
             manager(c).createNotificationChannels(listOf(
-                NotificationChannel(WORK, "Compilação em curso", NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(false) },
-                NotificationChannel(END, "Resultado da compilação", NotificationManager.IMPORTANCE_HIGH)
+                NotificationChannel(WORK, tr(R.string.build_in_progress), NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(false) },
+                NotificationChannel(END, tr(R.string.build_result), NotificationManager.IMPORTANCE_HIGH)
             ))
             val i = Intent(c, BuildService::class.java)
             // recusado, a compilação segue na mesma enquanto o Android a deixar
@@ -114,7 +114,7 @@ class BuildService : Service() {
             if (n.progress >= 0) b.setProgress(100, n.progress, false)
             if (Build.VERSION.SDK_INT >= 31) b.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
             // a instalação é do sistema: já não se pode parar
-            if (n.stage == BuildNotice.Stage.BUILDING) b.addAction(Notification.Action.Builder(null as Icon?, "Parar", PendingIntent.getForegroundService(c, 1, Intent(c, BuildService::class.java).setAction(STOP), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)).build())
+            if (n.stage == BuildNotice.Stage.BUILDING) b.addAction(Notification.Action.Builder(null as Icon?, tr(R.string.stop), PendingIntent.getForegroundService(c, 1, Intent(c, BuildService::class.java).setAction(STOP), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)).build())
             return b.build()
         }
     }

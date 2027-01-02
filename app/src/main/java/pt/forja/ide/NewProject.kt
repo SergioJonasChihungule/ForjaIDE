@@ -49,7 +49,7 @@ fun NewProjectScreen(onClose: () -> Unit, onCreate: (String, String, String) -> 
     val t = chosen?.let { Templates.find(it) }
     if (t != null) { Details(t, gallery.engine(t), { chosen = null }) { n, k -> onCreate(n, k, t.id) }; return }
     Column(Modifier.fillMaxSize()) {
-        Header("Escolhe um modelo", onClose)
+        Header(tr(R.string.choose_a_template), onClose)
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
             Templates.Group.entries.forEachIndexed { i, g -> SegmentedButton(selected = group == g, onClick = { group = g }, shape = SegmentedButtonDefaults.itemShape(i, Templates.Group.entries.size)) { Text(g.title) } }
         }
@@ -69,7 +69,7 @@ fun NewProjectScreen(onClose: () -> Unit, onCreate: (String, String, String) -> 
 @Composable
 private fun Header(title: String, onBack: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 20.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Voltar") }
+        IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr(R.string.back)) }
         Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
@@ -100,7 +100,7 @@ private fun Phone(t: Templates.Template, e: PreviewEngine, height: Int, onTap: (
 
 @Composable
 private fun Details(t: Templates.Template, e: PreviewEngine, onBack: () -> Unit, onCreate: (String, String) -> Unit) {
-    var name by rememberSaveable { mutableStateOf("Minha app") }
+    var name by rememberSaveable { mutableStateOf(tr(R.string.my_app)) }
     var pkg by rememberSaveable { mutableStateOf("com.exemplo.minhaapp") }
     var edited by rememberSaveable { mutableStateOf(false) }
     val valid = Templates.validPackage(pkg.trim())
@@ -112,22 +112,22 @@ private fun Details(t: Templates.Template, e: PreviewEngine, onBack: () -> Unit,
             Phone(t, e, 400, if (compose) null else { {} })
             Row(Modifier.widthIn(max = 480.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    if (compose) "Está a funcionar: toca no ecrã para o experimentares." else if (t.console) "Corre no terminal da Forja, sem Android nem APK. Escreves as respostas ali mesmo." else "Imagem aproximada. O ecrã verdadeiro usa as vistas do Android e aparece depois de compilar.",
+                    if (compose) tr(R.string.it_is_running_tap_the_screen_to) else if (t.console) tr(R.string.runs_in_the_forja_terminal_with_no) else tr(R.string.approximate_image_the_real_screen_uses_andro),
                     Modifier.weight(1f, fill = false), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center
                 )
-                if (compose) IconButton(onClick = { e.toggleDark() }) { Icon(if (e.dark) Icons.Default.LightMode else Icons.Default.DarkMode, if (e.dark) "Tema claro" else "Tema escuro") }
+                if (compose) IconButton(onClick = { e.toggleDark() }) { Icon(if (e.dark) Icons.Default.LightMode else Icons.Default.DarkMode, if (e.dark) tr(R.string.light_theme) else tr(R.string.dark_theme)) }
             }
             Text(t.description, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 t.learn.forEach { x -> Surface(shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.secondaryContainer) { Text(x, Modifier.padding(horizontal = 10.dp, vertical = 4.dp), style = MaterialTheme.typography.labelMedium) } }
             }
-            OutlinedTextField(value = name, onValueChange = { name = it; if (!edited) pkg = packageFor(it) }, modifier = Modifier.widthIn(max = 480.dp).fillMaxWidth(), label = { Text("Nome") }, singleLine = true)
+            OutlinedTextField(value = name, onValueChange = { name = it; if (!edited) pkg = packageFor(it) }, modifier = Modifier.widthIn(max = 480.dp).fillMaxWidth(), label = { Text(tr(R.string.name)) }, singleLine = true)
             OutlinedTextField(
-                value = pkg, onValueChange = { pkg = it; edited = true }, modifier = Modifier.widthIn(max = 480.dp).fillMaxWidth(), label = { Text("Pacote") }, singleLine = true,
-                isError = !valid, supportingText = if (valid) null else { { Text("Usa minúsculas e um ponto, como com.exemplo.app") } }
+                value = pkg, onValueChange = { pkg = it; edited = true }, modifier = Modifier.widthIn(max = 480.dp).fillMaxWidth(), label = { Text(tr(R.string.package_label)) }, singleLine = true,
+                isError = !valid, supportingText = if (valid) null else { { Text(tr(R.string.use_lowercase_letters_and_a_dot_like)) } }
             )
         }
-        Button(onClick = { onCreate(name.trim(), pkg.trim()) }, modifier = Modifier.align(Alignment.CenterHorizontally).widthIn(max = 520.dp).fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp), enabled = name.isNotBlank() && valid) { Text("Criar projeto") }
+        Button(onClick = { onCreate(name.trim(), pkg.trim()) }, modifier = Modifier.align(Alignment.CenterHorizontally).widthIn(max = 520.dp).fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp), enabled = name.isNotBlank() && valid) { Text(tr(R.string.create_project)) }
     }
 }
 

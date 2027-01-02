@@ -9,6 +9,8 @@ adb shell run-as pt.forja.ide ls files/projetos
 adb shell settings put global hide_error_dialogs 1
 # sem isto, a pergunta do Android 13 aparecia por cima da primeira compilação
 adb shell pm grant pt.forja.ide android.permission.POST_NOTIFICATIONS
+# os testes procuram os textos em português, e o emulador está em inglês
+adb shell cmd locale set-app-locales pt.forja.ide --locales pt-PT
 adb logcat -c
 adb shell am instrument -w pt.forja.ide.test/androidx.test.runner.AndroidJUnitRunner | tee test.txt
 adb logcat -d | grep -E "FORJA|AndroidRuntime" | tail -80

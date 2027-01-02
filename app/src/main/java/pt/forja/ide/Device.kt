@@ -104,11 +104,11 @@ class Installer(private val app: Application) {
                 val m = i.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: ""
                 done(when {
                     st == PackageInstaller.STATUS_SUCCESS -> null
-                    st == PackageInstaller.STATUS_FAILURE_ABORTED -> "Instalação cancelada"
-                    st == PackageInstaller.STATUS_FAILURE_STORAGE -> "Não há espaço para instalar a app"
-                    st == PackageInstaller.STATUS_FAILURE_CONFLICT || "UPDATE_INCOMPATIBLE" in m -> "Já existe uma app com este nome de pacote assinada com outra chave. Desinstala-a primeiro."
-                    "VERSION_DOWNGRADE" in m -> "A app instalada é mais recente. Aumenta versionCode ou desinstala-a."
-                    else -> "A instalação falhou: $m"
+                    st == PackageInstaller.STATUS_FAILURE_ABORTED -> tr(R.string.installation_cancelled)
+                    st == PackageInstaller.STATUS_FAILURE_STORAGE -> tr(R.string.there_is_not_enough_space_to_install)
+                    st == PackageInstaller.STATUS_FAILURE_CONFLICT || "UPDATE_INCOMPATIBLE" in m -> tr(R.string.an_app_with_this_package_name_signed)
+                    "VERSION_DOWNGRADE" in m -> tr(R.string.the_installed_app_is_newer_increase_versionc)
+                    else -> tr(R.string.installation_failed_x, m)
                 })
             }
         }

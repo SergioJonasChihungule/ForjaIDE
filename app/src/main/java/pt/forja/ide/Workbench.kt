@@ -32,7 +32,7 @@ class Workbench(private val vm: IdeViewModel, private val app: Application, priv
     var progress by mutableStateOf(""); private set
 
     private fun go(alone: Boolean = false, block: suspend () -> Unit) = scope.launch {
-        if (busy) { vm.message = "Espera que a operação anterior termine"; return@launch }
+        if (busy) { vm.message = tr(R.string.wait_for_the_previous_operation_to_finish); return@launch }
         busy = true; progress = ""
         try { if (alone) vm.editing.withLock { block() } else block() } catch (e: CancellationException) { throw e } catch (e: Exception) { vm.message = e.message ?: e.javaClass.simpleName } finally { busy = false; progress = "" }
     }
@@ -51,20 +51,20 @@ class Workbench(private val vm: IdeViewModel, private val app: Application, priv
 
     fun check() { scope.launch { missing = state() } }
     private suspend fun state() = withContext(Dispatchers.IO) { val p = vm.project; val kit = vm.tools.installed(); p != null && kit != null && try { Libraries.needed(p.root, kit) && !Libraries.ready(p.root, kit) } catch (_: Exception) { false } }
-    fun add(r: Recipe) = go(true) { vm.rewrite(r.apply(vm.allTexts)); vm.message = "${r.title} no projeto"; fetch() }
+    fun add(r: Recipe) = go(true) { vm.rewrite(r.apply(vm.allTexts)); vm.message = tr(R.string.in_the_project_2, r.title); fetch() }
     fun add(f: MavenSearch.Found, config: String) = go(true) {
-        vm.rewrite(mapOf(AppConfig.GRADLE to Gradle.add(vm.allTexts[AppConfig.GRADLE] ?: error("Falta ${AppConfig.GRADLE}"), config, "${f.group}:${f.name}:${f.version}"))); vm.message = "${f.name} no projeto"; fetch()
+        vm.rewrite(mapOf(AppConfig.GRADLE to Gradle.add(vm.allTexts[AppConfig.GRADLE] ?: error(tr(R.string.is_missing_x, AppConfig.GRADLE)), config, "${f.group}:${f.name}:${f.version}"))); vm.message = tr(R.string.in_the_project_2, f.name); fetch()
     }
     fun remove(d: Dependency) = go(true) {
         val t = vm.allTexts[AppConfig.GRADLE] ?: return@go; val n = Gradle.remove(t, d)
-        if (n == t) vm.message = "Esta vem do catálogo de versões. Tira-a em app/build.gradle.kts." else vm.rewrite(mapOf(AppConfig.GRADLE to n))
+        if (n == t) vm.message = tr(R.string.this_one_comes_from_the_version_catalog) else vm.rewrite(mapOf(AppConfig.GRADLE to n))
         missing = state()
     }
     fun download() = go { fetch() }
     private suspend fun fetch() {
         vm.saveAll()
         val p = vm.project ?: return
-        val kit = vm.tools.installed() ?: run { vm.message = "Instala primeiro as ferramentas de compilação"; return }
+        val kit = vm.tools.installed() ?: run { vm.message = tr(R.string.install_the_build_tools_first); return }
         try { withContext(Dispatchers.IO) { OfflineBuilder.libraries(app, p.root, kit, ::say) } } finally { missing = state() }
         // o editor passa a conhecer as classes novas
         vm.startAnalyzer()
@@ -144,8 +144,8 @@ class Workbench(private val vm: IdeViewModel, private val app: Application, priv
             try {
                 val n = withContext(Dispatchers.IO) { g.news(vm.store.token, seconds = 20) }
                 seen = System.currentTimeMillis(); trouble = null
-                if (n > 0) { while (busy) delay(200); refresh().join() } else if (asked) vm.message = "O histórico está em dia"
-            } catch (e: CancellationException) { throw e } catch (e: Exception) { trouble = e.message ?: "Não foi possível ver o servidor"; if (asked) vm.message = trouble }
+                if (n > 0) { while (busy) delay(200); refresh().join() } else if (asked) vm.message = tr(R.string.the_history_is_up_to_date)
+            } catch (e: CancellationException) { throw e } catch (e: Exception) { trouble = e.message ?: tr(R.string.could_not_check_the_server); if (asked) vm.message = trouble }
             finally { if (vm.project === p) seeking = false }
         }
     }
@@ -176,7 +176,7 @@ class Workbench(private val vm: IdeViewModel, private val app: Application, priv
     /** Fala com o servidor. Espera pelo [seeker], para não mexerem os dois nos mesmos ramos. */
     private fun online(files: Boolean = false, f: (Git) -> String?) = go(files) {
         val g = git ?: return@go
-        vm.saveAll(); if (seeker?.isActive == true) { progress = "A ver o servidor"; seeker?.join() }
+        vm.saveAll(); if (seeker?.isActive == true) { progress = tr(R.string.checking_the_server); seeker?.join() }
         try { attempt(g, f); seen = System.currentTimeMillis(); trouble = null } finally { if (files) vm.sync(false).join(); load() }
     }
     /** Preparar não muda o histórico: só se volta a ler o estado. */
@@ -185,55 +185,55 @@ class Workbench(private val vm: IdeViewModel, private val app: Application, priv
         vm.saveAll()
         try { attempt(g, f) } finally { status = withContext(Dispatchers.IO) { g.status() } }
     }
-    fun start() = git { it.init(); "Repositório criado neste telemóvel" }
+    fun start() = git { it.init(); tr(R.string.repository_created_on_this_phone) }
 
     fun stage(paths: List<String>) = prepare { it.stage(paths); null }
-    fun stageAll() = prepare { val n = it.stageAll(); if (n == 1) "1 ficheiro preparado" else "$n ficheiros preparados" }
+    fun stageAll() = prepare { val n = it.stageAll(); if (n == 1) tr(R.string.one_file_staged) else tr(R.string.files_staged_x, n) }
     fun unstage(paths: List<String>) = prepare { it.unstage(paths); null }
-    fun ignore(path: String) = git(true) { it.ignore(path); "${path.substringAfterLast('/')} passa a ser ignorado" }
-    fun commit(message: String, paths: Collection<String>) = git { it.commit(message, paths, vm.store.gitName, vm.store.gitEmail); "Commit feito" }
+    fun ignore(path: String) = git(true) { it.ignore(path); tr(R.string.is_now_ignored, path.substringAfterLast('/')) }
+    fun commit(message: String, paths: Collection<String>) = git { it.commit(message, paths, vm.store.gitName, vm.store.gitEmail); tr(R.string.committed) }
     /** [done] só corre se o commit ficou feito: assim a mensagem escrita nunca se perde. */
     fun commitStaged(message: String, amend: Boolean, push: Boolean, done: () -> Unit): Job {
         val f = { g: Git ->
             g.commitStaged(message, amend); scope.launch { done() }
-            if (push) { g.push(vm.store.token, progress = ::say); "Commit feito e enviado" } else if (amend) "Commit refeito" else "Commit feito"
+            if (push) { g.push(vm.store.token, progress = ::say); tr(R.string.committed_and_pushed) } else if (amend) tr(R.string.commit_amended) else tr(R.string.committed)
         }
         return if (push) online(f = f) else git(f = f)
     }
     fun discard(path: String) = git(true) { it.discard(path); null }
-    fun discardAll() = git(true) { it.discardAll(); "Tudo como no último commit" }
-    fun stash(message: String) = git(true) { it.stash(message); "Guardado de lado" }
-    fun unstash(index: Int, drop: Boolean) = git(true) { it.unstash(index, drop); "Mudanças repostas" }
+    fun discardAll() = git(true) { it.discardAll(); tr(R.string.everything_is_as_in_the_last_commit) }
+    fun stash(message: String) = git(true) { it.stash(message); tr(R.string.stashed) }
+    fun unstash(index: Int, drop: Boolean) = git(true) { it.unstash(index, drop); tr(R.string.changes_restored) }
     fun dropStash(index: Int) = git { it.dropStash(index); null }
 
     fun resolve(path: String, mine: Boolean) = git(true) { it.resolve(path, mine); null }
     fun proceed(skip: Boolean) = git(true) { it.proceed(skip) }
-    fun abort() = git(true) { it.abort(); "Operação cancelada" }
+    fun abort() = git(true) { it.abort(); tr(R.string.operation_cancelled) }
 
     /** Escolhe que histórico se vê: o de um ficheiro, o de um ramo ou, sem nada, o do ramo atual. */
     fun look(path: String? = null, branch: String? = null) {
-        if (busy) { vm.message = "Espera que a operação anterior termine"; return }
+        if (busy) { vm.message = tr(R.string.wait_for_the_previous_operation_to_finish); return }
         onlyPath = path; onlyBranch = branch?.takeIf { b -> branches.none { it.name == b && it.current } }; limit = PAGE; refresh()
     }
     fun older() { if (!busy) { limit += PAGE; refresh() } }
     fun revert(id: String) = git(true) { it.revert(id) }
     fun pick(id: String) = git(true) { it.pick(id) }
-    fun undo() = git { it.undo(); "As mudanças desse commit ficaram preparadas" }
-    fun reset(id: String, mode: Git.Reset) = git(true) { it.reset(id, mode); "Ramo em ${id.take(7)}" }
-    fun tag(name: String, id: String) = git { it.tag(name, id); "Etiqueta $name criada" }
+    fun undo() = git { it.undo(); tr(R.string.the_changes_from_that_commit_are_staged) }
+    fun reset(id: String, mode: Git.Reset) = git(true) { it.reset(id, mode); tr(R.string.branch_at_x, id.take(7)) }
+    fun tag(name: String, id: String) = git { it.tag(name, id); tr(R.string.tag_created_x, name) }
     fun deleteTag(name: String) = git { it.deleteTag(name); null }
-    fun pushTags() = online { it.pushTags(vm.store.token, ::say); "Etiquetas enviadas" }
+    fun pushTags() = online { it.pushTags(vm.store.token, ::say); tr(R.string.tags_pushed) }
 
-    fun checkout(name: String, create: Boolean) = git(!create) { it.checkout(name, create); "Ramo $name" }
-    fun branchAt(name: String, id: String) = git(true) { it.branchAt(name, id); "Ramo $name" }
+    fun checkout(name: String, create: Boolean) = git(!create) { it.checkout(name, create); tr(R.string.branch_x, name) }
+    fun branchAt(name: String, id: String) = git(true) { it.branchAt(name, id); tr(R.string.branch_x, name) }
     fun merge(name: String) = git(true) { it.merge(name) }
     fun rebase(name: String) = git(true) { it.rebase(name) }
     fun renameBranch(old: String, new: String) = git { it.renameBranch(old, new); null }
-    fun deleteBranch(name: String, force: Boolean) = git { it.deleteBranch(name, force); "Ramo $name apagado" }
-    fun deleteRemoteBranch(name: String) = online { it.deleteRemoteBranch(name, vm.store.token); "$name apagado do servidor" }
+    fun deleteBranch(name: String, force: Boolean) = git { it.deleteBranch(name, force); tr(R.string.branch_deleted_x, name) }
+    fun deleteRemoteBranch(name: String) = online { it.deleteRemoteBranch(name, vm.store.token); tr(R.string.deleted_from_the_server, name) }
 
     fun pull(rebase: Boolean) = online(true) { it.pull(vm.store.token, rebase, ::say) }
-    fun push(force: Boolean) = online { it.push(vm.store.token, force, ::say); "Enviado" }
+    fun push(force: Boolean) = online { it.push(vm.store.token, force, ::say); tr(R.string.pushed) }
     fun news() = online { it.fetch(vm.store.token, ::say) }
     fun remote(url: String, name: String) = git { it.setRemote(url, name); null }
     fun removeRemote(name: String) = git { it.removeRemote(name); null }
@@ -265,7 +265,7 @@ class Workbench(private val vm: IdeViewModel, private val app: Application, priv
     fun retry() { if (!thinking && turns.lastOrNull()?.user == true) answer() }
 
     private fun answer() {
-        val key = vm.store.aiKey ?: run { unanswered = "Não foi possível ler a chave da API. Toca em \"Apagar chave\" e volta a pô-la."; return }
+        val key = vm.store.aiKey ?: run { unanswered = tr(R.string.could_not_read_the_api_key_tap); return }
         thinking = true; live = ""; unanswered = null
         val open = vm.current?.path
         val problems = (vm.tabs.flatMap { it.problems } + vm.otherProblems).filter { it.severity == Severity.ERROR }
@@ -276,17 +276,17 @@ class Workbench(private val vm: IdeViewModel, private val app: Application, priv
                 val files = vm.allTexts; val l = turns.toList()
                 val r = withContext(Dispatchers.IO) { a.ask(l, Assistant.context(files, open, problems, log)) { s -> scope.launch { if (client === a) live = s } } }
                 if (client === a) turns.add(Assistant.Turn(false, r))
-            } catch (e: CancellationException) { throw e } catch (e: Exception) { if (client === a) unanswered = e.message ?: "Sem resposta (${e.javaClass.simpleName})" } finally { if (client === a) { thinking = false; client = null; live = "" } }
+            } catch (e: CancellationException) { throw e } catch (e: Exception) { if (client === a) unanswered = e.message ?: tr(R.string.no_answer_x, e.javaClass.simpleName) } finally { if (client === a) { thinking = false; client = null; live = "" } }
         }
     }
     fun stop() {
         val c = client ?: return
-        client = null; thinking = false; live = ""; unanswered = "Paraste a resposta."
+        client = null; thinking = false; live = ""; unanswered = tr(R.string.you_stopped_the_answer)
         scope.launch(Dispatchers.IO) { c.cancel() }
     }
     fun apply(l: List<Assistant.Proposal>) = go(true) {
         vm.rewrite(l.associate { it.path to it.code })
-        vm.message = if (l.size == 1) "${l[0].path.substringAfterLast('/')} alterado. Dá para anular se estava aberto; senão, está no histórico." else "${l.size} ficheiros alterados"
+        vm.message = if (l.size == 1) tr(R.string.changed_you_can_undo_it_if_it, l[0].path.substringAfterLast('/')) else tr(R.string.files_changed_x, l.size)
     }
 
     private companion object { const val PAGE = 100; const val FRESH = 60_000L }

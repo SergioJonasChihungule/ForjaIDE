@@ -34,28 +34,31 @@ import java.io.File
 import java.util.Locale
 
 /** Ferramentas em ecrã inteiro, equivalentes às janelas do Android Studio. */
-enum class Tool(val label: String, val about: String) {
-    HOME("Ferramentas", ""),
-    SEARCH("Procurar em todo o lado", "Ficheiros, símbolos e ações, por nome ou iniciais"),
-    REPLACE("Substituir no projeto", "Troca um texto em todos os ficheiros"),
-    INSPECT("Inspecionar código", "Erros de Compose, recursos em falta ou sem uso, permissões"),
-    TODO("TODO", "Comentários TODO, FIXME e HACK"),
-    BOOKMARKS("Marcadores", "Linhas marcadas neste projeto"),
-    RESOURCES("Recursos", "Textos, cores e imagens da app"),
-    VECTOR("Ícones vetoriais", "Milhares de ícones Material para usar no código, em drawable ou como ícone da app"),
-    COLOR("Seletor de cor", "Lê e muda a cor onde está o cursor, com o contraste"),
-    CONFIG("Estrutura do projeto", "Identificador, versões do Android e permissões"),
-    APK("Analisador de APK", "Tamanho por categoria, métodos e permissões"),
-    NEW("Novo a partir de modelo", "Ecrã, ViewModel, lista, formulário, Activity e outros, prontos a compilar"),
-    JSON("JSON para Kotlin", "Cola uma resposta de API e recebe as data classes com leitura incluída"),
-    THEME("Editor de tema", "Esquema Material 3 claro e escuro a partir de uma cor"),
-    TRANSLATE("Traduções", "Os textos da app noutras línguas, com o que falta"),
-    CRASH("Analisar erro", "Explica um stack trace e abre a linha do teu código"),
-    LIBRARIES("Bibliotecas", "Room, Hilt, Retrofit e qualquer outra do Maven, com um toque"),
-    TESTS("Testes", "Corre os testes unitários e abre os que falham"),
-    GIT("Git", "Commits, histórico, ramos, conflitos e GitHub"),
-    ASSISTANT("Assistente", "Pergunta a um modelo Claude sobre este projeto e aplica o que ele propõe"),
-    SIGN("Assinar APK ou AAB", "Chave própria e versão de publicação, sem modo de testes")
+enum class Tool(private val short: Int, private val long: Int) {
+    HOME(R.string.tools, 0),
+    SEARCH(R.string.search_everywhere, R.string.files_symbols_and_actions_by_name_or),
+    REPLACE(R.string.replace_in_project, R.string.changes_a_text_in_every_file),
+    INSPECT(R.string.inspect_code, R.string.compose_errors_missing_or_unused_resources_p),
+    TODO(R.string.todo, R.string.todo_fixme_and_hack_comments),
+    BOOKMARKS(R.string.bookmarks, R.string.bookmarked_lines_in_this_project),
+    RESOURCES(R.string.resources, R.string.texts_colors_and_images_of_the_app),
+    VECTOR(R.string.vector_icons, R.string.thousands_of_material_icons_to_use_in),
+    COLOR(R.string.color_picker, R.string.reads_and_changes_the_color_at_the),
+    CONFIG(R.string.project_structure, R.string.identifier_android_versions_and_permissions),
+    APK(R.string.apk_analyzer, R.string.size_by_category_methods_and_permissions),
+    NEW(R.string.new_from_template, R.string.screen_viewmodel_list_form_activity_and_othe),
+    JSON(R.string.json_to_kotlin, R.string.paste_an_api_response_and_get_the),
+    THEME(R.string.theme_editor, R.string.light_and_dark_material_3_scheme_from),
+    TRANSLATE(R.string.translations, R.string.the_apps_texts_in_other_languages_with),
+    CRASH(R.string.analyze_error, R.string.explains_a_stack_trace_and_opens_the),
+    LIBRARIES(R.string.libraries, R.string.room_hilt_retrofit_and_any_other_from),
+    TESTS(R.string.tests, R.string.runs_the_unit_tests_and_opens_the),
+    GIT(R.string.git, R.string.commits_history_branches_conflicts_and_githu),
+    ASSISTANT(R.string.assistant, R.string.ask_a_claude_model_about_this_project),
+    SIGN(R.string.sign_apk_or_aab, R.string.your_own_key_and_a_release_version);
+
+    val label: String get() = tr(short)
+    val about: String get() = if (long == 0) "" else tr(long)
 }
 
 class ApkReport(val title: String, val apk: Apk, val pkg: String, val version: String, val sdk: String, val permissions: List<String>)
@@ -78,7 +81,7 @@ class Studio(private val vm: IdeViewModel, private val app: Application, private
     fun show(t: Tool) {
         from = if (tool == Tool.HOME && t != Tool.HOME) Tool.HOME else null
         tool = t
-        when (t) { Tool.INSPECT -> inspect(); Tool.TODO -> go { todos = withContext(Dispatchers.Default) { Inspections.todos(vm.allTexts) } }; Tool.APK -> lastApk()?.let { analyze(it, "Última compilação") }; Tool.SIGN -> extras.loadTarget(); Tool.GIT -> work.peek(); Tool.LIBRARIES -> work.check(); else -> {} }
+        when (t) { Tool.INSPECT -> inspect(); Tool.TODO -> go { todos = withContext(Dispatchers.Default) { Inspections.todos(vm.allTexts) } }; Tool.APK -> lastApk()?.let { analyze(it, tr(R.string.latest_build)) }; Tool.SIGN -> extras.loadTarget(); Tool.GIT -> work.peek(); Tool.LIBRARIES -> work.check(); else -> {} }
     }
     fun back() { tool = from; from = null }
     fun hide() { tool = null; from = null }
@@ -106,22 +109,22 @@ class Studio(private val vm: IdeViewModel, private val app: Application, private
     private fun marksFile() = vm.project?.let { File(it.root, ".forja/marcadores.json") }
     private fun saveMarks(l: List<Bookmark>) {
         marks = l
-        try { marksFile()?.let { it.parentFile?.mkdirs(); it.writeText(Bookmark.write(l)) } } catch (e: java.io.IOException) { vm.message = "Não foi possível guardar os marcadores: ${e.message}" }
+        try { marksFile()?.let { it.parentFile?.mkdirs(); it.writeText(Bookmark.write(l)) } } catch (e: java.io.IOException) { vm.message = tr(R.string.could_not_save_the_bookmarks, e.message) }
     }
     fun toggleMark() {
         val f = vm.current ?: return
         val s = f.value.text; val n = Editing.lineOf(s, f.value.selection.start)
         val text = s.substring(Editing.lineStart(s, f.value.selection.start), Editing.lineEnd(s, f.value.selection.start)).trim()
-        if (text.isEmpty()) { vm.message = "Não dá para marcar uma linha vazia"; return }
+        if (text.isEmpty()) { vm.message = tr(R.string.an_empty_line_cannot_be_bookmarked); return }
         val old = marks.firstOrNull { it.file == f.path && it.locate(s) == n }
-        if (old != null) { saveMarks(marks - old); vm.message = "Marcador retirado da linha $n" } else { saveMarks(marks + Bookmark(f.path, n, text)); vm.message = "Linha $n marcada" }
+        if (old != null) { saveMarks(marks - old); vm.message = tr(R.string.bookmark_removed_from_line, n) } else { saveMarks(marks + Bookmark(f.path, n, text)); vm.message = tr(R.string.line_bookmarked_x, n) }
     }
     fun removeMark(b: Bookmark) = saveMarks(marks - b)
     fun openMark(b: Bookmark) {
-        val s = vm.allTexts[b.file] ?: run { vm.message = "O ficheiro já não existe"; return }
+        val s = vm.allTexts[b.file] ?: run { vm.message = tr(R.string.the_file_no_longer_exists); return }
         val n = b.locate(s)
         hide(); vm.openFile(b.file, n ?: b.line.coerceAtMost(s.count { it == '\n' } + 1))
-        if (n == null) vm.message = "A linha marcada mudou. Este era o sítio dela."
+        if (n == null) vm.message = tr(R.string.the_bookmarked_line_changed_this_is_where)
     }
 
     // ---- substituir ----
@@ -131,14 +134,14 @@ class Studio(private val vm: IdeViewModel, private val app: Application, private
         // recalcula com o texto de agora: desde a contagem pode ter mudado
         val r = countReplace(q, regex, case, with)
         vm.rewrite(r)
-        vm.message = if (r.size == 1) "1 ficheiro alterado" else "${r.size} ficheiros alterados"
+        vm.message = if (r.size == 1) tr(R.string.one_file_changed) else tr(R.string.files_changed_x, r.size)
     }
 
     // ---- recursos ----
 
     fun put(type: String, name: String, raw: String, old: Resources.Item? = null) = go {
         val path = old?.file ?: if (type == "string") Resources.STRINGS else Resources.COLORS
-        if (old == null) require(Resources.list(vm.allTexts, type).none { it.name == name }) { "Já existe $name" }
+        if (old == null) require(Resources.list(vm.allTexts, type).none { it.name == name }) { tr(R.string.already_exists_x, name) }
         vm.rewrite(mapOf(path to Resources.put(vm.allTexts[path], type, name, raw)))
     }
     fun remove(i: Resources.Item) = go { vm.rewrite(mapOf(i.file to Resources.remove(vm.allTexts[i.file] ?: return@go, i.type, i.name))) }
@@ -146,7 +149,7 @@ class Studio(private val vm: IdeViewModel, private val app: Application, private
     fun askExtract() {
         val f = vm.current ?: return
         val t = if (f.path.endsWith(".kt")) Resources.textAt(f.value.text, f.value.selection.start) else null
-        if (t == null) { vm.message = "Põe o cursor dentro de um texto entre aspas, num ficheiro Kotlin"; return }
+        if (t == null) { vm.message = tr(R.string.put_the_cursor_inside_a_quoted_text); return }
         val l = Resources.list(vm.allTexts, "string")
         extracting = (l.firstOrNull { it.value == Resources.escape(t) }?.name ?: Resources.suggestName(t, l.map { it.name }.toSet())) to t
     }
@@ -154,11 +157,11 @@ class Studio(private val vm: IdeViewModel, private val app: Application, private
         val f = vm.current ?: return@go
         val r = Resources.extract(f.value.text, f.value.selection.start, name, AppConfig.namespace(vm.allTexts))
         val old = Resources.list(vm.allTexts, "string").firstOrNull { it.name == name }
-        require(old == null || old.value == r.value) { "Já existe $name com outro texto" }
+        require(old == null || old.value == r.value) { tr(R.string.already_exists_with_another_text, name) }
         if (old == null) vm.rewrite(mapOf(Resources.STRINGS to Resources.put(vm.allTexts[Resources.STRINGS], "string", name, r.value)))
         // ao gravar pode ter passado tempo: volta a partir do texto de agora
         vm.apply(f) { e -> Resources.extract(e.text, e.start, name, AppConfig.namespace(vm.allTexts)).let { Edit(it.code, it.cursor) } }
-        vm.message = "Texto guardado em R.string.$name"
+        vm.message = tr(R.string.text_saved_in_r_string, name)
     }
 
     // ---- ícones ----
@@ -172,7 +175,7 @@ class Studio(private val vm: IdeViewModel, private val app: Application, private
         } catch (_: Exception) { emptyList() }.ifEmpty { Library.ICONS }
     }
     fun insertIcon(name: String, style: String) {
-        val f = vm.current?.takeIf { it.path.endsWith(".kt") } ?: run { vm.message = "Abre primeiro um ficheiro Kotlin"; return }
+        val f = vm.current?.takeIf { it.path.endsWith(".kt") } ?: run { vm.message = tr(R.string.open_a_kotlin_file_first); return }
         val n = member(name)
         hide()
         vm.apply(f) { e ->
@@ -185,13 +188,13 @@ class Studio(private val vm: IdeViewModel, private val app: Application, private
     fun drawable(name: String, v: ImageVector) = go {
         val n = "ic_" + name.replace(Regex("(?<=[a-z0-9])(?=[A-Z])"), "_").lowercase(Locale.ROOT)
         vm.rewrite(mapOf("app/src/main/res/drawable/$n.xml" to vectorXml(v)))
-        vm.message = "Criado R.drawable.$n"
+        vm.message = tr(R.string.created_r_drawable, n)
     }
     fun launcher(v: ImageVector, back: Long, front: Long) = go {
         val path = "app/src/main/res/drawable/ic_launcher.xml"
         vm.rewrite(mapOf(path to launcherXml(v, back, front)))
         val m = vm.allTexts[AppConfig.MANIFEST]
-        vm.message = if (m != null && "@drawable/ic_launcher\"" !in m) "Ícone criado, mas o manifesto usa outro. Muda android:icon para @drawable/ic_launcher." else "Ícone da app alterado. Aparece na próxima compilação."
+        vm.message = if (m != null && "@drawable/ic_launcher\"" !in m) tr(R.string.icon_created_but_the_manifest_uses_another) else tr(R.string.app_icon_changed_it_appears_in_the)
     }
 
     // ---- cor e configuração ----
@@ -199,11 +202,11 @@ class Studio(private val vm: IdeViewModel, private val app: Application, private
     fun colorAtCursor(): Long? = vm.current?.let { ColorCode.at(it.value.text, it.value.selection.start)?.argb }
     fun applyColor(c: Long) {
         val f = vm.current ?: return
-        if (!f.path.endsWith(".kt") && !f.path.endsWith(".xml")) { vm.message = "Só dá para usar cores em Kotlin e XML"; return }
+        if (!f.path.endsWith(".kt") && !f.path.endsWith(".xml")) { vm.message = tr(R.string.colors_can_only_be_used_in_kotlin); return }
         hide(); vm.apply(f) { ColorCode.set(it, c, f.path.endsWith(".kt")) }
     }
-    fun configure(c: AppConfig) = go { vm.rewrite(mapOf(AppConfig.GRADLE to AppConfig.write(vm.allTexts[AppConfig.GRADLE] ?: error("Falta ${AppConfig.GRADLE}"), c))); vm.message = "Configuração guardada" }
-    fun permission(name: String, on: Boolean) = go { vm.rewrite(mapOf(AppConfig.MANIFEST to AppConfig.setPermission(vm.allTexts[AppConfig.MANIFEST] ?: error("Falta ${AppConfig.MANIFEST}"), name, on))) }
+    fun configure(c: AppConfig) = go { vm.rewrite(mapOf(AppConfig.GRADLE to AppConfig.write(vm.allTexts[AppConfig.GRADLE] ?: error(tr(R.string.is_missing_x, AppConfig.GRADLE)), c))); vm.message = tr(R.string.configuration_saved) }
+    fun permission(name: String, on: Boolean) = go { vm.rewrite(mapOf(AppConfig.MANIFEST to AppConfig.setPermission(vm.allTexts[AppConfig.MANIFEST] ?: error(tr(R.string.is_missing_x, AppConfig.MANIFEST)), name, on))) }
 
     // ---- APK ----
 
@@ -211,15 +214,15 @@ class Studio(private val vm: IdeViewModel, private val app: Application, private
     fun analyzeUri(u: Uri) = go {
         busy = true
         val f = File(app.cacheDir, "analisar.apk")
-        withContext(Dispatchers.IO) { app.contentResolver.openInputStream(u)?.use { i -> f.outputStream().use { i.copyTo(it) } } ?: error("Não foi possível abrir o ficheiro") }
-        try { read(f, "APK escolhido") } finally { f.delete() }
+        withContext(Dispatchers.IO) { app.contentResolver.openInputStream(u)?.use { i -> f.outputStream().use { i.copyTo(it) } } ?: error(tr(R.string.could_not_open_the_file)) }
+        try { read(f, tr(R.string.apk_chosen)) } finally { f.delete() }
     }
     private fun analyze(f: File, title: String) = go { busy = true; read(f, title) }
     private suspend fun read(f: File, title: String) {
         report = withContext(Dispatchers.IO) {
-            val a = try { Apk.read(f) } catch (e: java.io.IOException) { throw IllegalArgumentException("O ficheiro não é um APK válido") }
+            val a = try { Apk.read(f) } catch (e: java.io.IOException) { throw IllegalArgumentException(tr(R.string.the_file_is_not_a_valid_apk)) }
             @Suppress("DEPRECATION") val i = app.packageManager.getPackageArchiveInfo(f.path, PackageManager.GET_PERMISSIONS)
-            @Suppress("DEPRECATION") ApkReport(title, a, i?.packageName ?: "?", i?.let { "${it.versionName} (${it.versionCode})" } ?: "?", i?.applicationInfo?.let { "Android API ${it.minSdkVersion} a ${it.targetSdkVersion}" } ?: "?", i?.requestedPermissions?.toList().orEmpty())
+            @Suppress("DEPRECATION") ApkReport(title, a, i?.packageName ?: "?", i?.let { "${it.versionName} (${it.versionCode})" } ?: "?", i?.applicationInfo?.let { tr(R.string.android_api_to, it.minSdkVersion, it.targetSdkVersion) } ?: "?", i?.requestedPermissions?.toList().orEmpty())
         }
     }
 }

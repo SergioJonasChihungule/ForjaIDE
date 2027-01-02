@@ -10,7 +10,7 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-enum class ThemeMode(val label: String) { SYSTEM("Sistema"), LIGHT("Claro"), DARK("Escuro") }
+enum class ThemeMode(private val text: Int) { SYSTEM(R.string.system), LIGHT(R.string.light), DARK(R.string.dark); val label: String get() = tr(text) }
 
 /** Preferências. O token do GitHub é cifrado com uma chave que não sai do Android Keystore. */
 class Store(context: Context) {

@@ -399,7 +399,7 @@ fun PairHint(vm: IdeViewModel, f: OpenFile) {
     val cs = MaterialTheme.colorScheme
     val text = f.value.text
     val pair = remember(text, f.value.selection) { matching(text, f.value.selection.start) } ?: return
-    Text("Fecha na linha ${Editing.lineOf(text, pair)}", Modifier.padding(start = 12.dp, end = 12.dp, bottom = 6.dp).clip(RoundedCornerShape(12.dp)).background(cs.surfaceContainerHigh).clickable { vm.goTo(f.path, pair) }.padding(horizontal = 12.dp, vertical = 4.dp), style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
+    Text(tr(R.string.closes_on_line, Editing.lineOf(text, pair)), Modifier.padding(start = 12.dp, end = 12.dp, bottom = 6.dp).clip(RoundedCornerShape(12.dp)).background(cs.surfaceContainerHigh).clickable { vm.goTo(f.path, pair) }.padding(horizontal = 12.dp, vertical = 4.dp), style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
 }
 
 /** O problema da linha do cursor e como resolvê-lo, sem sair do editor. */
@@ -426,12 +426,12 @@ fun SymbolBar(vm: IdeViewModel, f: OpenFile) {
         Column {
             if (vm.phase == BuildPhase.RUNNING || vm.deploying) LinearProgressIndicator(progress = { vm.progress }, modifier = Modifier.fillMaxWidth().height(3.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { vm.step(f, true) }, enabled = f.canUndo) { Icon(Icons.AutoMirrored.Filled.Undo, "Anular") }
-                IconButton(onClick = { vm.step(f, false) }, enabled = f.canRedo) { Icon(Icons.AutoMirrored.Filled.Redo, "Refazer") }
+                IconButton(onClick = { vm.step(f, true) }, enabled = f.canUndo) { Icon(Icons.AutoMirrored.Filled.Undo, tr(R.string.undo)) }
+                IconButton(onClick = { vm.step(f, false) }, enabled = f.canRedo) { Icon(Icons.AutoMirrored.Filled.Redo, tr(R.string.redo)) }
                 LazyRow(Modifier.weight(1f)) {
                     item { SymbolKey("Tab") { vm.apply(f, Editing::indent) } }
                     // num telemóvel não há Ctrl+Espaço
-                    if (f.xml) { item { SymbolKey("Sugerir") { vm.suggest(f) } }; item { SymbolKey("Explicar") { vm.describe() } } }
+                    if (f.xml) { item { SymbolKey(tr(R.string.suggest)) { vm.suggest(f) } }; item { SymbolKey(tr(R.string.explain)) { vm.describe() } } }
                     items(if (f.xml) XML_SYMBOLS else SYMBOLS) { s -> SymbolKey(s) { vm.insert(f, s) } }
                 }
             }

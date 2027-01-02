@@ -82,25 +82,25 @@ fun Root(vm: IdeViewModel) {
     }
     vm.crash?.let { t ->
         AlertDialog(
-            onDismissRequest = { vm.dismissCrash() }, title = { Text("A Forja fechou inesperadamente") },
-            text = { Column(Modifier.heightIn(max = 300.dp).verticalScroll(rememberScrollState())) { Text("O teu código foi guardado automaticamente. Detalhes do erro:"); Text(t, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) } },
-            confirmButton = { TextButton(onClick = { vm.dismissCrash() }) { Text("Continuar") } }
+            onDismissRequest = { vm.dismissCrash() }, title = { Text(tr(R.string.forja_closed_unexpectedly)) },
+            text = { Column(Modifier.heightIn(max = 300.dp).verticalScroll(rememberScrollState())) { Text(tr(R.string.your_code_was_saved_automatically_error_deta)); Text(t, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) } },
+            confirmButton = { TextButton(onClick = { vm.dismissCrash() }) { Text(tr(R.string.continue_label)) } }
         )
     }
     LaunchedEffect(DebugLink.stops) { if (vm.project != null) vm.stopped() }
     AppLog.crash?.let { t ->
         if (vm.project != null) AlertDialog(
-            onDismissRequest = { AppLog.crash = null }, title = { Text("A tua app parou") },
+            onDismissRequest = { AppLog.crash = null }, title = { Text(tr(R.string.your_app_stopped)) },
             text = { Text(t.lines().take(2).joinToString("\n"), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) },
-            confirmButton = { TextButton(onClick = { AppLog.crash = null; vm.panel = Panel.LOGCAT; t.lines().any { it.trim().startsWith("at ") && vm.openFromLog(it) } }) { Text("Ver no código") } }, dismissButton = { Row { TextButton(onClick = { AppLog.crash = null }) { Text("Fechar") }; TextButton(onClick = { AppLog.crash = null; vm.studio.extras.crash = t; vm.studio.show(Tool.CRASH) }) { Text("Explicar") } } }
+            confirmButton = { TextButton(onClick = { AppLog.crash = null; vm.panel = Panel.LOGCAT; t.lines().any { it.trim().startsWith("at ") && vm.openFromLog(it) } }) { Text(tr(R.string.view_in_code)) } }, dismissButton = { Row { TextButton(onClick = { AppLog.crash = null }) { Text(tr(R.string.close)) }; TextButton(onClick = { AppLog.crash = null; vm.studio.extras.crash = t; vm.studio.show(Tool.CRASH) }) { Text(tr(R.string.explain)) } } }
         )
     }
     if (vm.askToken) TokenDialog(vm)
     vm.askOverwrite?.let { r ->
         AlertDialog(
-            onDismissRequest = { vm.askOverwrite = null }, title = { Text("O repositório tem outro conteúdo") },
-            text = { Text("$r tem alterações que não foram feitas aqui. Continuar substitui os ficheiros pelos deste projeto num commit novo. O conteúdo atual fica no histórico do Git.") },
-            confirmButton = { TextButton(onClick = { vm.askOverwrite = null; vm.buildOnline(force = true) }) { Text("Substituir") } }, dismissButton = { TextButton(onClick = { vm.askOverwrite = null }) { Text("Cancelar") } }
+            onDismissRequest = { vm.askOverwrite = null }, title = { Text(tr(R.string.the_repository_has_different_content)) },
+            text = { Text(tr(R.string.has_changes_that_were_not_made_here, r)) },
+            confirmButton = { TextButton(onClick = { vm.askOverwrite = null; vm.buildOnline(force = true) }) { Text(tr(R.string.replace)) } }, dismissButton = { TextButton(onClick = { vm.askOverwrite = null }) { Text(tr(R.string.cancel)) } }
         )
     }
 }
@@ -119,22 +119,22 @@ private fun ProjectsScreen(vm: IdeViewModel) {
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u: Uri? -> if (u != null) vm.importProject(u) }
     Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
         Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Projetos", Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium)
-            IconButton(onClick = { terminal = true }) { Icon(Icons.Default.Terminal, "Terminal") }
-            IconButton(onClick = { settings = true }) { Icon(Icons.Default.Settings, "Definições") }
+            Text(tr(R.string.projects), Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium)
+            IconButton(onClick = { terminal = true }) { Icon(Icons.Default.Terminal, tr(R.string.terminal)) }
+            IconButton(onClick = { settings = true }) { Icon(Icons.Default.Settings, tr(R.string.settings)) }
         }
         Row(Modifier.padding(vertical = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Button(onClick = { creating = true }) { Icon(Icons.Default.Add, null); Spacer(Modifier.width(8.dp)); Text("Novo projeto") }
-            OutlinedButton(onClick = { pick.launch(arrayOf("application/zip", "application/octet-stream", "application/x-zip-compressed")) }) { Icon(Icons.Default.FileDownload, null); Spacer(Modifier.width(8.dp)); Text("Importar ZIP") }
+            Button(onClick = { creating = true }) { Icon(Icons.Default.Add, null); Spacer(Modifier.width(8.dp)); Text(tr(R.string.new_project)) }
+            OutlinedButton(onClick = { pick.launch(arrayOf("application/zip", "application/octet-stream", "application/x-zip-compressed")) }) { Icon(Icons.Default.FileDownload, null); Spacer(Modifier.width(8.dp)); Text(tr(R.string.import_zip)) }
         }
-        Row(Modifier.padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) { TextButton(onClick = { cloning = true }, enabled = vm.cloning == null) { Text("Clonar do GitHub") }; vm.cloning?.let { CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp); Text(it, Modifier.padding(start = 8.dp), style = MaterialTheme.typography.bodySmall) } }
-        if (!vm.toolsReady) TextButton(onClick = { vm.openSetup() }) { Text("Instalar as ferramentas para compilar neste telemóvel") }
-        if (vm.projects.isEmpty()) Text("Ainda não tens projetos. Cria um a partir de um modelo ou importa um ZIP do Android Studio.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(Modifier.padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) { TextButton(onClick = { cloning = true }, enabled = vm.cloning == null) { Text(tr(R.string.clone_from_github)) }; vm.cloning?.let { CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp); Text(it, Modifier.padding(start = 8.dp), style = MaterialTheme.typography.bodySmall) } }
+        if (!vm.toolsReady) TextButton(onClick = { vm.openSetup() }) { Text(tr(R.string.install_the_tools_to_build_on_this)) }
+        if (vm.projects.isEmpty()) Text(tr(R.string.you_have_no_projects_yet_create_one), color = MaterialTheme.colorScheme.onSurfaceVariant)
         LazyColumn(Modifier.fillMaxSize()) {
             items(vm.projects, key = { it.root.path }) { p ->
                 ListItem(
-                    headlineContent = { Text(p.name) }, supportingContent = { Text("Aberto em " + DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(p.root.lastModified()))) },
-                    trailingContent = { IconButton(onClick = { deleting = p }) { Icon(Icons.Default.Delete, "Apagar ${p.name}") } }, modifier = Modifier.clickable { vm.open(p) }
+                    headlineContent = { Text(p.name) }, supportingContent = { Text(tr(R.string.opened_on) + DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(p.root.lastModified()))) },
+                    trailingContent = { IconButton(onClick = { deleting = p }) { Icon(Icons.Default.Delete, tr(R.string.delete_x_2, p.name)) } }, modifier = Modifier.clickable { vm.open(p) }
                 )
                 HorizontalDivider()
             }
@@ -144,44 +144,44 @@ private fun ProjectsScreen(vm: IdeViewModel) {
     if (cloning) {
         var u by remember { mutableStateOf("") }
         AlertDialog(
-            onDismissRequest = { cloning = false }, title = { Text("Clonar repositório") },
-            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { OutlinedTextField(value = u, onValueChange = { u = it }, singleLine = true, label = { Text("Endereço ou dono/nome") }); Text(if (vm.store.login.isEmpty()) "Para repositórios privados, liga primeiro o GitHub nas Definições." else "Com a tua ligação ao GitHub, também funciona com os privados.", style = MaterialTheme.typography.bodySmall) } },
-            confirmButton = { TextButton(onClick = { cloning = false; vm.clone(u) }, enabled = '/' in u) { Text("Clonar") } }, dismissButton = { TextButton(onClick = { cloning = false }) { Text("Cancelar") } }
+            onDismissRequest = { cloning = false }, title = { Text(tr(R.string.clone_repository)) },
+            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { OutlinedTextField(value = u, onValueChange = { u = it }, singleLine = true, label = { Text(tr(R.string.address_or_owner_name)) }); Text(if (vm.store.login.isEmpty()) tr(R.string.for_private_repositories_connect_github_in_s) else tr(R.string.with_your_github_connection_it_works_with), style = MaterialTheme.typography.bodySmall) } },
+            confirmButton = { TextButton(onClick = { cloning = false; vm.clone(u) }, enabled = '/' in u) { Text(tr(R.string.clone)) } }, dismissButton = { TextButton(onClick = { cloning = false }) { Text(tr(R.string.cancel)) } }
         )
     }
     deleting?.let { p ->
         AlertDialog(
-            onDismissRequest = { deleting = null }, title = { Text("Apagar ${p.name}?") }, text = { Text("Os ficheiros são apagados deste telemóvel e não podem ser recuperados aqui. Um repositório no GitHub não é afetado.") },
-            confirmButton = { TextButton(onClick = { deleting = null; vm.deleteProject(p) }) { Text("Apagar projeto") } }, dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancelar") } }
+            onDismissRequest = { deleting = null }, title = { Text(tr(R.string.delete_x, p.name)) }, text = { Text(tr(R.string.the_files_are_deleted_from_this_phone)) },
+            confirmButton = { TextButton(onClick = { deleting = null; vm.deleteProject(p) }) { Text(tr(R.string.delete_project)) } }, dismissButton = { TextButton(onClick = { deleting = null }) { Text(tr(R.string.cancel)) } }
         )
     }
 }
 
 @Composable
 private fun SettingsDialog(vm: IdeViewModel, onClose: () -> Unit) {
-    AlertDialog(onDismissRequest = onClose, title = { Text("Definições") }, text = { SettingsContent(vm, Modifier.verticalScroll(rememberScrollState()), onClose) }, confirmButton = { TextButton(onClick = onClose) { Text("Fechar") } })
+    AlertDialog(onDismissRequest = onClose, title = { Text(tr(R.string.settings)) }, text = { SettingsContent(vm, Modifier.verticalScroll(rememberScrollState()), onClose) }, confirmButton = { TextButton(onClick = onClose) { Text(tr(R.string.close)) } })
 }
 
 /** As definições da Forja, na janela da lista de projetos e no menu lateral. [leave] fecha a janela antes de abrir outra. */
 @Composable
 internal fun SettingsContent(vm: IdeViewModel, modifier: Modifier, leave: () -> Unit) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Tema", style = MaterialTheme.typography.titleSmall)
+        Text(tr(R.string.theme), style = MaterialTheme.typography.titleSmall)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { ThemeMode.entries.forEach { t -> FilterChip(selected = vm.theme == t, onClick = { vm.chooseTheme(t) }, label = { Text(t.label) }) } }
-        Text("Letra do editor: ${vm.fontSize}", style = MaterialTheme.typography.titleSmall)
+        Text(tr(R.string.editor_font_size, vm.fontSize), style = MaterialTheme.typography.titleSmall)
         Slider(value = vm.fontSize.toFloat(), onValueChange = { vm.chooseFont(it.toInt()) }, valueRange = 9f..24f)
-        Text("Projetos", style = MaterialTheme.typography.titleSmall)
+        Text(tr(R.string.projects), style = MaterialTheme.typography.titleSmall)
         val ask = rememberStorageRequest { vm.storageAnswered() }
-        Text(if (vm.storage) "Os projetos novos ficam na pasta ForjaProjetos da memória do telemóvel." else "Os projetos ficam dentro da app e são apagados se a desinstalares.")
+        Text(if (vm.storage) tr(R.string.new_projects_go_to_the_forjaprojetos_folder) else tr(R.string.projects_are_kept_inside_the_app_and))
         if (!vm.fullStorage) {
-            TextButton(onClick = { ask() }) { Text("Dar acesso a todos os ficheiros") }
+            TextButton(onClick = { ask() }) { Text(tr(R.string.allow_access_to_all_files)) }
         }
-        Row(verticalAlignment = Alignment.CenterVertically) { var on by remember { mutableStateOf(vm.store.openAfter) }; Text("Abrir a app depois de instalar", Modifier.weight(1f)); Switch(on, { on = it; vm.store.openAfter = it }) }
+        Row(verticalAlignment = Alignment.CenterVertically) { var on by remember { mutableStateOf(vm.store.openAfter) }; Text(tr(R.string.open_the_app_after_installing), Modifier.weight(1f)); Switch(on, { on = it; vm.store.openAfter = it }) }
         Text("GitHub", style = MaterialTheme.typography.titleSmall)
         // o nome está guardado fora do estado do Compose: lê-se outra vez quando a ligação muda
         val login = remember(vm.askToken, vm.message) { vm.store.login }
-        Text(if (login.isEmpty()) "Sem ligação. Só é preciso para compilar no GitHub." else "Ligado como $login")
-        Row { TextButton(onClick = { leave(); vm.askToken = true }) { Text(if (login.isEmpty()) "Ligar" else "Mudar token") }; if (login.isNotEmpty()) TextButton(onClick = { vm.disconnect(); leave() }) { Text("Desligar") } }
+        Text(if (login.isEmpty()) tr(R.string.not_connected_only_needed_to_build_on) else tr(R.string.connected_as_x, login))
+        Row { TextButton(onClick = { leave(); vm.askToken = true }) { Text(if (login.isEmpty()) tr(R.string.connect) else tr(R.string.change_token)) }; if (login.isNotEmpty()) TextButton(onClick = { vm.disconnect(); leave() }) { Text(tr(R.string.disconnect)) } }
     }
 }
 
@@ -192,25 +192,25 @@ private fun TokenDialog(vm: IdeViewModel) {
     val clip = androidx.compose.ui.platform.LocalClipboardManager.current
     val ctx = LocalContext.current
     AlertDialog(
-        onDismissRequest = { vm.closeToken() }, title = { Text("Ligar ao GitHub") },
+        onDismissRequest = { vm.closeToken() }, title = { Text(tr(R.string.connect_to_github)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Isto é opcional: o botão de compilar já funciona sem GitHub. Aqui o APK é compilado pelo GitHub Actions, num repositório privado teu. Precisas de um token clássico com as permissões repo e workflow.")
+                Text(tr(R.string.this_is_optional_the_build_button_already))
                 // substitui o que lá estiver: colar à mão juntava o novo ao antigo
-                OutlinedButton(onClick = { clip.getText()?.let { t = it.text.trim(); vm.connectError = null } }, enabled = !vm.connecting) { Text("Colar token") }
-                TextButton(onClick = { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/settings/tokens/new?scopes=repo,workflow&description=Forja"))) }) { Text("Criar token no GitHub") }
+                OutlinedButton(onClick = { clip.getText()?.let { t = it.text.trim(); vm.connectError = null } }, enabled = !vm.connecting) { Text(tr(R.string.paste_token)) }
+                TextButton(onClick = { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/settings/tokens/new?scopes=repo,workflow&description=Forja"))) }) { Text(tr(R.string.create_token_on_github)) }
                 OutlinedTextField(
                     value = t, onValueChange = { t = it; vm.connectError = null }, label = { Text("Token") }, singleLine = !visible, enabled = !vm.connecting,
-                    trailingIcon = { TextButton(onClick = { visible = !visible }) { Text(if (visible) "Esconder" else "Ver") } },
-                    isError = vm.connectError != null, supportingText = (vm.connectError ?: if (t.isEmpty()) null else "${t.length} caracteres").let { e -> if (e == null) null else { { Text(e) } } },
+                    trailingIcon = { TextButton(onClick = { visible = !visible }) { Text(if (visible) tr(R.string.hide) else tr(R.string.show_2)) } },
+                    isError = vm.connectError != null, supportingText = (vm.connectError ?: if (t.isEmpty()) null else tr(R.string.characters_x, t.length)).let { e -> if (e == null) null else { { Text(e) } } },
                     visualTransformation = if (visible) androidx.compose.ui.text.input.VisualTransformation.None else PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { if (t.isNotBlank()) vm.connect(t) })
                 )
                 if (vm.connecting) LinearProgressIndicator(Modifier.fillMaxWidth())
-                Text("Fica cifrado neste telemóvel e só é enviado para o GitHub. Compilar em repositórios privados gasta os minutos de Actions da tua conta.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(tr(R.string.it_is_encrypted_on_this_phone_and), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         },
-        confirmButton = { TextButton(onClick = { vm.connect(t) }, enabled = t.isNotBlank() && !vm.connecting) { Text(if (vm.connecting) "A ligar…" else "Ligar") } }, dismissButton = { TextButton(onClick = { vm.closeToken() }) { Text("Cancelar") } }
+        confirmButton = { TextButton(onClick = { vm.connect(t) }, enabled = t.isNotBlank() && !vm.connecting) { Text(if (vm.connecting) tr(R.string.connecting_2) else tr(R.string.connect)) } }, dismissButton = { TextButton(onClick = { vm.closeToken() }) { Text(tr(R.string.cancel)) } }
     )
 }
 
@@ -265,7 +265,7 @@ private fun Work(vm: IdeViewModel, wide: Boolean, modifier: Modifier, openTree: 
         LaunchedEffect(floats) { if (!floats) vm.cover = 0 }
         Column(Modifier.weight(1f).onSizeChanged { sheet.area = it.height }) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            val editor: @Composable (Modifier) -> Unit = { m -> if (f == null) Box(m, contentAlignment = Alignment.Center) { Text("Abre um ficheiro na árvore do projeto.") } else key(f) { Editor(vm, f, m) } }
+            val editor: @Composable (Modifier) -> Unit = { m -> if (f == null) Box(m, contentAlignment = Alignment.Center) { Text(tr(R.string.open_a_file_in_the_project_tree)) } else key(f) { Editor(vm, f, m) } }
             when {
                 vm.mode == Mode.DESIGN -> PreviewPane(vm, Modifier.fillMaxSize())
                 vm.mode == Mode.SPLIT && isKt && wide -> Row(Modifier.fillMaxSize()) { editor(Modifier.weight(1.3f).fillMaxHeight()); VerticalDivider(); PreviewPane(vm, Modifier.weight(1f).fillMaxHeight()) }
@@ -280,9 +280,9 @@ private fun Work(vm: IdeViewModel, wide: Boolean, modifier: Modifier, openTree: 
         }
     }
     vm.current?.let { f -> if (surrounding) SurroundDialog(vm, f) { surrounding = false } }
-    if (line) NameDialog("Ir para a linha", "", "Ir", { line = false }, "Número") { n -> n.toIntOrNull()?.let { vm.goToLine(it) } }
-    vm.quickInfo?.let { t -> AlertDialog(onDismissRequest = { vm.quickInfo = null }, title = { Text("Informação") }, text = { Text(t, Modifier.verticalScroll(rememberScrollState()), fontFamily = FontFamily.Monospace) }, confirmButton = { TextButton(onClick = { vm.quickInfo = null }) { Text("Fechar") } }) }
-    renaming?.let { old -> NameDialog("Mudar o nome de $old em todo o projeto", old, "Mudar nome", { renaming = null }) { vm.rename(old, it) } }
+    if (line) NameDialog(tr(R.string.go_to_line), "", tr(R.string.go), { line = false }, tr(R.string.number)) { n -> n.toIntOrNull()?.let { vm.goToLine(it) } }
+    vm.quickInfo?.let { t -> AlertDialog(onDismissRequest = { vm.quickInfo = null }, title = { Text(tr(R.string.information)) }, text = { Text(t, Modifier.verticalScroll(rememberScrollState()), fontFamily = FontFamily.Monospace) }, confirmButton = { TextButton(onClick = { vm.quickInfo = null }) { Text(tr(R.string.close)) } }) }
+    renaming?.let { old -> NameDialog(tr(R.string.rename_across_the_project, old), old, tr(R.string.rename), { renaming = null }) { vm.rename(old, it) } }
 }
 
 @Composable
@@ -298,61 +298,61 @@ private fun Bar(vm: IdeViewModel, wide: Boolean, openTree: () -> Unit, onRename:
         val each = if (wide) Modifier else Modifier.weight(1f)
         @Composable fun Act(icon: ImageVector, label: String, on: Boolean = true, tint: Color = colors.onSurface, go: () -> Unit) =
             IconButton(onClick = go, modifier = each, enabled = on) { Icon(icon, label, tint = if (on) tint else colors.onSurface.copy(alpha = 0.38f)) }
-        if (wide) Act(Icons.AutoMirrored.Filled.ArrowBack, "Voltar aos projetos") { vm.close() } else Act(Icons.Default.Menu, "Ficheiros") { openTree() }
+        if (wide) Act(Icons.AutoMirrored.Filled.ArrowBack, tr(R.string.back_to_projects)) { vm.close() } else Act(Icons.Default.Menu, tr(R.string.files)) { openTree() }
         if (wide) Text(p.name, Modifier.weight(1f).padding(horizontal = 12.dp), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         val busy = vm.phase == BuildPhase.RUNNING || vm.deploying
-        Act(if (busy) Icons.Default.Stop else Icons.Outlined.PlayArrow, if (busy) "Parar a compilação" else if (vm.console) "Compilar e correr" else "Compilar e instalar", !vm.deploying, if (busy) colors.error else LocalCode.current.play) { if (vm.phase == BuildPhase.RUNNING) vm.cancelBuild() else vm.build() }
+        Act(if (busy) Icons.Default.Stop else Icons.Outlined.PlayArrow, if (busy) tr(R.string.stop_the_build) else if (vm.console) tr(R.string.build_and_run) else tr(R.string.build_and_install), !vm.deploying, if (busy) colors.error else LocalCode.current.play) { if (vm.phase == BuildPhase.RUNNING) vm.cancelBuild() else vm.build() }
         // as três vistas, cada uma a um toque; um programa de consola não tem ecrã para mostrar
-        if (!vm.console) listOf(Triple(Mode.DESIGN, Icons.Default.Palette, "Design"), Triple(Mode.SPLIT, Icons.Outlined.SmartDisplay, "Dividir"), Triple(Mode.CODE, Icons.Outlined.EditNote, "Código")).forEach { (m, icon, label) ->
+        if (!vm.console) listOf(Triple(Mode.DESIGN, Icons.Default.Palette, tr(R.string.design)), Triple(Mode.SPLIT, Icons.Outlined.SmartDisplay, tr(R.string.split)), Triple(Mode.CODE, Icons.Outlined.EditNote, tr(R.string.code))).forEach { (m, icon, label) ->
             val on = vm.mode == m
             IconButton(onClick = { vm.mode = m }, modifier = each.semantics { selected = on }) { Icon(icon, label, tint = if (on) colors.primary else colors.onSurface) }
         }
-        Act(Icons.Default.Search, "Procurar no ficheiro", f != null) { vm.finding = !vm.finding; if (vm.mode == Mode.DESIGN) vm.mode = Mode.CODE }
-        Act(Icons.Default.Sync, "Sincronizar o projeto") { vm.sync() }
-        Act(Icons.Outlined.AppSettingsAlt, "Ferramentas") { vm.studio.show(Tool.HOME) }
+        Act(Icons.Default.Search, tr(R.string.find_in_file), f != null) { vm.finding = !vm.finding; if (vm.mode == Mode.DESIGN) vm.mode = Mode.CODE }
+        Act(Icons.Default.Sync, tr(R.string.sync_project)) { vm.sync() }
+        Act(Icons.Outlined.AppSettingsAlt, tr(R.string.tools)) { vm.studio.show(Tool.HOME) }
         Box(each, contentAlignment = Alignment.Center) {
-            IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "Mais ações") }
+            IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, tr(R.string.more_actions)) }
             DropdownMenu(menu, { menu = false }) {
                 @Composable fun It(l: String, on: Boolean = true, go: () -> Unit) = DropdownMenuItem(text = { Text(l) }, onClick = { menu = false; go() }, enabled = on)
-                if (!vm.console) It("Abrir a app") { vm.launchApp() }
-                if (vm.console) It("Argumentos do programa") { arguments = true }
+                if (!vm.console) It(tr(R.string.open_the_app)) { vm.launchApp() }
+                if (vm.console) It(tr(R.string.program_arguments)) { arguments = true }
                 HorizontalDivider()
                 if (f != null) {
-                    It("Anular", f.canUndo) { vm.step(f, true) }
-                    It("Refazer", f.canRedo) { vm.step(f, false) }
+                    It(tr(R.string.undo), f.canUndo) { vm.step(f, true) }
+                    It(tr(R.string.redo), f.canRedo) { vm.step(f, false) }
                     HorizontalDivider()
-                    It("Formatar código") { vm.format(f) }
-                    It("Importar o que falta") { vm.fixImports(f) }
-                    It("Organizar imports", f.path.endsWith(".kt")) { vm.apply(f) { e -> val t = Editing.optimizeImports(e.text); e.copy(text = t, start = (e.start + t.length - e.text.length).coerceIn(0, t.length), end = (e.start + t.length - e.text.length).coerceIn(0, t.length)) } }
-                    It("Problema seguinte", f.problems.isNotEmpty()) { vm.nextProblem(f) }
+                    It(tr(R.string.format_code)) { vm.format(f) }
+                    It(tr(R.string.import_what_is_missing)) { vm.fixImports(f) }
+                    It(tr(R.string.organize_imports), f.path.endsWith(".kt")) { vm.apply(f) { e -> val t = Editing.optimizeImports(e.text); e.copy(text = t, start = (e.start + t.length - e.text.length).coerceIn(0, t.length), end = (e.start + t.length - e.text.length).coerceIn(0, t.length)) } }
+                    It(tr(R.string.next_problem), f.problems.isNotEmpty()) { vm.nextProblem(f) }
                     HorizontalDivider()
-                    It("Procurar no ficheiro") { vm.finding = true }
-                    It("Ir para a linha") { onLine() }
-                    It("Ir para a definição") { vm.goToDefinition() }
-                    It("Procurar utilizações") { vm.findUsages() }
-                    It(if (f.xml) "Explicar este atributo" else "Ver tipo e assinatura") { vm.describe() }
+                    It(tr(R.string.find_in_file)) { vm.finding = true }
+                    It(tr(R.string.go_to_line)) { onLine() }
+                    It(tr(R.string.go_to_definition)) { vm.goToDefinition() }
+                    It(tr(R.string.find_usages)) { vm.findUsages() }
+                    It(if (f.xml) tr(R.string.explain_this_attribute) else tr(R.string.see_type_and_signature)) { vm.describe() }
                     HorizontalDivider()
-                    It("Envolver com…") { onSurround() }
-                    It("Extrair para variável", f.value.selection.start != f.value.selection.end) { vm.apply(f, Editing::extractVariable) }
-                    It("Alargar a seleção") { vm.apply(f, Editing::expand) }
-                    It("Mudar nome", vm.word() != null) { onRename() }
+                    It(tr(R.string.surround_with_2)) { onSurround() }
+                    It(tr(R.string.extract_to_variable), f.value.selection.start != f.value.selection.end) { vm.apply(f, Editing::extractVariable) }
+                    It(tr(R.string.expand_selection)) { vm.apply(f, Editing::expand) }
+                    It(tr(R.string.rename), vm.word() != null) { onRename() }
                     HorizontalDivider()
-                    It("Extrair texto para recurso", f.path.endsWith(".kt")) { vm.studio.askExtract() }
-                    It("Escolher cor") { vm.studio.show(Tool.COLOR) }
-                    It("Pôr ou tirar marcador") { vm.studio.toggleMark() }
+                    It(tr(R.string.extract_text_to_resource), f.path.endsWith(".kt")) { vm.studio.askExtract() }
+                    It(tr(R.string.pick_color)) { vm.studio.show(Tool.COLOR) }
+                    It(tr(R.string.add_or_remove_bookmark)) { vm.studio.toggleMark() }
                     HorizontalDivider()
-                    It("Comentar linha") { vm.comment(f) }
-                    It("Duplicar linha") { vm.apply(f, Editing::duplicateLine) }
-                    It("Apagar linha") { vm.apply(f, Editing::deleteLine) }
-                    It("Mover linha para cima") { vm.apply(f) { Editing.moveLine(it, true) } }
-                    It("Mover linha para baixo") { vm.apply(f) { Editing.moveLine(it, false) } }
+                    It(tr(R.string.comment_line)) { vm.comment(f) }
+                    It(tr(R.string.duplicate_line)) { vm.apply(f, Editing::duplicateLine) }
+                    It(tr(R.string.delete_line)) { vm.apply(f, Editing::deleteLine) }
+                    It(tr(R.string.move_line_up)) { vm.apply(f) { Editing.moveLine(it, true) } }
+                    It(tr(R.string.move_line_down)) { vm.apply(f) { Editing.moveLine(it, false) } }
                     HorizontalDivider()
                 }
-                if (!vm.console) It("Informações da app no telemóvel") { vm.appDetails() }
-                if (!vm.console) It("Desinstalar a app") { vm.uninstallApp() }
-                if (!vm.console) It("Compilar no GitHub", vm.phase != BuildPhase.RUNNING) { vm.buildOnline() }
-                It("Exportar ZIP") { export.launch(p.name + ".zip") }
-                It("Fechar projeto") { vm.close() }
+                if (!vm.console) It(tr(R.string.app_info_on_the_phone)) { vm.appDetails() }
+                if (!vm.console) It(tr(R.string.uninstall_the_app)) { vm.uninstallApp() }
+                if (!vm.console) It(tr(R.string.build_on_github), vm.phase != BuildPhase.RUNNING) { vm.buildOnline() }
+                It(tr(R.string.export_zip)) { export.launch(p.name + ".zip") }
+                It(tr(R.string.close_project)) { vm.close() }
             }
         }
     }
@@ -373,7 +373,7 @@ private fun Tabs(vm: IdeViewModel) {
                     LaunchedEffect(on) { if (on) show.bringIntoView() }
                     val color = if (f.problems.any { it.severity == Severity.ERROR }) cs.error else if (on) cs.primary else cs.onSurfaceVariant
                     Box(Modifier.bringIntoViewRequester(show)) {
-                        Column(Modifier.width(IntrinsicSize.Max).combinedClickable(onClickLabel = if (on) "Opções do separador" else "Abrir", onLongClick = { menu = true }) { if (on) menu = true else vm.openFile(f.path) }.semantics { selected = on }) {
+                        Column(Modifier.width(IntrinsicSize.Max).combinedClickable(onClickLabel = if (on) tr(R.string.tab_options) else tr(R.string.open), onLongClick = { menu = true }) { if (on) menu = true else vm.openFile(f.path) }.semantics { selected = on }) {
                             Row(Modifier.height(45.dp).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Icon(fileLook(f.name, f.path).first, null, Modifier.size(20.dp), tint = color)
                                 Text(f.name + if (f.dirty) " •" else "", Modifier.padding(start = 8.dp), style = MaterialTheme.typography.titleSmall, maxLines = 1, color = color)
@@ -381,24 +381,24 @@ private fun Tabs(vm: IdeViewModel) {
                             Box(Modifier.fillMaxWidth().padding(horizontal = 10.dp).height(3.dp).background(if (on) color else Color.Transparent, RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp)))
                         }
                         DropdownMenu(menu, { menu = false }) {
-                            DropdownMenuItem(text = { Text("Fechar") }, onClick = { menu = false; vm.closeTab(f) })
-                            DropdownMenuItem(text = { Text("Fechar os outros") }, onClick = { menu = false; vm.closeOthers(f) }, enabled = vm.tabs.size > 1)
-                            DropdownMenuItem(text = { Text("Fechar todos") }, onClick = { menu = false; vm.closeTabs() })
+                            DropdownMenuItem(text = { Text(tr(R.string.close)) }, onClick = { menu = false; vm.closeTab(f) })
+                            DropdownMenuItem(text = { Text(tr(R.string.close_others)) }, onClick = { menu = false; vm.closeOthers(f) }, enabled = vm.tabs.size > 1)
+                            DropdownMenuItem(text = { Text(tr(R.string.close_all)) }, onClick = { menu = false; vm.closeTabs() })
                         }
                     }
                 }
             }
         }
-        IconButton(onClick = { vm.studio.show(Tool.SEARCH) }) { Icon(Icons.AutoMirrored.Filled.ManageSearch, "Procurar em todo o lado", tint = cs.onSurfaceVariant) }
+        IconButton(onClick = { vm.studio.show(Tool.SEARCH) }) { Icon(Icons.AutoMirrored.Filled.ManageSearch, tr(R.string.search_everywhere), tint = cs.onSurfaceVariant) }
     }
 }
 
 @Composable
-internal fun NameDialog(title: String, initial: String, confirm: String, onClose: () -> Unit, label: String = "Nome", onOk: (String) -> Unit) {
+internal fun NameDialog(title: String, initial: String, confirm: String, onClose: () -> Unit, label: String = tr(R.string.name), onOk: (String) -> Unit) {
     var s by remember { mutableStateOf(initial) }
     AlertDialog(
         onDismissRequest = onClose, title = { Text(title) }, text = { OutlinedTextField(value = s, onValueChange = { s = it }, singleLine = true, label = { Text(label) }) },
-        confirmButton = { TextButton(onClick = { onOk(s.trim()); onClose() }, enabled = s.isNotBlank()) { Text(confirm) } }, dismissButton = { TextButton(onClick = onClose) { Text("Cancelar") } }
+        confirmButton = { TextButton(onClick = { onOk(s.trim()); onClose() }, enabled = s.isNotBlank()) { Text(confirm) } }, dismissButton = { TextButton(onClick = onClose) { Text(tr(R.string.cancel)) } }
     )
 }
 
@@ -410,24 +410,24 @@ private fun ArgumentsDialog(vm: IdeViewModel, onClose: () -> Unit) {
     val error = list.exceptionOrNull()?.message
     val code = vm.mainFile()?.let { vm.allTexts[it] }
     AlertDialog(
-        onDismissRequest = onClose, title = { Text("Argumentos do programa") },
+        onDismissRequest = onClose, title = { Text(tr(R.string.program_arguments)) },
         // como em NewDialog: senão o teclado tapava os botões em ecrãs pequenos
         properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false), modifier = Modifier.safeDrawingPadding().padding(horizontal = 24.dp, vertical = 8.dp),
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
-                    value = s, onValueChange = { s = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Separados por espaços") }, isError = error != null, supportingText = { Text(error ?: "Usa aspas se um argumento tiver espaços") },
+                    value = s, onValueChange = { s = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text(tr(R.string.separated_by_spaces)) }, isError = error != null, supportingText = { Text(error ?: tr(R.string.use_quotes_if_an_argument_has_spaces)) },
                     keyboardOptions = KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.None, autoCorrectEnabled = false)
                 )
                 list.getOrNull()?.forEachIndexed { i, x -> Text("args[$i] = \"$x\"", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodyMedium) }
                 if (code != null && !pt.forja.core.Console.takesArgs(code)) {
-                    Text("Este main não recebe argumentos.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    TextButton(onClick = { vm.addArgs() }) { Text("Acrescentar args ao main") }
+                    Text(tr(R.string.this_main_does_not_take_arguments), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    TextButton(onClick = { vm.addArgs() }) { Text(tr(R.string.add_args_to_main)) }
                 }
             }
         },
-        confirmButton = { TextButton(onClick = { vm.arguments = s; onClose(); vm.build() }, enabled = error == null && vm.phase != BuildPhase.RUNNING) { Text("Correr") } },
-        dismissButton = { Row { TextButton(onClick = onClose) { Text("Cancelar") }; TextButton(onClick = { vm.arguments = s; onClose() }, enabled = error == null) { Text("Guardar") } } }
+        confirmButton = { TextButton(onClick = { vm.arguments = s; onClose(); vm.build() }, enabled = error == null && vm.phase != BuildPhase.RUNNING) { Text(tr(R.string.run)) } },
+        dismissButton = { Row { TextButton(onClick = onClose) { Text(tr(R.string.cancel)) }; TextButton(onClick = { vm.arguments = s; onClose() }, enabled = error == null) { Text(tr(R.string.save)) } } }
     )
 }
 
@@ -464,7 +464,7 @@ private fun Panels(vm: IdeViewModel, sheet: Sheet, ime: Boolean, saved: Saveable
         saved.SaveableStateProvider(p) {
             Box(Modifier.fillMaxWidth().weight(1f)) {
                 when (p) {
-                    Panel.PROBLEMS -> Column { Text(vm.analyzer.state.label, Modifier.padding(horizontal = 12.dp, vertical = 4.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant); if (fixable(problems)) TextButton(onClick = { vm.fixAll() }) { Text("Corrigir tudo") }; ProblemList(vm, problems.sortedBy { it.severity }, "Sem problemas.") }
+                    Panel.PROBLEMS -> Column { Text(vm.analyzer.state.label, Modifier.padding(horizontal = 12.dp, vertical = 4.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant); if (fixable(problems)) TextButton(onClick = { vm.fixAll() }) { Text(tr(R.string.fix_all)) }; ProblemList(vm, problems.sortedBy { it.severity }, tr(R.string.no_problems)) }
                     Panel.SEARCH -> SearchPanel(vm)
                     Panel.STRUCTURE -> LazyColumn { items(vm.structure) { s -> Column(Modifier.fillMaxWidth().clickable { vm.goTo(s.file, s.pos) }.padding(start = (12 + s.depth * 16).dp, top = 6.dp, bottom = 6.dp, end = 12.dp)) { Text(s.name, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodyMedium); Text("${s.kind} ${s.detail}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) } } }
                     Panel.BUILD -> BuildPanel(vm)
@@ -487,7 +487,7 @@ private fun ProblemList(vm: IdeViewModel, l: List<Problem>, empty: String) {
             Column(Modifier.fillMaxWidth().clickable(enabled = p.file.isNotEmpty()) { vm.openFile(p.file, p.line) }.padding(vertical = 4.dp)) {
                 Column(Modifier.padding(horizontal = 12.dp)) {
                     Text(p.message, style = MaterialTheme.typography.bodyMedium, color = LocalCode.current[p.severity])
-                    if (p.file.isNotEmpty()) Text("${p.file.substringAfterLast('/')}, linha ${p.line}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (p.file.isNotEmpty()) Text(tr(R.string.line_x_2, p.file.substringAfterLast('/'), p.line), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 if (p.fixes.isNotEmpty()) FixChips(p.fixes.map { p to it }, vm::fix)
             }
@@ -513,10 +513,10 @@ private fun SearchPanel(vm: IdeViewModel) {
     LaunchedEffect(q, regex, case) { if (q.isNotEmpty()) { kotlinx.coroutines.delay(200); vm.search(q, regex, case) } }
     Column {
         Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(value = q, onValueChange = { q = it }, modifier = Modifier.weight(1f), singleLine = true, placeholder = { Text("Procurar no projeto") })
+            OutlinedTextField(value = q, onValueChange = { q = it }, modifier = Modifier.weight(1f), singleLine = true, placeholder = { Text(tr(R.string.search_in_project)) })
             FilterChip(selected = case, onClick = { case = !case }, label = { Text("Aa") }); FilterChip(selected = regex, onClick = { regex = !regex }, label = { Text(".*") })
         }
-        LazyColumn { items(vm.hits) { h -> Column(Modifier.fillMaxWidth().clickable { vm.goTo(h.file, h.start) }.padding(horizontal = 12.dp, vertical = 5.dp)) { Text(h.preview, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis); Text("${h.file.substringAfterLast('/')}, linha ${h.line}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) } } }
+        LazyColumn { items(vm.hits) { h -> Column(Modifier.fillMaxWidth().clickable { vm.goTo(h.file, h.start) }.padding(horizontal = 12.dp, vertical = 5.dp)) { Text(h.preview, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis); Text(tr(R.string.line_x_2, h.file.substringAfterLast('/'), h.line), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) } } }
     }
 }
 
@@ -524,15 +524,15 @@ private fun SearchPanel(vm: IdeViewModel) {
 private fun HistoryPanel(vm: IdeViewModel) {
     val f = vm.current ?: return
     val l = remember(f, f.dirty) { vm.project?.history(f.path) ?: emptyList() }
-    if (l.isEmpty()) { Text("As versões anteriores de ${f.name} aparecem aqui à medida que editas.", Modifier.padding(12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant); return }
+    if (l.isEmpty()) { Text(tr(R.string.earlier_versions_of_appear_here_as_you, f.name), Modifier.padding(12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant); return }
     var seen by remember(f) { mutableStateOf<java.io.File?>(null) }
     LazyColumn {
         items(l) { s ->
             Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.MEDIUM).format(Date(s.time)), Modifier.weight(1f))
-                    TextButton(onClick = { seen = if (seen == s.file) null else s.file }) { Text(if (seen == s.file) "Fechar" else "Comparar") }
-                    TextButton(onClick = { vm.restore(f, s.file) }) { Text("Repor") }
+                    TextButton(onClick = { seen = if (seen == s.file) null else s.file }) { Text(if (seen == s.file) tr(R.string.close) else tr(R.string.compare)) }
+                    TextButton(onClick = { vm.restore(f, s.file) }) { Text(tr(R.string.restore)) }
                 }
                 if (seen == s.file) { val old = remember(s.file) { try { s.file.readText() } catch (_: java.io.IOException) { "" } }; DiffView(old, f.value.text) }
             }

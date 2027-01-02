@@ -36,29 +36,29 @@ fun SetupScreen(vm: IdeViewModel) {
     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
         Steps(vm.setupPage)
         when (vm.setupPage) {
-            0 -> Page(Icons.Default.Code, "Bem-vindo à Forja", "Cria, pré-visualiza e compila apps Android com Kotlin e Compose, tudo neste dispositivo.", "Começar", { vm.setupPage = 1 })
+            0 -> Page(Icons.Default.Code, tr(R.string.welcome_to_forja), tr(R.string.create_preview_and_build_android_apps_with), tr(R.string.get_started), { vm.setupPage = 1 })
             1 -> Page(
-                Icons.Default.Folder, "Armazenamento", "Na página seguinte, ativa o acesso a todos os ficheiros. Os projetos ficam na pasta ForjaProjetos do telemóvel: podes abri-los noutras apps e não se perdem ao desinstalar a Forja.",
-                if (vm.fullStorage) "Continuar" else "Conceder permissão", { if (vm.fullStorage) vm.setupPage = 2 else ask() }, if (vm.fullStorage) null else "Agora não", { vm.setupPage = 2 }
+                Icons.Default.Folder, tr(R.string.storage), tr(R.string.on_the_next_page_turn_on_access),
+                if (vm.fullStorage) tr(R.string.continue_label) else tr(R.string.grant_permission), { if (vm.fullStorage) vm.setupPage = 2 else ask() }, if (vm.fullStorage) null else tr(R.string.not_now), { vm.setupPage = 2 }
             )
             2 -> Page(
-                Icons.Default.Terminal, "Ambiente de desenvolvimento", "Descarrega o que é preciso para compilar sem Internet. São ${vm.tools.downloadSize / 1_000_000} MB, uma única vez, e precisa de 900 MB livres.",
-                if (vm.toolsReady) "Concluir" else "Instalar ambiente", { if (vm.toolsReady) vm.leaveSetup() else vm.installTools() }, if (vm.toolsReady) null else "Mais tarde", { vm.leaveSetup() }, enabled = vm.toolsReady || vm.tools.supported
+                Icons.Default.Terminal, tr(R.string.development_environment), tr(R.string.download_what_is_needed_to_build_without, vm.tools.downloadSize / 1_000_000),
+                if (vm.toolsReady) tr(R.string.finish) else tr(R.string.install_environment), { if (vm.toolsReady) vm.leaveSetup() else vm.installTools() }, if (vm.toolsReady) null else tr(R.string.later), { vm.leaveSetup() }, enabled = vm.toolsReady || vm.tools.supported
             ) {
-                Component(Icons.Default.Coffee, "OpenJDK 17", "Java para correr as ferramentas", vm.toolsReady)
-                Component(Icons.Default.Android, "Android SDK 35", "Descarregado da Google", vm.toolsReady)
-                Component(Icons.Default.Build, "Kotlin 2.0.21 e Compose", "Compilador, aapt2, D8 e bibliotecas", vm.toolsReady)
+                Component(Icons.Default.Coffee, "OpenJDK 17", tr(R.string.java_to_run_the_tools), vm.toolsReady)
+                Component(Icons.Default.Android, "Android SDK 35", tr(R.string.downloaded_from_google), vm.toolsReady)
+                Component(Icons.Default.Build, tr(R.string.kotlin_2_0_21_and_compose), tr(R.string.compiler_aapt2_d8_and_libraries), vm.toolsReady)
                 Text(
-                    if (vm.tools.supported) "Ao instalar, aceitas a licença do Android SDK em developer.android.com/studio/terms." else "O compilador só existe para processadores de 64 bits. Neste dispositivo podes editar, pré-visualizar e compilar no GitHub.",
+                    if (vm.tools.supported) tr(R.string.by_installing_you_accept_the_android_sdk) else tr(R.string.the_compiler_is_only_available_for_64),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
             else -> {
                 TerminalView(vm.terminal, 11, Modifier.weight(1f).fillMaxWidth(), readOnly = true)
                 when {
-                    vm.toolsReady -> Main("Concluir", true) { vm.leaveSetup() }
-                    vm.installing -> Main("Parar", true) { vm.stopInstall() }
-                    else -> { TextButton(onClick = { vm.leaveSetup() }) { Text("Mais tarde") }; Main("Tentar de novo", true) { vm.installTools() } }
+                    vm.toolsReady -> Main(tr(R.string.finish), true) { vm.leaveSetup() }
+                    vm.installing -> Main(tr(R.string.stop), true) { vm.stopInstall() }
+                    else -> { TextButton(onClick = { vm.leaveSetup() }) { Text(tr(R.string.later)) }; Main(tr(R.string.try_again), true) { vm.installTools() } }
                 }
             }
         }
@@ -99,7 +99,7 @@ private fun Component(icon: ImageVector, name: String, detail: String, done: Boo
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             Icon(icon, null, tint = MaterialTheme.colorScheme.primary)
             Column(Modifier.weight(1f)) { Text(name, style = MaterialTheme.typography.titleMedium); Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            if (done) Icon(Icons.Default.CheckCircle, "Instalado", tint = MaterialTheme.colorScheme.primary)
+            if (done) Icon(Icons.Default.CheckCircle, tr(R.string.installed), tint = MaterialTheme.colorScheme.primary)
         }
     }
 }

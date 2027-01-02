@@ -45,7 +45,7 @@ fun BuildWave(vm: IdeViewModel, modifier: Modifier = Modifier) {
     AnimatedVisibility(
         vm.phase == BuildPhase.RUNNING || vm.deploying, modifier,
         enter = fadeIn() + expandVertically(expandFrom = Alignment.Top), exit = fadeOut() + shrinkVertically(shrinkTowards = Alignment.Top)
-    ) { Wave(Modifier.fillMaxWidth().height(8.dp).semantics { contentDescription = "Compilação em curso"; progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate }) }
+    ) { Wave(Modifier.fillMaxWidth().height(8.dp).semantics { contentDescription = tr(R.string.build_in_progress); progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate }) }
 }
 
 /** Uma onda ténue a toda a largura, percorrida por dois troços vivos que esticam e encolhem. */
@@ -56,7 +56,7 @@ private fun Wave(modifier: Modifier) {
     val moving = remember { ValueAnimator.areAnimatorsEnabled() }
     val loop = rememberInfiniteTransition(label = "onda")
     val shift by loop.animateFloat(0f, 1f, infiniteRepeatable(tween(1000, easing = LinearEasing)), label = "ondular")
-    val time by loop.animateFloat(0f, PASS.toFloat(), infiniteRepeatable(tween(PASS, easing = LinearEasing)), label = "avançar")
+    val time by loop.animateFloat(0f, PASS.toFloat(), infiniteRepeatable(tween(PASS, easing = LinearEasing)), label = tr(R.string.progress))
     val path = remember { Path() }
     // shift e time só são lidos ao desenhar: a animação nunca recompõe nada
     Canvas(modifier) {

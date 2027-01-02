@@ -26,8 +26,10 @@
         android:allowBackup="false"
         android:icon="@drawable/ic_launcher"
         android:label="Forja"
+        android:localeConfig="@xml/locales_config"
         android:supportsRtl="true"
-        android:theme="@style/Theme.Forja">
+        android:theme="@style/Theme.Forja"
+        tools:targetApi="33">
         <activity
             android:name=".MainActivity"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|uiMode"

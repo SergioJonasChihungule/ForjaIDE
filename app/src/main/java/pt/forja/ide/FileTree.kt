@@ -71,7 +71,7 @@ internal fun FileTree(vm: IdeViewModel, modifier: Modifier, onOpen: () -> Unit) 
                         Text(view.label, style = MaterialTheme.typography.titleMedium, maxLines = 1)
                         Text(name, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    Icon(Icons.Default.KeyboardArrowDown, "Mudar a vista", Modifier.padding(start = 4.dp).size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Icon(Icons.Default.KeyboardArrowDown, tr(R.string.change_view), Modifier.padding(start = 4.dp).size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 DropdownMenu(menu, { menu = false }) {
                     ProjectTree.View.entries.forEach { v ->
@@ -82,7 +82,7 @@ internal fun FileTree(vm: IdeViewModel, modifier: Modifier, onOpen: () -> Unit) 
                     }
                 }
             }
-            IconButton(onClick = { creating = "" }) { Icon(Icons.Default.Add, "Criar no projeto") }
+            IconButton(onClick = { creating = "" }) { Icon(Icons.Default.Add, tr(R.string.create_in_the_project)) }
         }
         HorizontalDivider()
         LazyColumn(Modifier.weight(1f)) {
@@ -94,28 +94,28 @@ internal fun FileTree(vm: IdeViewModel, modifier: Modifier, onOpen: () -> Unit) 
                         onLong = { if (n.path != null || n.folder != null) { target = n; action = null } },
                         onAdd = { creating = n.folder })
                     DropdownMenu(target?.key == n.key && action == null, { target = null }) {
-                        n.folder?.let { f -> DropdownMenuItem(text = { Text("Criar ficheiro ou pasta") }, onClick = { target = null; creating = f }) }
-                        n.also.forEach { f -> DropdownMenuItem(text = { Text("Criar em ${short(f)}") }, onClick = { target = null; creating = f }) }
+                        n.folder?.let { f -> DropdownMenuItem(text = { Text(tr(R.string.create_file_or_folder)) }, onClick = { target = null; creating = f }) }
+                        n.also.forEach { f -> DropdownMenuItem(text = { Text(tr(R.string.create_in_x, short(f))) }, onClick = { target = null; creating = f }) }
                         if (n.path != null) {
-                            DropdownMenuItem(text = { Text("Mudar nome") }, onClick = { action = "rename" })
-                            DropdownMenuItem(text = { Text("Apagar") }, onClick = { action = "delete" })
+                            DropdownMenuItem(text = { Text(tr(R.string.rename)) }, onClick = { action = "rename" })
+                            DropdownMenuItem(text = { Text(tr(R.string.delete)) }, onClick = { action = "delete" })
                         }
                     }
                 }
             }
         }
-        Text("Toque longo para mais ações", Modifier.padding(12.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(tr(R.string.press_and_hold_for_more_actions), Modifier.padding(12.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     creating?.let { NewDialog(vm, it, onFolder = { f -> wanted = f }, onFile = onOpen) { creating = null } }
     val t = target; val path = t?.path
     val done = { target = null; action = null }
     if (t != null && path != null) when (action) {
         // com.exemplo.app é uma linha só, mas o nome que muda é o da última pasta
-        "rename" -> NameDialog("Mudar nome", path.substringAfterLast('/'), "Mudar nome", done) { vm.renameFile(path, it) }
+        "rename" -> NameDialog(tr(R.string.rename), path.substringAfterLast('/'), tr(R.string.rename), done) { vm.renameFile(path, it) }
         "delete" -> AlertDialog(
-            onDismissRequest = done, title = { Text("Apagar ${path.substringAfterLast('/')}?") },
-            text = { Text(path + "\n\n" + if (t.dir) "A pasta e todos os ficheiros lá dentro são apagados." else "O ficheiro é apagado do projeto.") },
-            confirmButton = { TextButton(onClick = { vm.deleteFile(path); done() }) { Text("Apagar") } }, dismissButton = { TextButton(onClick = done) { Text("Cancelar") } }
+            onDismissRequest = done, title = { Text(tr(R.string.delete_x, path.substringAfterLast('/'))) },
+            text = { Text(path + "\n\n" + if (t.dir) tr(R.string.the_folder_and_all_the_files_inside) else tr(R.string.the_file_will_be_deleted_from_the)) },
+            confirmButton = { TextButton(onClick = { vm.deleteFile(path); done() }) { Text(tr(R.string.delete)) } }, dismissButton = { TextButton(onClick = done) { Text(tr(R.string.cancel)) } }
         )
     }
 }
@@ -143,7 +143,7 @@ private fun TreeRow(r: ProjectTree.Row, open: Boolean, selected: Boolean, onClic
             fontWeight = if (n.kind == ProjectTree.Kind.MODULE) FontWeight.SemiBold else null
         )
         // um IconButton obrigava a linha a ter 48 dp e a árvore ficava aos saltos
-        if (n.folder != null) Box(Modifier.size(46.dp, 40.dp).clip(CircleShape).clickable(onClick = onAdd), contentAlignment = Alignment.Center) { Icon(Icons.Default.Add, "Criar em ${n.name}", Modifier.size(20.dp), tint = c.onSurfaceVariant) }
+        if (n.folder != null) Box(Modifier.size(46.dp, 40.dp).clip(CircleShape).clickable(onClick = onAdd), contentAlignment = Alignment.Center) { Icon(Icons.Default.Add, tr(R.string.create_in_x, n.name), Modifier.size(20.dp), tint = c.onSurfaceVariant) }
     }
 }
 

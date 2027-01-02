@@ -1,6 +1,7 @@
 package pt.forja.ide
 
 import android.app.Application
+import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.util.Log
@@ -17,6 +18,8 @@ import androidx.compose.ui.Modifier
 import java.io.File
 
 class ForjaApp : Application() {
+    // antes de onCreate: os ContentProvider arrancam primeiro
+    override fun attachBaseContext(base: Context) { super.attachBaseContext(base); self = this }
     override fun onCreate() {
         super.onCreate()
         val before = Thread.getDefaultUncaughtExceptionHandler()
@@ -25,7 +28,10 @@ class ForjaApp : Application() {
             before?.uncaughtException(t, e)
         }
     }
-    companion object { fun crashFile(a: Application) = File(a.filesDir, "falha.txt") }
+    companion object {
+        lateinit var self: ForjaApp; private set
+        fun crashFile(a: Application) = File(a.filesDir, "falha.txt")
+    }
 }
 
 class MainActivity : ComponentActivity() {

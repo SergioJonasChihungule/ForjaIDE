@@ -51,6 +51,21 @@ class PublishTest {
         assertEquals(listOf("z"), Translations.orphans(f, "en")); assertEquals("Inglês", Translations.label("en")); assertTrue(Translations.label("pt-rBR").contains("Brasil"))
     }
 
+    /** Os textos da própria Forja: nada por traduzir, parâmetros certos e nenhum nome a mais ou a menos no código. */
+    @Test fun aForjaEstaTraduzida() {
+        val root = File("..").canonicalFile.let { if (File(it, "app/src/main/res").isDirectory) it else File(".").canonicalFile }
+        val f = File(root, "app/src/main/res").walk().filter { it.name == "strings.xml" }.associate { it.relativeTo(root).invariantSeparatorsPath to it.readText() }
+        assertEquals(listOf("en", "pt", "pt-rBR"), Translations.languages(f))
+        for (l in Translations.languages(f)) {
+            assertEquals(l, emptyList<String>(), Translations.rows(f, l).filter { it.problem != null }.map { "${it.name}: ${it.problem}" }); assertEquals(l, emptyList<String>(), Translations.orphans(f, l))
+        }
+        // num telemóvel em português de Angola ou Moçambique, sem isto o Android escolhia o do Brasil
+        assertEquals("values-pt tem de ser igual a values", f[Resources.STRINGS], f[Translations.path("pt")])
+        val used = File(root, "app/src/main/java").walk().filter { it.extension == "kt" }.flatMap { k -> Regex("R\\.string\\.(\\w+)").findAll(k.readText()).map { it.groupValues[1] } }.toSet()
+        val names = Translations.rows(f, "pt").map { it.name }.toSet()
+        assertEquals("Sem texto", emptySet<String>(), used - names - "x"); assertEquals("Texto sem uso", emptySet<String>(), names - used)
+    }
+
     @Test fun errosLigadosAoCodigo() {
         val f = mapOf("app/src/main/java/a/b/Main.kt" to "package a.b\n", "app/src/main/java/a/c/Main.kt" to "package a.c\n")
         val log = """

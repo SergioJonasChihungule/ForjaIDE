@@ -31,7 +31,7 @@ class PtyLink(shell: String, dir: File, env: Map<String, String>, cols: Int, row
 
     init {
         val r = Pty.start(shell, dir.path, (System.getenv() + env).map { "${it.key}=${it.value}" }.toTypedArray(), cols, rows)
-        if (r[0] < 0) throw IOException("sem pseudo-terminal (erro ${r[1]})")
+        if (r[0] < 0) throw IOException(tr(R.string.no_pseudo_terminal_error, r[1]))
         screen = ParcelFileDescriptor.adoptFd(r[0]); commands = ParcelFileDescriptor.AutoCloseOutputStream(ParcelFileDescriptor.adoptFd(r[1])); pid = r[2]
         keys = FileOutputStream(screen.fileDescriptor); output = FileInputStream(screen.fileDescriptor)
     }

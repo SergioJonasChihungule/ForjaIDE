@@ -67,7 +67,7 @@ fun AppLogPanel(vm: IdeViewModel) {
                 // sem bloquear: assim a leitura termina quando o painel é fechado
                 while (true) { while (rd.ready() && batch.size < 500) batch.add(rd.readLine() ?: break); if (batch.isNotEmpty()) { emit(batch.toList()); batch.clear() }; delay(250) }
             } finally { p.destroy() }
-        }.flowOn(Dispatchers.IO).let { fl -> try { fl.collect { b -> logcat.addAll(b); if (logcat.size > 3000) logcat.removeRange(0, logcat.size - 2500) } } catch (e: java.io.IOException) { logcat.add("E Não foi possível ler o logcat: ${e.message}") } }
+        }.flowOn(Dispatchers.IO).let { fl -> try { fl.collect { b -> logcat.addAll(b); if (logcat.size > 3000) logcat.removeRange(0, logcat.size - 2500) } } catch (e: java.io.IOException) { logcat.add("E " + tr(R.string.could_not_read_logcat, e.message)) } }
     }
     val source = if (system) logcat else AppLog.lines
     // agrupar milhares de linhas não pode prender o ecrã: corre à parte e salta os estados intermédios
@@ -80,25 +80,25 @@ fun AppLogPanel(vm: IdeViewModel) {
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             fun n(i: Int) = if (i > 0) " $i" else ""
-            listOf('V' to "Tudo", 'I' to "Info", 'W' to "Avisos" + n(view.warnings), 'E' to "Erros" + n(view.errors)).forEach { (c, l) -> FilterChip(selected = min == c, onClick = { min = c }, label = { Text(l) }) }
+            listOf('V' to tr(R.string.all_2), 'I' to tr(R.string.info), 'W' to tr(R.string.warnings) + n(view.warnings), 'E' to tr(R.string.errors) + n(view.errors)).forEach { (c, l) -> FilterChip(selected = min == c, onClick = { min = c }, label = { Text(l) }) }
             // à direita: muda a origem, não o nível, e usa-se pouco. Assim as contagens cabem nos ecrãs estreitos
             VerticalDivider(Modifier.height(24.dp))
-            FilterChip(selected = system, onClick = { system = !system }, label = { Text("Sistema") })
+            FilterChip(selected = system, onClick = { system = !system }, label = { Text(tr(R.string.system)) })
         }
         Row(Modifier.fillMaxWidth().padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             FilterBox(filter, { filter = it }, Modifier.weight(1f))
-            IconButton(onClick = { clip.setText(AnnotatedString(view.shown.joinToString("\n") { it.export() })); vm.message = "Registos copiados" }, enabled = view.shown.isNotEmpty()) { Icon(Icons.Default.ContentCopy, "Copiar os registos à vista") }
-            IconButton(onClick = { source.clear() }, enabled = source.isNotEmpty()) { Icon(Icons.Default.DeleteSweep, "Limpar os registos") }
+            IconButton(onClick = { clip.setText(AnnotatedString(view.shown.joinToString("\n") { it.export() })); vm.message = tr(R.string.logs_copied) }, enabled = view.shown.isNotEmpty()) { Icon(Icons.Default.ContentCopy, tr(R.string.copy_the_visible_logs)) }
+            IconButton(onClick = { source.clear() }, enabled = source.isNotEmpty()) { Icon(Icons.Default.DeleteSweep, tr(R.string.clear_logs)) }
         }
-        val out = listOfNotNull(if (view.noise > 0) "${view.noise} do Android" else null, if (view.muted > 0) "${view.muted} de etiquetas tuas" else null)
+        val out = listOfNotNull(if (view.noise > 0) tr(R.string.from_android_x, view.noise) else null, if (view.muted > 0) tr(R.string.from_tags_you_hid, view.muted) else null)
         if (out.isNotEmpty() || noise || muted.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(if (out.isEmpty()) "Nada escondido" else "Escondidas: " + out.joinToString(" e "), Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (out.isEmpty() && muted.isEmpty()) TextButton(onClick = { noise = false }) { Text("Esconder ruído") }
-            else TextButton(onClick = { noise = true; muted = "" }) { Text("Mostrar") }
+            Text(if (out.isEmpty()) tr(R.string.nothing_hidden) else tr(R.string.hidden) + out.joinToString(tr(R.string.and)), Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (out.isEmpty() && muted.isEmpty()) TextButton(onClick = { noise = false }) { Text(tr(R.string.hide_noise)) }
+            else TextButton(onClick = { noise = true; muted = "" }) { Text(tr(R.string.show)) }
         }
         HorizontalDivider()
-        if (source.isEmpty()) Text(if (system) "Sem registos." else "Abre a app a partir da Forja para veres aqui os registos dela.", Modifier.padding(12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-        else if (entries.isNotEmpty() && view.shown.none { it.kind != LogEntry.Kind.START }) Text("Nenhuma mensagem da tua app com estes filtros. Usa Log.d(\"Etiqueta\", \"texto\") ou println no código para escreveres aqui.", Modifier.padding(12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (source.isEmpty()) Text(if (system) tr(R.string.no_logs) else tr(R.string.open_the_app_from_forja_to_see), Modifier.padding(12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        else if (entries.isNotEmpty() && view.shown.none { it.kind != LogEntry.Kind.START }) Text(tr(R.string.no_messages_from_your_app_match_these), Modifier.padding(12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
         Entries(vm, view.shown, Modifier.weight(1f).fillMaxWidth(), onOnly = { filter = it }, onMute = { muted = if (muted.isEmpty()) it else muted + "\n" + it })
     }
 }
@@ -110,8 +110,8 @@ private fun FilterBox(value: String, onChange: (String) -> Unit, modifier: Modif
     BasicTextField(value, onChange, modifier, singleLine = true, textStyle = MaterialTheme.typography.bodyMedium.copy(color = cs.onSurface), cursorBrush = SolidColor(cs.primary)) { field ->
         Row(Modifier.fillMaxWidth().height(40.dp).clip(RoundedCornerShape(10.dp)).background(cs.surfaceContainerHighest).padding(start = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Default.Search, null, Modifier.size(18.dp), tint = cs.onSurfaceVariant)
-            Box(Modifier.weight(1f).padding(horizontal = 8.dp)) { if (value.isEmpty()) Text("Filtrar por etiqueta ou texto", style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis); field() }
-            if (value.isNotEmpty()) IconButton(onClick = { onChange("") }) { Icon(Icons.Default.Close, "Limpar o filtro", Modifier.size(18.dp)) }
+            Box(Modifier.weight(1f).padding(horizontal = 8.dp)) { if (value.isEmpty()) Text(tr(R.string.filter_by_tag_or_text), style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis); field() }
+            if (value.isNotEmpty()) IconButton(onClick = { onChange("") }) { Icon(Icons.Default.Close, tr(R.string.clear_the_filter), Modifier.size(18.dp)) }
         }
     }
 }
@@ -137,7 +137,7 @@ private fun Entries(vm: IdeViewModel, l: List<LogEntry>, modifier: Modifier, onO
                 }
             }
         }
-        if (!atEnd) SmallFloatingActionButton(onClick = { scope.launch { if (l.isNotEmpty()) state.scrollToItem(l.size - 1) } }, modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp)) { Icon(Icons.Default.KeyboardArrowDown, "Ir para o fim") }
+        if (!atEnd) SmallFloatingActionButton(onClick = { scope.launch { if (l.isNotEmpty()) state.scrollToItem(l.size - 1) } }, modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp)) { Icon(Icons.Default.KeyboardArrowDown, tr(R.string.go_to_the_end)) }
     }
 }
 
@@ -153,12 +153,12 @@ private fun Entry(vm: IdeViewModel, e: LogEntry, header: Boolean, open: Boolean,
     val clip = LocalClipboardManager.current
     val target = remember(e) { e.lines.firstNotNullOfOrNull { vm.logTarget(it) } }
     val place = target?.let { "${it.first.substringAfterLast('/')}:${it.second}" }.orEmpty()
-    Column(Modifier.fillMaxWidth().clickable(onClickLabel = if (open) "Fechar a mensagem" else "Abrir a mensagem", onClick = onToggle)
+    Column(Modifier.fillMaxWidth().clickable(onClickLabel = if (open) tr(R.string.close_the_message) else tr(R.string.open_the_message), onClick = onToggle)
         .background(if (bad) cs.error.copy(alpha = 0.08f) else Color.Transparent)
         .drawBehind { drawRect(tone, size = Size(3.dp.toPx(), size.height)) }.padding(start = 12.dp, end = 10.dp, top = if (header) 6.dp else 0.dp, bottom = 2.dp)) {
         if (header) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             // o nível também em texto: a cor não chega a toda a gente
-            if (bad || e.level == 'W') Text(if (e.kind == LogEntry.Kind.CRASH) "Falha" else if (bad) "Erro" else "Aviso", style = ty.labelSmall, fontWeight = FontWeight.Bold, color = tone)
+            if (bad || e.level == 'W') Text(if (e.kind == LogEntry.Kind.CRASH) tr(R.string.crash) else if (bad) tr(R.string.error) else tr(R.string.warning), style = ty.labelSmall, fontWeight = FontWeight.Bold, color = tone)
             Text(e.tag, Modifier.weight(1f), style = ty.labelMedium, fontWeight = FontWeight.SemiBold, color = tagColor(e.tag), maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (e.count > 1) Text("×${e.count}", Modifier.clip(RoundedCornerShape(8.dp)).background(cs.surfaceContainerHighest).padding(horizontal = 6.dp), style = ty.labelSmall, color = cs.onSurface)
             Text(e.time, style = ty.labelSmall, color = cs.onSurfaceVariant)
@@ -166,9 +166,9 @@ private fun Entry(vm: IdeViewModel, e: LogEntry, header: Boolean, open: Boolean,
         // por cima do texto: numa pilha de erros comprida ficariam fora do ecrã
         if (open) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (target != null) AssistChip(onClick = { vm.openFile(target.first, target.second) }, label = { Text(place) })
-            if (bad && e.isTrace) AssistChip(onClick = { vm.studio.extras.crash = e.text; vm.studio.show(Tool.CRASH) }, label = { Text("Explicar") })
-            AssistChip(onClick = { clip.setText(AnnotatedString(e.export())); vm.message = "Mensagem copiada" }, label = { Text("Copiar") })
-            if (e.tag.isNotEmpty()) { AssistChip(onClick = { onOnly(e.tag) }, label = { Text("Só esta etiqueta") }); AssistChip(onClick = { onMute(e.tag) }, label = { Text("Esconder etiqueta") }) }
+            if (bad && e.isTrace) AssistChip(onClick = { vm.studio.extras.crash = e.text; vm.studio.show(Tool.CRASH) }, label = { Text(tr(R.string.explain)) })
+            AssistChip(onClick = { clip.setText(AnnotatedString(e.export())); vm.message = tr(R.string.message_copied) }, label = { Text(tr(R.string.copy)) })
+            if (e.tag.isNotEmpty()) { AssistChip(onClick = { onOnly(e.tag) }, label = { Text(tr(R.string.only_this_tag)) }); AssistChip(onClick = { onMute(e.tag) }, label = { Text(tr(R.string.hide_tag)) }) }
         }
         val own = cs.primary; val dim = cs.onSurfaceVariant
         val text = remember(e, open, own, dim) {
@@ -186,7 +186,7 @@ private fun Entry(vm: IdeViewModel, e: LogEntry, header: Boolean, open: Boolean,
         if (!open && (target != null || e.lines.size > PEEK)) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             if (target != null) Text(place, Modifier.clickable { vm.openFile(target.first, target.second) }.padding(top = 10.dp, bottom = 10.dp, end = 12.dp), style = ty.labelLarge, color = cs.primary)
             Spacer(Modifier.weight(1f))
-            if (e.lines.size > PEEK) Text("mais ${e.lines.size - PEEK} linhas", style = ty.labelMedium, color = cs.onSurfaceVariant)
+            if (e.lines.size > PEEK) Text(tr(R.string.more_lines_x, e.lines.size - PEEK), style = ty.labelMedium, color = cs.onSurfaceVariant)
         }
     }
 }

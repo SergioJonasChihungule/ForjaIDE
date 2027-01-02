@@ -106,7 +106,7 @@ class Terminal(private val scope: CoroutineScope, private val home: File, privat
             val link = try { if (Pty.available) PtyLink(SH, at, env, cols, rows) else null } catch (_: IOException) { null } ?: PipeLink(SH, at, env)
             fun over() { synchronized(buffer) { buffer.finish() }; paint() }
             ShellSession(SH, at, env, ::print, { c, d -> over(); scope.launch { dir = File(d); if (busy) ended?.let { ended = null; it(c) }; busy = false } }, { over(); scope.launch { shell = null; busy = false; ended = null } }, link).also { shell = it }
-        } catch (e: IOException) { print("Não foi possível abrir a shell: ${e.message}\n"); null }
+        } catch (e: IOException) { print(tr(R.string.could_not_open_the_shell, e.message)); null }
     }
 
     fun open(d: File) { if (!busy && shell == null) dir = d else if (!busy && dir != d) shell?.run("cd '" + d.path.replace("'", "'\\''") + "'") }
@@ -135,7 +135,7 @@ class Terminal(private val scope: CoroutineScope, private val home: File, privat
     /** Corre um programa e avisa quando acaba. O que estiver a correr é parado primeiro. */
     suspend fun launch(label: String, command: String, onEnd: (Int) -> Unit) {
         for (i in 1..50) { if (!busy) break; when (i) { 1 -> shell?.interrupt(); 15 -> shell?.interrupt("TERM"); 30 -> shell?.interrupt("KILL") }; kotlinx.coroutines.delay(100) }
-        if (busy) throw IOException("Há um programa no terminal que não parou. Usa CTRL+C e tenta de novo.")
+        if (busy) throw IOException(tr(R.string.a_program_in_the_terminal_did_not))
         print("\u001B[32m▶ $label\u001B[0m\n")
         val sh = session() ?: return
         busy = true; ended = onEnd; sh.run(command)
@@ -265,7 +265,7 @@ private fun ScreenView(t: Terminal, shot: TermShot, style: TextStyle, palette: L
             textStyle = style, cursorBrush = SolidColor(Color.Transparent),
             // como numa palavra-passe, o teclado não junta nem corrige palavras: cada letra chega logo
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = KeyboardType.Password),
-            decorationBox = { inner -> Box { Text(if (ctrl) "CTRL e a letra a seguir" else "As teclas vão para o programa", style = MaterialTheme.typography.labelSmall, color = if (ctrl) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant); inner() } }
+            decorationBox = { inner -> Box { Text(if (ctrl) tr(R.string.ctrl_and_the_next_letter) else tr(R.string.keys_go_to_the_program), style = MaterialTheme.typography.labelSmall, color = if (ctrl) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant); inner() } }
         )
         KeyRow("ESC" to { press(Key.Escape) }, ":" to { send(":") }, "/" to { send("/") }, "HOME" to { press(Key.MoveHome) }, "↑" to { press(Key.DirectionUp) }, "END" to { press(Key.MoveEnd) }, "PGUP" to { press(Key.PageUp) })
         KeyRow("TAB" to { press(Key.Tab) }, "CTRL" to { ctrl = !ctrl }, "CTRL+C" to { send("\u0003") }, "←" to { press(Key.DirectionLeft) }, "↓" to { press(Key.DirectionDown) }, "→" to { press(Key.DirectionRight) }, "PGDN" to { press(Key.PageDown) })
@@ -282,7 +282,7 @@ private fun KeyRow(vararg keys: Pair<String, () -> Unit>) {
 @Composable
 fun TerminalScreen(vm: IdeViewModel, onBack: () -> Unit) {
     Column(Modifier.fillMaxSize()) {
-        Row(verticalAlignment = Alignment.CenterVertically) { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Voltar") }; Text("Terminal", style = MaterialTheme.typography.titleLarge) }
+        Row(verticalAlignment = Alignment.CenterVertically) { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr(R.string.back)) }; Text(tr(R.string.terminal), style = MaterialTheme.typography.titleLarge) }
         TerminalView(vm.terminal, vm.fontSize, Modifier.weight(1f).fillMaxWidth(), onStop = vm.terminalStop)
     }
 }

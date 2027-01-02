@@ -27,7 +27,7 @@ class OfflineBuilder(private val context: Context) {
 
     fun build(project: File, out: File, onStep: (String, Boolean) -> Unit, onLine: (String) -> Unit = {}, mode: String = "testar", only: String = ""): BuildResult {
         val tools = Tools(context)
-        val kit = tools.installed() ?: throw IOException("Faltam as ferramentas de compilação")
+        val kit = tools.installed() ?: throw IOException(tr(R.string.the_build_tools_are_missing))
         val release = mode == "publicar" || mode == "aab"
         // a variante escolhida diz que sabores entram; para publicar conta a de publicação dela, e para testar a de testes
         val all = Variants.read(project)
@@ -43,7 +43,7 @@ class OfflineBuilder(private val context: Context) {
         val heap = if (release) (ram / 2).coerceIn(768, 3072) else (ram / 3).coerceIn(512, 1536)
         val log = StringBuilder()
         val code = try {
-            if (cancelled) throw IOException("Cancelado")
+            if (cancelled) throw IOException(tr(R.string.cancelled))
             // a própria Forja: sem isto saía uma app que não compila
             val own = if (File(project, "builder/src/main/kotlin/pt/forja/builder/Main.kt").isFile) arrayOf(tools.self().path) else emptyArray()
             val p = tools.java(kit, heap, "pt.forja.builder.MainKt", project.path, kit.path, work.path, out.path, mode, only, variant, *own).redirectErrorStream(true).start()
@@ -53,13 +53,13 @@ class OfflineBuilder(private val context: Context) {
             }
             p.waitFor()
         } finally { process = null; if (release) work.deleteRecursively() }
-        if (cancelled) throw IOException("Cancelado")
+        if (cancelled) throw IOException(tr(R.string.cancelled))
         val text = log.toString()
         if (code == 0 && !release && only.isNotEmpty() && marker == only) this.code = File(work, "dex").listFiles().orEmpty().filter { it.extension == "dex" }.sortedBy { it.name.filter(Char::isDigit).toIntOrNull() ?: 1 }
         if (code == 0) return BuildResult(true, if (this.code.isEmpty()) out else null, text, BuildLog.problems(text), "")
-        if (code == 4 && release) return BuildResult(false, null, text.trimEnd() + "\nA otimização com o R8 precisa de muita memória. Fecha outras apps, ou põe isMinifyEnabled = false em app/build.gradle.kts, ou compila no GitHub.", emptyList(), "")
-        if (code == 137 || code == 9) throw IOException("O Android parou o compilador por falta de memória. Fecha outras aplicações e tenta de novo.")
-        return BuildResult(false, null, text.ifBlank { "O compilador terminou com o código $code (${Build.SUPPORTED_ABIS.joinToString()})" }, BuildLog.problems(text), "")
+        if (code == 4 && release) return BuildResult(false, null, text.trimEnd() + tr(R.string.r8_optimization_needs_a_lot_of_memory), emptyList(), "")
+        if (code == 137 || code == 9) throw IOException(tr(R.string.android_stopped_the_compiler_because_memory))
+        return BuildResult(false, null, text.ifBlank { tr(R.string.the_compiler_finished_with_code, code, Build.SUPPORTED_ABIS.joinToString()) }, BuildLog.problems(text), "")
     }
 
     companion object {

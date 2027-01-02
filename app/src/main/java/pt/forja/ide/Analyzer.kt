@@ -23,7 +23,7 @@ import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 
-enum class AnalysisState(val label: String) { OFF("Análise rápida: instala as ferramentas para veres também os erros de tipos."), STARTING("A iniciar a análise com o compilador…"), READY("Análise com o compilador de Kotlin ativa."), NO_ENGINE("Esta Forja veio sem o motor de compilação. Instala por cima o APK feito pelo GitHub. Até lá, só há análise rápida."), FAILED("A análise com o compilador parou. Continua a análise rápida.") }
+enum class AnalysisState(private val text: Int) { OFF(R.string.quick_analysis_install_the_tools_to_see), STARTING(R.string.starting_compiler_analysis), READY(R.string.kotlin_compiler_analysis_is_on), NO_ENGINE(R.string.this_copy_of_forja_came_without_the), FAILED(R.string.compiler_analysis_stopped_quick_analysis_is); val label: String get() = tr(text) }
 
 class CursorInfo(val signature: String?, val params: List<String>, val active: Int, val file: String?, val pos: Int)
 

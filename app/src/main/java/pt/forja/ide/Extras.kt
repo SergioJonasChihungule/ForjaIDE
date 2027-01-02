@@ -54,20 +54,20 @@ class Extras(private val vm: IdeViewModel, private val app: Application, private
         val t = vm.allTexts
         val m = withContext(Dispatchers.Default) { Scaffold.make(t, kind, name, sub) }
         vm.rewrite(m.files); vm.studio.hide(); vm.openFile(m.open)
-        vm.message = "Criado ${m.open.substringAfterLast('/')}"
+        vm.message = tr(R.string.created_x, m.open.substringAfterLast('/'))
     }
     fun create(path: String, code: String) = go {
-        require(path !in vm.allTexts) { "Já existe ${path.substringAfterLast('/')} nesta pasta" }
+        require(path !in vm.allTexts) { tr(R.string.already_exists_in_this_folder, path.substringAfterLast('/')) }
         vm.rewrite(mapOf(path to code)); vm.studio.hide(); vm.openFile(path)
     }
     fun theme(seed: Long, mood: Palette.Mood) = go {
-        val path = requireNotNull(Palette.themeFile(vm.allTexts)) { "O projeto não tem um ficheiro com lightColorScheme e darkColorScheme" }
+        val path = requireNotNull(Palette.themeFile(vm.allTexts)) { tr(R.string.the_project_has_no_file_with_lightcolorschem) }
         vm.rewrite(mapOf(path to Palette.write(vm.allTexts[path]!!, seed, mood)))
-        vm.message = "Tema alterado em ${path.substringAfterLast('/')}. Vê o resultado em Design."
+        vm.message = tr(R.string.theme_changed_in_see_the_result_in, path.substringAfterLast('/'))
     }
     fun addLanguage(code: String) = go {
-        require(Translations.validCode(code)) { "Código inválido. Usa algo como en ou pt-rBR" }
-        require(Translations.path(code) !in vm.allTexts) { "Essa língua já existe" }
+        require(Translations.validCode(code)) { tr(R.string.invalid_code_use_something_like_en_or) }
+        require(Translations.path(code) !in vm.allTexts) { tr(R.string.that_language_already_exists) }
         vm.rewrite(mapOf(Translations.path(code) to "<resources>\n</resources>\n"))
     }
     /** Um texto vazio apaga a tradução, e o Android volta a usar o original. */
@@ -95,24 +95,24 @@ class Extras(private val vm: IdeViewModel, private val app: Application, private
     fun createKey(name: String, organization: String, password: String) = go(false) {
         val id = target?.id ?: return@go
         withContext(Dispatchers.Default) { Signing.save(Signing.create(name, organization), keyFile(id), password); copiedFlag(id).delete() }
-        refreshKey(id); vm.message = "Chave criada. Guarda já uma cópia."
+        refreshKey(id); vm.message = tr(R.string.key_created_save_a_copy_now)
     }
-    fun pickKey(u: Uri) = go(false) { importing = withContext(Dispatchers.IO) { app.contentResolver.openInputStream(u)?.use { it.readBytes() } } ?: error("Não foi possível abrir o ficheiro") }
+    fun pickKey(u: Uri) = go(false) { importing = withContext(Dispatchers.IO) { app.contentResolver.openInputStream(u)?.use { it.readBytes() } } ?: error(tr(R.string.could_not_open_the_file)) }
     fun importKey(password: String) = go(false) {
         val id = target?.id ?: return@go; val b = importing ?: return@go
         withContext(Dispatchers.Default) {
             Signing.load(b, password)
             val f = keyFile(id); f.parentFile!!.mkdirs(); f.writeBytes(b); copiedFlag(id).writeText("")
         }
-        importing = null; refreshKey(id); vm.message = "Chave importada"
+        importing = null; refreshKey(id); vm.message = tr(R.string.key_imported)
     }
     fun exportKey(u: Uri) = go(false) {
         val id = target?.id ?: return@go
         copy(keyFile(id), u); withContext(Dispatchers.IO) { copiedFlag(id).writeText("") }
-        refreshKey(id); vm.message = "Cópia guardada. Junta-lhe a palavra-passe num sítio seguro."
+        refreshKey(id); vm.message = tr(R.string.copy_saved_keep_the_password_with_it)
     }
-    fun exportSigned(u: Uri) = go(false) { copy(signed?.file ?: return@go, u); vm.message = "Ficheiro guardado" }
-    private suspend fun copy(f: File, u: Uri) = withContext(Dispatchers.IO) { app.contentResolver.openOutputStream(u, "wt")?.use { o -> f.inputStream().use { it.copyTo(o) } } ?: error("Não foi possível escrever o ficheiro") }
+    fun exportSigned(u: Uri) = go(false) { copy(signed?.file ?: return@go, u); vm.message = tr(R.string.file_saved) }
+    private suspend fun copy(f: File, u: Uri) = withContext(Dispatchers.IO) { app.contentResolver.openOutputStream(u, "wt")?.use { o -> f.inputStream().use { it.copyTo(o) } } ?: error(tr(R.string.could_not_write_the_file)) }
 
     /** Compila uma versão de publicação do código atual e assina-a com a chave da app. */
     fun sign(password: String, bundle: Boolean = false) = go(false) {
@@ -127,7 +127,7 @@ class Extras(private val vm: IdeViewModel, private val app: Application, private
         val dir = File(app.cacheDir, "apk/assinar/$title")
         val built = File(dir, "compilado.apk"); val raw = File(dir, "por-assinar.apk"); val out = File(dir, "app-release.apk")
         try {
-            if (!vm.buildRelease(built, bundle)) { vm.studio.hide(); vm.message = "O código tem erros. Corrige-os e volta a assinar."; return@go }
+            if (!vm.buildRelease(built, bundle)) { vm.studio.hide(); vm.message = tr(R.string.the_code_has_errors_fix_them_and); return@go }
             val name = "${title.replace(Regex("[^\\w.-]+"), "-")}-${a.version.substringBefore(' ')}"
             if (bundle) {
                 val aab = File(dir, "app-release.aab"); aab.delete()
@@ -135,7 +135,7 @@ class Extras(private val vm: IdeViewModel, private val app: Application, private
                     // um .aab leva só a assinatura de .jar; a do APK é posta pelo Google Play
                     @Suppress("DEPRECATION") val s = ApkSigner.SignerConfig.Builder("release", k.key, listOf(k.cert)).build()
                     ApkSigner.Builder(listOf(s)).setInputApk(built).setOutputApk(aab).setMinSdkVersion(24).setV1SigningEnabled(true).setV2SigningEnabled(false).setV3SigningEnabled(false).build().sign()
-                    java.util.jar.JarFile(aab, true).use { j -> for (e in j.entries()) { j.getInputStream(e).use { i -> val b = ByteArray(8192); while (i.read(b) >= 0) Unit }; check(e.isDirectory || e.name.startsWith("META-INF/") || e.codeSigners?.size == 1) { "${e.name} ficou por assinar" } } }
+                    java.util.jar.JarFile(aab, true).use { j -> for (e in j.entries()) { j.getInputStream(e).use { i -> val b = ByteArray(8192); while (i.read(b) >= 0) Unit }; check(e.isDirectory || e.name.startsWith("META-INF/") || e.codeSigners?.size == 1) { tr(R.string.was_not_signed, e.name) } } }
                     SignedApk(aab, "$name.aab", Signing.fingerprint(k.cert), place(aab, v?.bundle ?: "app/build/outputs/bundle/release/app-release.aab"))
                 }
                 return@go
@@ -145,7 +145,7 @@ class Extras(private val vm: IdeViewModel, private val app: Application, private
                 @Suppress("DEPRECATION") val s = ApkSigner.SignerConfig.Builder("release", k.key, listOf(k.cert)).build()
                 ApkSigner.Builder(listOf(s)).setInputApk(raw).setOutputApk(out).setMinSdkVersion(a.minSdk).setV1SigningEnabled(false).setV2SigningEnabled(true).setV3SigningEnabled(true).build().sign()
                 val r = ApkVerifier.Builder(out).setMinCheckedPlatformVersion(a.minSdk).build().verify()
-                check(r.isVerified) { "A assinatura não passou na verificação: ${r.errors.firstOrNull() ?: "motivo desconhecido"}" }
+                check(r.isVerified) { tr(R.string.the_signature_did_not_pass_verification, r.errors.firstOrNull() ?: tr(R.string.unknown_reason)) }
                 SignedApk(out, "$name.apk", Signing.fingerprint(k.cert), place(out, v?.apk ?: "${Variants.APKS}/release/app-release.apk"))
             }
         } finally { withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) { built.delete(); raw.delete(); if (signed == null) out.delete() } }
@@ -155,7 +155,7 @@ class Extras(private val vm: IdeViewModel, private val app: Application, private
         try {
             val u = FileProvider.getUriForFile(app, app.packageName + ".files", s.file, s.name)
             val i = Intent(Intent.ACTION_SEND).setType(if (s.name.endsWith(".aab")) "application/octet-stream" else "application/vnd.android.package-archive").putExtra(Intent.EXTRA_STREAM, u).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            app.startActivity(Intent.createChooser(i, "Partilhar").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION))
-        } catch (e: Exception) { vm.message = "Não foi possível partilhar: ${e.message}" }
+            app.startActivity(Intent.createChooser(i, tr(R.string.share)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION))
+        } catch (e: Exception) { vm.message = tr(R.string.could_not_share, e.message) }
     }
 }

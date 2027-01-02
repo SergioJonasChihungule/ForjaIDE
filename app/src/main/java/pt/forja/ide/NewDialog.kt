@@ -51,7 +51,7 @@ fun NewDialog(vm: IdeViewModel, folder: String, onFolder: (String) -> Unit, onFi
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false), modifier = Modifier.safeDrawingPadding().padding(horizontal = 24.dp, vertical = 8.dp),
         title = {
             Column {
-                Text(when (step) { Step.ASK, Step.TYPES -> "Criar em $where"; Step.NAME -> o?.title ?: ""; Step.FOLDER -> "Nova pasta em $where" }, style = MaterialTheme.typography.titleLarge)
+                Text(when (step) { Step.ASK, Step.TYPES -> tr(R.string.create_in_x, where); Step.NAME -> o?.title ?: ""; Step.FOLDER -> tr(R.string.new_folder_in, where) }, style = MaterialTheme.typography.titleLarge)
                 if (folder.isNotEmpty()) Text(Generator.packageOf(folder).ifEmpty { folder }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         },
@@ -59,27 +59,27 @@ fun NewDialog(vm: IdeViewModel, folder: String, onFolder: (String) -> Unit, onFi
             when (step) {
                 Step.ASK -> Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     val no = NewFile.noFolders(folder)
-                    Choice(Icons.AutoMirrored.Filled.NoteAdd, "Ficheiro", if (place.best.isEmpty()) "Escolhe o nome e a extensão" else "Já com a estrutura certa para esta pasta") { if (place.best.isEmpty() && place.more.size == 1) pick(place.more[0]) else step = Step.TYPES }
-                    Choice(Icons.Default.CreateNewFolder, "Pasta", no ?: if (Generator.packageOf(folder).isEmpty()) "Dentro de $where" else "Um pacote novo dentro de $where", no == null) { name = TextFieldValue(); step = Step.FOLDER }
+                    Choice(Icons.AutoMirrored.Filled.NoteAdd, tr(R.string.file), if (place.best.isEmpty()) tr(R.string.choose_the_name_and_extension) else tr(R.string.already_with_the_right_structure_for_this)) { if (place.best.isEmpty() && place.more.size == 1) pick(place.more[0]) else step = Step.TYPES }
+                    Choice(Icons.Default.CreateNewFolder, tr(R.string.folder), no ?: if (Generator.packageOf(folder).isEmpty()) tr(R.string.inside_x, where) else tr(R.string.a_new_package_inside, where), no == null) { name = TextFieldValue(); step = Step.FOLDER }
                     if (place.best.isNotEmpty()) {
-                        Text("Mais usados aqui", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(tr(R.string.most_used_here), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) { place.best.take(4).forEach { x -> AssistChip(onClick = { pick(x) }, label = { Text(x.title) }) } }
                     }
                 }
                 Step.TYPES -> LazyColumn(Modifier.fillMaxWidth()) {
-                    if (place.best.isNotEmpty() && place.more.isNotEmpty()) item { Header("Para esta pasta") }
+                    if (place.best.isNotEmpty() && place.more.isNotEmpty()) item { Header(tr(R.string.for_this_folder)) }
                     items(place.best, key = { it.id }) { x -> Type(x) { pick(x) } }
-                    if (place.more.isNotEmpty()) item { Header("Outros") }
+                    if (place.more.isNotEmpty()) item { Header(tr(R.string.others)) }
                     items(place.more, key = { it.id }) { x -> Type(x) { pick(x) } }
                 }
                 Step.NAME -> Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    if (o != null && o.fixed == null) Name(name, { name = it }, if (o == NewFile.FREE) "Nome com extensão" else "Nome", plan?.exceptionOrNull()?.message)
+                    if (o != null && o.fixed == null) Name(name, { name = it }, if (o == NewFile.FREE) tr(R.string.name_with_extension) else tr(R.string.name), plan?.exceptionOrNull()?.message)
                     else plan?.exceptionOrNull()?.message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                     plan?.getOrNull()?.let { m ->
                         for (p in m.files.keys) {
                             // noutra pasta que não esta, mostra-se o caminho: nada é criado às escondidas
                             val short = if (p in files) p.substringAfterLast('/') else if (folder.isEmpty()) p else p.removePrefix("$folder/")
-                            Text((if (p in files) "Altera " else "Cria ") + short, style = MaterialTheme.typography.bodyMedium, color = if (p in files) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary)
+                            Text((if (p in files) tr(R.string.changes_2) else tr(R.string.creates)) + short, style = MaterialTheme.typography.bodyMedium, color = if (p in files) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary)
                         }
                         Code(m.files[m.open]!!)
                     }
@@ -87,7 +87,7 @@ fun NewDialog(vm: IdeViewModel, folder: String, onFolder: (String) -> Unit, onFi
                 Step.FOLDER -> Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     val l = remember(files, vm.folders) { NewFile.folders(files, vm.folders, folder) }
                     // com sugestões basta um toque: o teclado só abre se se quiser outro nome
-                    Name(name, { name = it }, "Nome", path?.exceptionOrNull()?.message, l.isEmpty())
+                    Name(name, { name = it }, tr(R.string.name), path?.exceptionOrNull()?.message, l.isEmpty())
                     l.forEach { x ->
                         Row(Modifier.fillMaxWidth().clickable { name = TextFieldValue(x.name, TextRange(x.name.length)) }.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             Text(x.name, color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false)); Text(x.about, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -97,10 +97,10 @@ fun NewDialog(vm: IdeViewModel, folder: String, onFolder: (String) -> Unit, onFi
             }
         },
         confirmButton = {
-            if (step == Step.NAME) TextButton(onClick = { vm.create(folder, o!!, name.text); onClose(); onFile() }, enabled = plan?.isSuccess == true) { Text("Criar") }
-            if (step == Step.FOLDER) TextButton(onClick = { path?.getOrNull()?.let { vm.createFolder(it); onFolder(it) }; onClose() }, enabled = path?.isSuccess == true) { Text("Criar") }
+            if (step == Step.NAME) TextButton(onClick = { vm.create(folder, o!!, name.text); onClose(); onFile() }, enabled = plan?.isSuccess == true) { Text(tr(R.string.create)) }
+            if (step == Step.FOLDER) TextButton(onClick = { path?.getOrNull()?.let { vm.createFolder(it); onFolder(it) }; onClose() }, enabled = path?.isSuccess == true) { Text(tr(R.string.create)) }
         },
-        dismissButton = { if (step == Step.ASK) TextButton(onClick = onClose) { Text("Cancelar") } else TextButton(onClick = { step = if (step == Step.NAME) from else Step.ASK }) { Text("Voltar") } }
+        dismissButton = { if (step == Step.ASK) TextButton(onClick = onClose) { Text(tr(R.string.cancel)) } else TextButton(onClick = { step = if (step == Step.NAME) from else Step.ASK }) { Text(tr(R.string.back)) } }
     )
 }
 
@@ -137,7 +137,7 @@ private fun Name(v: TextFieldValue, set: (TextFieldValue) -> Unit, label: String
 /** O princípio do ficheiro, tal como vai ficar. */
 @Composable
 private fun Code(s: String) {
-    if (s.isBlank()) { Text("Começa vazio", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant); return }
+    if (s.isBlank()) { Text(tr(R.string.starts_empty), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant); return }
     val l = s.trimEnd().lines()
     // os imports ocupavam a amostra toda sem dizer nada
     val shown = l.filterNot { it.startsWith("import ") }.joinToString("\n").replace(Regex("\n{3,}"), "\n\n").lines()

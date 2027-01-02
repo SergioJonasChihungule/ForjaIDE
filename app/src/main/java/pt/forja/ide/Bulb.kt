@@ -110,7 +110,7 @@ fun BoxScope.BulbLayer(vm: IdeViewModel, f: OpenFile, gutter: Int, line: Int) {
         contentAlignment = Alignment.CenterStart
     ) {
         Box(Modifier.size(with(d) { gutter.toDp() }, with(d) { (bottom - top).toDp() }).background(cs.surfaceContainerHighest), contentAlignment = Alignment.Center) {
-            Icon(Icons.Default.Lightbulb, if (error) "Corrigir erro" else "Ações para esta linha", Modifier.size(with(d) { (bottom - top).toDp() }.coerceAtMost(22.dp)), tint = tint)
+            Icon(Icons.Default.Lightbulb, if (error) tr(R.string.fix_error) else tr(R.string.actions_for_this_line), Modifier.size(with(d) { (bottom - top).toDp() }.coerceAtMost(22.dp)), tint = tint)
         }
     }
     if (b.open) {
@@ -139,7 +139,7 @@ private fun Menu(b: Bulb, modifier: Modifier) {
                 b.group?.let { g ->
                     item {
                         Row(Modifier.fillMaxWidth().clickable { b.back() }.height(ROW).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Voltar", Modifier.size(20.dp), tint = cs.onSurfaceVariant)
+                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, tr(R.string.back), Modifier.size(20.dp), tint = cs.onSurfaceVariant)
                             Text(g.title, style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
                         }
                     }

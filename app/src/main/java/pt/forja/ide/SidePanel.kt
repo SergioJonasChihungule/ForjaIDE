@@ -27,9 +27,12 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-enum class Side(val label: String, val title: String, internal val icon: ImageVector) {
-    FILES("Ficheiros", "", Icons.Default.Folder), GIT("Git", "Controlo de versões", Icons.Default.AccountTree), AI("IA", "Assistente de IA", Icons.Default.AutoAwesome),
-    VARIANTS("Variantes", "Variantes de compilação", Icons.Default.Category), SETTINGS("Definições", "Definições", Icons.Default.Settings)
+enum class Side(private val short: Int, private val long: Int, internal val icon: ImageVector) {
+    FILES(R.string.files, 0, Icons.Default.Folder), GIT(R.string.git, R.string.version_control, Icons.Default.AccountTree), AI(R.string.ai, R.string.ai_assistant, Icons.Default.AutoAwesome),
+    VARIANTS(R.string.variants, R.string.build_variants, Icons.Default.Category), SETTINGS(R.string.settings, R.string.settings, Icons.Default.Settings);
+
+    val label: String get() = tr(short)
+    val title: String get() = if (long == 0) "" else tr(long)
 }
 
 /** O menu lateral: uma página de cada vez, com a barra em baixo para trocar e para fechar o projeto. [shown] diz se está à vista, porque a gaveta fechada continua composta. */
@@ -72,12 +75,12 @@ private fun SideBar(vm: IdeViewModel) {
         Row(Modifier.horizontalScroll(rememberScrollState()).widthIn(min = maxWidth).padding(horizontal = 4.dp, vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
             Side.entries.forEach { s -> SideItem(s.label, s.icon, vm.side == s, Modifier.selectable(vm.side == s, role = Role.Tab) { vm.side = s }) }
             // compila-se em segundo plano: fechar a meio deitava fora o trabalho sem avisar
-            SideItem("Fechar", Icons.Default.PowerSettingsNew, false, Modifier.clickable(onClickLabel = "Fechar o projeto", role = Role.Button) { if (vm.phase == BuildPhase.RUNNING || vm.deploying) asking = true else vm.close() }, MaterialTheme.colorScheme.error)
+            SideItem(tr(R.string.close), Icons.Default.PowerSettingsNew, false, Modifier.clickable(onClickLabel = tr(R.string.close_the_project), role = Role.Button) { if (vm.phase == BuildPhase.RUNNING || vm.deploying) asking = true else vm.close() }, MaterialTheme.colorScheme.error)
         }
     }
     if (asking) AlertDialog(
-        onDismissRequest = { asking = false }, title = { Text("Fechar o projeto?") }, text = { Text("Há uma compilação em curso e vai ser parada. O código fica guardado.") },
-        confirmButton = { TextButton(onClick = { asking = false; vm.close() }) { Text("Parar e fechar") } }, dismissButton = { TextButton(onClick = { asking = false }) { Text("Cancelar") } }
+        onDismissRequest = { asking = false }, title = { Text(tr(R.string.close_the_project_2)) }, text = { Text(tr(R.string.a_build_is_in_progress_and_will)) },
+        confirmButton = { TextButton(onClick = { asking = false; vm.close() }) { Text(tr(R.string.stop_and_close)) } }, dismissButton = { TextButton(onClick = { asking = false }) { Text(tr(R.string.cancel)) } }
     )
 }
 

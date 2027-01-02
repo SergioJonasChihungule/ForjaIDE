@@ -58,12 +58,15 @@ private fun Lines(vm: IdeViewModel, lines: List<String>, modifier: Modifier) {
     }
 }
 
+/** O princípio de uma linha escrita pela Forja, até ao primeiro valor: serve em qualquer língua. */
+private fun start(text: Int) = tr(text).substringBefore('%')
+
 @Composable
 private fun tone(l: String) = when {
-    l.startsWith("e: ") || "error:" in l || l.startsWith("ERRO") || l.startsWith("A COMPILAÇÃO FALHOU") -> MaterialTheme.colorScheme.error
+    l.startsWith("e: ") || "error:" in l || l.startsWith("ERRO") || l.startsWith(start(R.string.build_failed_in_s)) -> MaterialTheme.colorScheme.error
     l.startsWith("w: ") -> MaterialTheme.colorScheme.secondary
-    l.startsWith("COMPILADO COM") || l.startsWith("Instalado") || l.startsWith("——") -> MaterialTheme.colorScheme.primary
-    l.endsWith("SEM ALTERAÇÕES") -> MaterialTheme.colorScheme.onSurfaceVariant
+    l.startsWith(start(R.string.build_successful_in_s)) || l.startsWith(start(R.string.installed_x)) || l.startsWith("——") -> MaterialTheme.colorScheme.primary
+    l.endsWith(tr(R.string.up_to_date_2)) -> MaterialTheme.colorScheme.onSurfaceVariant
     else -> MaterialTheme.colorScheme.onSurface
 }
 
@@ -72,17 +75,17 @@ fun BuildPanel(vm: IdeViewModel) {
     val ctx = LocalContext.current
     val r = vm.result
     Column(Modifier.fillMaxSize()) {
-        if (vm.output.isEmpty() && vm.buildStatus.isEmpty()) Text("O botão de compilar gera o APK neste telemóvel e instala-o. Só usa a Internet para descarregar bibliotecas que ainda faltem.", Modifier.padding(12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (vm.output.isEmpty() && vm.buildStatus.isEmpty()) Text(tr(R.string.the_build_button_generates_the_apk_on), Modifier.padding(12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (vm.output.isEmpty() && vm.buildStatus.isNotEmpty()) Text(vm.buildStatus, Modifier.padding(12.dp), color = if (vm.phase == BuildPhase.FAILED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
         Lines(vm, vm.output.ifEmpty { if (r != null && !r.success) r.log.lines().takeLast(1500) else vm.steps.map { (if (it.conclusion == "success") "✓ " else if (it.conclusion == "failure") "✗ " else "… ") + it.name } }, Modifier.weight(1f).fillMaxWidth())
-        if (r != null && !r.success && vm.buildProblems.isNotEmpty()) TextButton(onClick = { vm.panel = Panel.PROBLEMS }) { Text("Ver problemas e correções") }
+        if (r != null && !r.success && vm.buildProblems.isNotEmpty()) TextButton(onClick = { vm.panel = Panel.PROBLEMS }) { Text(tr(R.string.view_problems_and_fixes)) }
         if (vm.noEngine || r != null && (r.success || r.url.isNotEmpty())) Row {
             // noutro projeto, o GitHub compilaria esse projeto e não a Forja
-            if (vm.noEngine) { if (vm.appId == ctx.packageName) TextButton(onClick = { vm.installFromGitHub() }) { Text("Instalar a versão do GitHub") } else TextButton(onClick = { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Tools.APKS))) }) { Text("Ver os APK da Forja no GitHub") } }
+            if (vm.noEngine) { if (vm.appId == ctx.packageName) TextButton(onClick = { vm.installFromGitHub() }) { Text(tr(R.string.install_the_github_version)) } else TextButton(onClick = { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Tools.APKS))) }) { Text(tr(R.string.see_the_forja_apks_on_github)) } }
             else if (r == null) Unit
-            else if (r.apk != null) TextButton(onClick = { vm.install() }, enabled = !vm.deploying) { Text("Instalar outra vez") }
-            else if (r.success) TextButton(onClick = { vm.makeApk() }, enabled = !vm.deploying) { Text("Gerar APK") }
-            if (r != null && r.url.isNotEmpty()) TextButton(onClick = { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(r.url))) }) { Text("Ver no GitHub") }
+            else if (r.apk != null) TextButton(onClick = { vm.install() }, enabled = !vm.deploying) { Text(tr(R.string.install_again)) }
+            else if (r.success) TextButton(onClick = { vm.makeApk() }, enabled = !vm.deploying) { Text(tr(R.string.generate_apk)) }
+            if (r != null && r.url.isNotEmpty()) TextButton(onClick = { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(r.url))) }) { Text(tr(R.string.view_on_github)) }
         }
     }
 }

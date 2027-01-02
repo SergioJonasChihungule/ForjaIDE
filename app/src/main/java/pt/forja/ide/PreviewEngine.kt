@@ -17,8 +17,8 @@ import pt.forja.core.Rec
 import pt.forja.core.UiNode
 import java.util.concurrent.Executors
 
-class Device(val label: String, val w: Int, val h: Int)
-val DEVICES = listOf(Device("Telemóvel", 360, 740), Device("Telemóvel grande", 412, 892), Device("Dobrável", 673, 841), Device("Tablet", 800, 1280))
+class Device(private val text: Int, val w: Int, val h: Int) { val label: String get() = tr(text) }
+val DEVICES = listOf(Device(R.string.phone, 360, 740), Device(R.string.large_phone, 412, 892), Device(R.string.foldable, 673, 841), Device(R.string.tablet, 800, 1280))
 
 /** Corre o interpretador numa thread própria, com pilha grande, e publica a árvore a desenhar. */
 class PreviewEngine(private val scope: CoroutineScope, private val onMessage: (String) -> Unit) {
@@ -51,7 +51,7 @@ class PreviewEngine(private val scope: CoroutineScope, private val onMessage: (S
         // com erros de sintaxe mantém-se a última árvore válida
         files.firstOrNull { it.errors.isNotEmpty() }?.let { f ->
             val e = f.errors[0]
-            error = InterpError(e.message ?: "Erro de sintaxe", f.path, e.pos); return
+            error = InterpError(e.message ?: tr(R.string.syntax_error), f.path, e.pos); return
         }
         // sem alterações mantém-se o estado do ecrã em pré-visualização
         sources?.let { (f, s, c) -> if (error == null && f.toSet() == files.toSet() && s == strings && c == colors && (current == null || selected?.file == current || previews.none { it.file == current })) return }

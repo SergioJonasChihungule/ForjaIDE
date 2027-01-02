@@ -108,17 +108,17 @@ fun StatusPill(vm: IdeViewModel, s: Sheet) {
     val open = vm.panel != null
     val title = when {
         vm.buildStatus.isNotEmpty() -> vm.buildStatus
-        errors > 0 -> if (errors == 1) "1 erro" else "$errors erros"
-        else -> "Pronto a compilar"
+        errors > 0 -> if (errors == 1) tr(R.string.one_error) else tr(R.string.errors_x, errors)
+        else -> tr(R.string.ready_to_build)
     }
     val hint = when {
-        open -> "Arrasta para mudar a altura. Toca para fechar."
-        problems.isNotEmpty() -> (if (problems.size == 1) "1 problema" else "${problems.size} problemas") + ". Desliza para cima para ver."
-        else -> "Desliza para cima para ver a saída, os registos e mais."
+        open -> tr(R.string.drag_to_change_the_height_tap_to)
+        problems.isNotEmpty() -> (if (problems.size == 1) tr(R.string.one_problem) else tr(R.string.problems_x, problems.size)) + tr(R.string.swipe_up_to_see)
+        else -> tr(R.string.swipe_up_to_see_the_output_the)
     }
     Surface(
         onClick = { vm.panel = if (open) null else vm.tab },
-        modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 8.dp).widthIn(max = 560.dp).fillMaxWidth().dragsSheet(vm, s).semantics { contentDescription = "Painel inferior" },
+        modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 8.dp).widthIn(max = 560.dp).fillMaxWidth().dragsSheet(vm, s).semantics { contentDescription = tr(R.string.bottom_panel) },
         shape = RoundedCornerShape(24.dp), color = cs.surfaceContainerHigh.copy(alpha = 0.95f), shadowElevation = 6.dp
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
