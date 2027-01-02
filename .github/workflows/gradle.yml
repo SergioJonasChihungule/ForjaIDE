@@ -52,7 +52,7 @@ jobs:
         run: docker run --rm -v "$PWD/d:/data/prova" termux/termux-docker:aarch64 /system/bin/sh /data/prova/gradle-prova.sh /data/prova /data/prova/lista :app:assembleDebug --offline
       - name: A própria Forja
         run: |
-          docker run --rm -e FORJA_PROPRIA=/data/prova/propria -v "$PWD/d:/data/prova" termux/termux-docker:aarch64 /system/bin/sh /data/prova/gradle-prova.sh /data/prova /data/prova/forja :app:assembleDebug
+          docker run --rm -v "$PWD/d:/data/prova" termux/termux-docker:aarch64 /system/bin/sh -c 'export FORJA_PROPRIA=/data/prova/propria; exec /system/bin/sh /data/prova/gradle-prova.sh /data/prova /data/prova/forja :app:assembleDebug' 
           A=$(find d/saida/forja -name "*.apk"); ls -l $A; unzip -l $A > l.txt; for f in assets/motor/forja-builder.jar assets/motor/forja-java-sql.jar assets/xml/android.txt lib/arm64-v8a/libforjapty.so; do grep -q "$f" l.txt || { echo "Falta $f"; exit 1; }; done
           unzip -p $A assets/motor/forja-builder.jar > m.jar; unzip -l m.jar | grep -q docs/android.util
   publicar:
