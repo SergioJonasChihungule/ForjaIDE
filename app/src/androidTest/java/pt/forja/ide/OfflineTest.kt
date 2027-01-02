@@ -206,6 +206,22 @@ class OfflineTest {
         drag(350); assertEquals("Arrastar até baixo fecha", null, ide { it.vm.panel }); assertTrue(!d.hasObject(By.text("Saída de compilação")))
     }
 
+    /** Na saída da compilação nenhuma linha quebra: desliza-se para o lado e os números ficam. */
+    @Test fun dba_saidaNumaLinha() {
+        start(); tap(By.text("Minha app")); see(By.clazz("android.widget.EditText")); Thread.sleep(1500)
+        val long = "e: " + "comprida ".repeat(40) + "fim"
+        ide { a -> a.vm.sheetHeight = 320f; a.vm.output.clear(); a.vm.output.addAll(listOf("linha curta", long)); a.vm.ask(Panel.BUILD) }
+        see(By.text("linha curta")); see(By.text(long)); Thread.sleep(900); shot("7c-saida")
+        fun box(s: String) = d.findObject(By.text(s)).visibleBounds
+        val short = box("linha curta"); val whole = box(long)
+        assertEquals("A linha comprida quebrou", short.height(), whole.height())
+        repeat(3) { d.swipe(d.displayWidth * 9 / 10, whole.centerY(), d.displayWidth / 5, whole.centerY(), 20); Thread.sleep(700) }
+        if (android.os.Build.VERSION.SDK_INT >= 34) inst.uiAutomation.clearCache()
+        shot("7c-saida-ao-lado")
+        assertFalse("Devia ter deslizado para o lado", d.hasObject(By.text("linha curta")))
+        assertTrue("O número da linha tem de ficar à vista", d.hasObject(By.text("2")))
+    }
+
     /** O ruído do Android fica escondido, cada mensagem é um bloco e o erro leva ao código. */
     @Test fun dc_registosOrganizados() {
         start(); tap(By.text("Minha app")); see(By.clazz("android.widget.EditText")); Thread.sleep(1500)

@@ -2,30 +2,57 @@ package pt.forja.ide
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 
-/** Linhas numeradas que seguem o fim enquanto o utilizador não subir. */
+/** Uma linha maior do que isto é cortada no painel: o Compose não mede larguras sem fim. */
+private const val LONGEST = 2000
+
+/** O texto de uma linha tal como se desenha: numa só linha, com as tabulações em espaços. */
+private fun shown(l: String) = l.replace("\t", "    ").let { if (it.length > LONGEST) it.take(LONGEST) + "…" else it }
+
+/** Colunas que o texto ocupa. Os símbolos podem vir de outro tipo de letra, mais largo. */
+private fun columns(l: String) = shown(l).sumOf { c -> if (c.code < 0x2000) 1L else 2L }.toInt()
+
+/**
+ * Linhas numeradas que seguem o fim enquanto o utilizador não subir. Nenhuma quebra: deslizam todas juntas
+ * para o lado e o número fica sempre à vista.
+ */
 @Composable
 private fun Lines(vm: IdeViewModel, lines: List<String>, modifier: Modifier) {
     val state = rememberLazyListState()
+    val side = rememberScrollState()
     val atEnd by remember { derivedStateOf { state.layoutInfo.visibleItemsInfo.lastOrNull()?.let { it.index >= state.layoutInfo.totalItemsCount - 3 } ?: true } }
     LaunchedEffect(lines.size) { if (atEnd && lines.isNotEmpty()) state.scrollToItem(lines.size - 1) }
-    LazyColumn(modifier, state = state) {
-        itemsIndexed(lines) { i, l ->
-            Row(Modifier.fillMaxWidth().clickable { vm.openFromLog(l) }.padding(horizontal = 8.dp)) {
-                Text("${i + 1}", Modifier.width(30.dp).padding(end = 6.dp), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline, textAlign = TextAlign.End)
-                Text(l, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, color = tone(l))
+    val style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace)
+    val measurer = rememberTextMeasurer()
+    val letter = with(LocalDensity.current) { remember(measurer, style, this) { measurer.measure("0".repeat(100), style, softWrap = false).size.width / 100f }.toDp() }
+    val gutter = letter * maxOf(3, "${lines.size}".length) + 14.dp
+    BoxWithConstraints(modifier) {
+        // a largura é a da linha mais comprida de todas, e não só das que se veem: assim não muda ao subir e descer
+        val width = maxOf(maxWidth, gutter + letter * (lines.maxOfOrNull { columns(it) } ?: 0) + 24.dp)
+        LazyColumn(Modifier.fillMaxHeight().horizontalScroll(side).width(width), state = state) {
+            itemsIndexed(lines) { i, l ->
+                Box(Modifier.fillMaxWidth().clickable { vm.openFromLog(l) }) {
+                    Text(shown(l), Modifier.padding(start = gutter), style = style, color = tone(l), softWrap = false)
+                    Text("${i + 1}", Modifier.offset { IntOffset(side.value, 0) }.width(gutter).background(MaterialTheme.colorScheme.surfaceContainer).padding(end = 6.dp), style = style, color = MaterialTheme.colorScheme.outline, textAlign = TextAlign.End, softWrap = false)
+                }
             }
         }
     }

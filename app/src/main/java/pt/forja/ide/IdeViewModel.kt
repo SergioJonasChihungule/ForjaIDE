@@ -960,7 +960,7 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
     val output = mutableStateListOf<String>()
     private var executed = 0
     private var reused = 0
-    private fun say(l: String) { output.add(l); if (output.size > 5000) output.removeRange(0, 1000) }
+    private fun say(l: String) { output.addAll(l.lines()); if (output.size > 5000) output.removeRange(0, 1000) }
     val progress: Float get() = when { deploying -> 0.85f + installed * 0.0015f; phase == BuildPhase.RUNNING -> (steps.size / 7f).coerceIn(0.03f, 0.8f); else -> 0f }
 
     fun buildOnline(force: Boolean = false) {
