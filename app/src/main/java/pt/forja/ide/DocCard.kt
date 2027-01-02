@@ -1,5 +1,7 @@
 package pt.forja.ide
 
+import android.content.Intent
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -19,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
@@ -106,11 +109,16 @@ private fun Content(vm: IdeViewModel, s: DocShown, close: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     val i = s.info
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(if (i == null) AnnotatedString(s.name) else code(i.head), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+        Text(if (i == null || i.head.isEmpty()) AnnotatedString(s.name) else code(i.head), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
         if (i != null) {
             if (i.owner.isNotEmpty() && i.owner != "<root>") Text(i.owner, style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
             val d = i.doc
             if (d != null) { HorizontalDivider(color = cs.outlineVariant); Body(d) }
+            else if (i.trouble != null) {
+                Text(tr(i.trouble.text, s.name), style = MaterialTheme.typography.bodySmall, color = cs.error)
+                val ctx = LocalContext.current
+                if (i.trouble == DocTrouble.OLD_ENGINE) TextButton(onClick = { close(); vm.renewEngine { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Tools.APKS))) } }, contentPadding = PaddingValues(horizontal = 0.dp)) { Text(tr(R.string.install_the_github_version)) }
+            }
             else if (!s.waiting && i.function) Text(tr(if (i.file != null) R.string.no_documentation_here else R.string.no_documentation), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
         }
         if (s.waiting) { Text(tr(R.string.looking_for_documentation), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant); LinearProgressIndicator(Modifier.fillMaxWidth()) }

@@ -775,10 +775,12 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
             // num instante não vale a pena mostrar que se está à espera
             val slow = launch { delay(350); show(null, true) }
             // ao abrir o projeto, o compilador ainda demora uns segundos
-            withTimeoutOrNull(40_000) { while (analyzer.state == AnalysisState.STARTING) delay(200) }
-            val d = analyzer.doc(sources(), f.path, v.text, at)
+            suspend fun ask(): DocInfo? { withTimeoutOrNull(40_000) { while (analyzer.state == AnalysisState.STARTING) delay(200) }; return analyzer.doc(sources(), f.path, v.text, at) }
+            var d = ask()
+            // o Android pode ter parado o compilador por falta de memória: ele volta a arrancar
+            if (d?.trouble == DocTrouble.SILENT) { delay(1000); d = ask() }
             slow.cancel()
-            if (d == null || !asked && !d.function) {
+            if (d == null || !asked && !d.function || asked && d.trouble == DocTrouble.UNKNOWN) {
                 f.doc = null
                 if (!asked) return@launch
                 val r = analyzer.info(sources(), f.path, v.text, at)
@@ -789,7 +791,7 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
             val lib = d.fetch ?: return@launch; val root = project?.root ?: return@launch
             // como no Android Studio: a documentação de uma biblioteca vem do código-fonte dela, que se descarrega uma vez
             val got = withContext(Dispatchers.IO) { try { Libraries.fetchSources(root, lib) } catch (_: java.io.IOException) { false } }
-            show(if (got) analyzer.doc(sources(), f.path, v.text, at) ?: d else d, false)
+            show(if (got) analyzer.doc(sources(), f.path, v.text, at)?.takeIf { it.trouble == null } ?: d else d, false)
         }
     }
     var quickInfo by mutableStateOf<String?>(null)
@@ -1140,6 +1142,8 @@ class IdeViewModel(private val app: Application) : AndroidViewModel(app) {
             buildJob = viewModelScope.launch { try { await(g, sent.owner, sent.repo, sent.id) } catch (e: CancellationException) { throw e } catch (e: Exception) { failed(e) } }
         }
     }
+    /** O APK do GitHub é o único que traz o motor em dia. [page] abre a página dos APK, para quando não está aberto o projeto da Forja. */
+    fun renewEngine(page: () -> Unit) { if (appId == app.packageName) { ask(Panel.BUILD); installFromGitHub() } else page() }
     private fun failed(e: Exception) { noEngine = e is NoEngine; phase = BuildPhase.FAILED; buildStatus = e.message ?: tr(R.string.unknown_error); tellFailed() }
     fun cancelBuild() {
         offline?.let { b ->

@@ -54,7 +54,8 @@ object Server {
                 "complete" -> engine.complete(path, text, at)
                 "params" -> engine.params(path, text, at)
                 "info" -> engine.info(path, text, at)
-                "doc" -> engine.doc(path, text, at)
+                // sem nada conhecido também se responde: só um motor anterior à documentação fica calado
+                "doc" -> engine.doc(path, text, at) + ("known" to true)
                 "warm" -> mapOf("index" to engine.index.size, "classes" to engine.classes.size)
                 else -> emptyMap()
             }

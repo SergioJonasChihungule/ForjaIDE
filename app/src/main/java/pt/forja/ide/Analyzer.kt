@@ -33,8 +33,10 @@ enum class AnalysisState(private val text: Int) { OFF(R.string.quick_analysis_in
 /** [named] diz se a função aceita `nome = valor`: as de Java não aceitam. [versions] são os parâmetros de cada versão que a chamada ainda pode ser. */
 class CursorInfo(val signature: String?, val params: List<String>, val active: Int, val file: String?, val pos: Int, val named: Boolean = false, val versions: List<List<Parameter>> = emptyList())
 
+/** Porque não há documentação: o motor é anterior a ela, o compilador não respondeu ou não conhece o nome. */
+enum class DocTrouble(val text: Int) { OLD_ENGINE(R.string.doc_old_engine), SILENT(R.string.doc_no_answer), UNKNOWN(R.string.doc_unknown_name) }
 /** Uma declaração e a sua documentação. [fetch] é a biblioteca a que falta o código-fonte, de onde a documentação vem. */
-class DocInfo(val name: String, val head: String, val owner: String, val function: Boolean, val file: String?, val pos: Int, val text: String?, val fetch: String?) {
+class DocInfo(val name: String, val head: String, val owner: String, val function: Boolean, val file: String?, val pos: Int, val text: String?, val fetch: String?, val trouble: DocTrouble? = null) {
     val doc = text?.let { pt.forja.core.Docs.parse(it) }?.takeIf { !it.empty }
 }
 
@@ -155,10 +157,16 @@ class Analyzer(private val context: Context, private val scope: CoroutineScope, 
         return CursorInfo(m["signature"] as? String, m["params"] as? List<String> ?: emptyList(), (m["active"] as? Number)?.toInt() ?: -1, m["file"] as? String, (m["pos"] as? Number)?.toInt() ?: 0, m["named"] == true, (m["versions"] as? List<List<String>>).orEmpty().map { l -> l.mapNotNull { Signatures.param(it) } })
     }
 
-    /** A documentação do que está em [at]. Null se não for nada conhecido ou se entretanto se pediu outra coisa. */
+    /** A documentação do que está em [at]. Null se entretanto se pediu outra coisa; quando falha, [DocInfo.trouble] diz porquê. */
     suspend fun doc(files: Map<String, String>, path: String, text: String, at: Int): DocInfo? {
-        val m = request("doc", files - path, mapOf("path" to path, "text" to text, "at" to at), 20_000)?.takeIf { !canceled(it) } ?: return null
-        return DocInfo(m["name"] as? String ?: return null, m["head"] as? String ?: return null, m["owner"] as? String ?: "", m["function"] == true, m["file"] as? String, (m["pos"] as? Number)?.toInt() ?: 0, m["doc"] as? String, m["fetch"] as? String)
+        val m = request("doc", files - path, mapOf("path" to path, "text" to text, "at" to at), 45_000)
+        fun fail(t: DocTrouble, head: String = "") = DocInfo("", head, "", true, null, 0, null, null, t)
+        if (m == null) return fail(DocTrouble.SILENT)
+        if (canceled(m)) return null
+        val head = m["head"] as? String
+        // uma Forja compilada no telemóvel leva o motor da que a compilou, que pode não conhecer este pedido: a assinatura ele sabe dar
+        if (head == null) return if (m["known"] == true) fail(DocTrouble.UNKNOWN) else fail(DocTrouble.OLD_ENGINE, info(files, path, text, at)?.signature ?: "")
+        return DocInfo(m["name"] as? String ?: "", head, m["owner"] as? String ?: "", m["function"] == true, m["file"] as? String, (m["pos"] as? Number)?.toInt() ?: 0, m["doc"] as? String, m["fetch"] as? String)
     }
 
     suspend fun warm(files: Map<String, String>) { request("warm", files, limit = 120_000) }

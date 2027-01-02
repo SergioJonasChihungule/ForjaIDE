@@ -627,6 +627,9 @@ class OfflineTest {
         // e tocada, numa chamada já escrita
         touch(text().indexOf(", maxLines") + 1); await("o toque na vírgula não mostrou o que falta") { v -> v.current!!.completions.any { it.label == "modifier =" } }; Thread.sleep(2500)
         labels().let { l -> assertTrue("$l", "text =" !in l && "maxLines =" !in l && "color =" in l) }; shot("9-virgula-tocada")
+        // um nome que o compilador não conhece: diz porquê, em vez de desaparecer
+        ide { a -> a.vm.apply(a.vm.current!!) { Edit(code.replace("val nome = 1", "naoExiste(1)"), 0) } }; Thread.sleep(1500)
+        touch(text().indexOf("naoExiste") + 3); await("o cartão desapareceu sem explicar", 60_000) { it.current!!.doc?.info?.trouble == DocTrouble.UNKNOWN }; see(By.textContains("não conhece naoExiste"))
     }
 
     /** A lâmpada na linha do cursor: corrige erros, abre submenus e altera outros ficheiros. */
