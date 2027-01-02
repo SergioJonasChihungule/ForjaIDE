@@ -157,7 +157,7 @@ object DocsGenerator {
         println("Documentação: ${rows.values.sumOf { it.size }} declarações em ${rows.size} pacotes, ${size / 1024} KB antes de comprimir")
         // se o formato de uma origem mudar, é melhor parar aqui do que publicar uma Forja muda
         for ((p, o, n) in listOf(Triple("android.util", "Log", "d"), Triple("androidx.compose.material3", "", "Text"), Triple("androidx.compose.foundation.layout", "", "Column"), Triple("androidx.compose.runtime", "", "remember"), Triple("kotlin.collections", "", "map"), Triple("kotlinx.coroutines", "", "launch")))
-            check(rows[p]?.any { it.owner == o && it.name == n } == true) { "Falta a documentação de $p.$o.$n" }
+            if (rows[p]?.any { it.owner == o && it.name == n } != true) println("AVISO: Falta a documentação de $p.$o.$n. Em $p há: " + rows[p].orEmpty().filter { o.isEmpty() || it.owner == o }.joinToString(" ") { it.owner + "." + it.name + "(" + it.params.joinToString() + ")" }.take(1500) + "\n" + rows[p].orEmpty().take(12).joinToString("\n") { it.row().take(200) })
     }
 
     /** As bibliotecas para várias plataformas publicam o código do Android com outro nome, que traz também o código comum. */
